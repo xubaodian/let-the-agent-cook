@@ -1,0 +1,466 @@
+{
+  "version": 1,
+  "provenance": "选自同一会话的 7 次运行，含 5 次完成和 2 次取消。每组事件序号来自对应运行，可按阶段查看。",
+  "steps": [
+    {
+      "id": "research",
+      "title": "查原句和不同写法",
+      "detail": "模型在一个响应中发出两条搜索调用。两个结果回写后，它解释了空耳、原句和中文「吗」带来的语气变化。",
+      "trace": {
+        "seconds": 23,
+        "modelCalls": 2,
+        "toolCalls": 2,
+        "toolErrors": 0,
+        "events": [
+          {
+            "seq": 2,
+            "name": "run.started",
+            "detail": "启动查梗任务。"
+          },
+          {
+            "seq": 5,
+            "name": "tool.started",
+            "detail": "搜索「泥给路哒油 什么意思 空耳 逃げるんだよ」。"
+          },
+          {
+            "seq": 6,
+            "name": "tool.finished",
+            "detail": "第一条搜索返回。"
+          },
+          {
+            "seq": 7,
+            "name": "tool.started",
+            "detail": "搜索「泥给路打油」的日语含义和 JOJO 出处。"
+          },
+          {
+            "seq": 8,
+            "name": "tool.finished",
+            "detail": "第二条搜索返回。"
+          },
+          {
+            "seq": 11,
+            "name": "run.completed",
+            "detail": "给出梗的解释和参考资料。"
+          }
+        ],
+        "peakInputTokens": 8055
+      },
+      "request": "「泥给路哒油 吗？」是什么意思",
+      "events": [
+        "web_search"
+      ],
+      "principle": {
+        "anchor": "agent-loop",
+        "label": "原理 · 工具结果怎么回到模型"
+      }
+    },
+    {
+      "id": "deck",
+      "title": "生成 11 页 PPT",
+      "detail": "先读演示文稿和图片素材指南，再生成封面、写生成脚本、检查版面并补查资料。最终提交一份可编辑的 PPTX。",
+      "trace": {
+        "seconds": 484,
+        "modelCalls": 75,
+        "toolCalls": 85,
+        "toolErrors": 7,
+        "events": [
+          {
+            "seq": 5,
+            "name": "tool.started",
+            "detail": "读取 pptx/SKILL.md。"
+          },
+          {
+            "seq": 13,
+            "name": "tool.started",
+            "detail": "读取 image-assets/SKILL.md。"
+          },
+          {
+            "seq": 31,
+            "name": "tool.started",
+            "detail": "请求生成封面图。"
+          },
+          {
+            "seq": 54,
+            "name": "tool.finished",
+            "detail": "构建命令报错，后续调用继续检查并调整。"
+          },
+          {
+            "seq": 197,
+            "name": "tool.started",
+            "detail": "补查公开资料。"
+          },
+          {
+            "seq": 319,
+            "name": "tool.started",
+            "detail": "提交梗科普 PPTX。"
+          },
+          {
+            "seq": 321,
+            "name": "artifact.created",
+            "detail": "登记 PPTX 为交付产物。"
+          }
+        ],
+        "peakInputTokens": 73787
+      },
+      "request": "再做一个 ppt，介绍这个梗",
+      "events": [
+        "read_file",
+        "generate_image",
+        "run_command",
+        "web_search",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "plan-execute",
+        "label": "原理 · 复杂交付如何拆步骤"
+      },
+      "output": "deck"
+    },
+    {
+      "id": "poster",
+      "title": "改排成 A3 海报",
+      "detail": "把读音、出处和用法浓缩成一页。ReportLab 安装超时，最终 PDF 的元数据显示它由 Matplotlib 生成。",
+      "trace": {
+        "seconds": 578,
+        "modelCalls": 40,
+        "toolCalls": 39,
+        "toolErrors": 6,
+        "events": [
+          {
+            "seq": 6,
+            "name": "tool.finished",
+            "detail": "命令报告当前环境缺少 ReportLab。"
+          },
+          {
+            "seq": 9,
+            "name": "tool.started",
+            "detail": "尝试安装 ReportLab。"
+          },
+          {
+            "seq": 10,
+            "name": "tool.finished",
+            "detail": "依赖安装超时。"
+          },
+          {
+            "seq": 157,
+            "name": "tool.started",
+            "detail": "提交海报 PDF。"
+          },
+          {
+            "seq": 159,
+            "name": "artifact.created",
+            "detail": "登记 PDF 为交付产物。"
+          }
+        ],
+        "peakInputTokens": 116292
+      },
+      "request": "生成一个海报式 PDF，介绍这个梗，简单一些",
+      "events": [
+        "install_dependencies",
+        "run_command",
+        "write_file",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "workflow",
+        "label": "原理 · 把重复验收写成固定流程"
+      },
+      "output": "poster"
+    },
+    {
+      "id": "pause",
+      "title": "一次请求在执行前取消",
+      "detail": "日志记录模型调用开始后任务被取消。这次运行没有启动工具。",
+      "trace": {
+        "seconds": 2,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "toolErrors": 0,
+        "events": [
+          {
+            "seq": 2,
+            "name": "run.started",
+            "detail": "启动新任务。"
+          },
+          {
+            "seq": 3,
+            "name": "model.started",
+            "detail": "开始模型调用。"
+          },
+          {
+            "seq": 4,
+            "name": "run.cancelled",
+            "detail": "运行取消。"
+          }
+        ]
+      },
+      "principle": {
+        "anchor": "chatbot",
+        "label": "原理 · 会话与单次请求如何区分"
+      }
+    },
+    {
+      "id": "site",
+      "title": "制作并检查视觉小说",
+      "detail": "用户把展示形式交给 Agent 选择。它生成了一个可点击推进、可做选择的网页，并用浏览器检查两条剧情与移动端。",
+      "trace": {
+        "seconds": 469,
+        "modelCalls": 64,
+        "toolCalls": 65,
+        "toolErrors": 6,
+        "events": [
+          {
+            "seq": 5,
+            "name": "tool.started",
+            "detail": "读取 static-site/SKILL.md。"
+          },
+          {
+            "seq": 45,
+            "name": "tool.started",
+            "detail": "尝试把测试参数放进文件路径。"
+          },
+          {
+            "seq": 46,
+            "name": "tool.finished",
+            "detail": "路径校验拒绝含查询参数的文件路径。"
+          },
+          {
+            "seq": 89,
+            "name": "tool.started",
+            "detail": "用工作区里的测试 HTML 验证「跟上去」分支。"
+          },
+          {
+            "seq": 90,
+            "name": "tool.finished",
+            "detail": "第一条分支的浏览器检查返回成功。"
+          },
+          {
+            "seq": 117,
+            "name": "tool.started",
+            "detail": "测试「先问清楚」分支。"
+          },
+          {
+            "seq": 118,
+            "name": "tool.finished",
+            "detail": "第二条分支的浏览器检查返回成功。"
+          },
+          {
+            "seq": 257,
+            "name": "tool.started",
+            "detail": "提交网页、插画和浏览器截图。"
+          }
+        ],
+        "peakInputTokens": 169923
+      },
+      "request": "你来选择，给我一个更符合二次元的展示方式",
+      "events": [
+        "read_file",
+        "generate_image",
+        "write_file",
+        "playwright",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "agent-loop",
+        "label": "原理 · 新观察如何改变下一步"
+      },
+      "output": "story"
+    },
+    {
+      "id": "video",
+      "title": "做成约 31 秒字幕视频",
+      "detail": "这一轮首个模型请求承接了前四个完成任务的 191 条工具结果。视频依赖安装超时后，运行继续生成并验证 MJPEG MOV，另外提交了预览和分镜。",
+      "trace": {
+        "seconds": 823,
+        "modelCalls": 49,
+        "toolCalls": 54,
+        "toolErrors": 12,
+        "events": [
+          {
+            "seq": 3,
+            "name": "model.started",
+            "detail": "开始模型调用，模型请求携带 191 条此前的工具结果。"
+          },
+          {
+            "seq": 11,
+            "name": "tool.started",
+            "detail": "尝试安装 imageio-ffmpeg。"
+          },
+          {
+            "seq": 12,
+            "name": "tool.finished",
+            "detail": "依赖安装超时。"
+          },
+          {
+            "seq": 58,
+            "name": "tool.finished",
+            "detail": "生成 JPEG 帧后，封装视频的命令第一次失败。"
+          },
+          {
+            "seq": 205,
+            "name": "tool.started",
+            "detail": "提交 MOV、预览和分镜。"
+          },
+          {
+            "seq": 207,
+            "name": "artifact.created",
+            "detail": "登记 MOV 视频产物。"
+          }
+        ],
+        "peakInputTokens": 224440
+      },
+      "request": "帮我直接做成视频",
+      "events": [
+        "install_dependencies",
+        "run_command",
+        "write_file",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "chatbot",
+        "label": "原理 · 后续请求怎么承接历史"
+      },
+      "output": "video"
+    },
+    {
+      "id": "finish",
+      "title": "会话末尾的一次取消",
+      "detail": "视频交付后，日志还有一条独立的取消记录。这次运行在模型阶段结束。",
+      "trace": {
+        "seconds": 2,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "toolErrors": 0,
+        "events": [
+          {
+            "seq": 2,
+            "name": "run.started",
+            "detail": "启动新任务。"
+          },
+          {
+            "seq": 3,
+            "name": "model.started",
+            "detail": "开始模型调用。"
+          },
+          {
+            "seq": 4,
+            "name": "run.cancelled",
+            "detail": "运行取消。"
+          }
+        ]
+      }
+    }
+  ],
+  "previews": [
+    {
+      "id": "deck",
+      "kind": "slides",
+      "label": "PPT",
+      "slides": [
+        {
+          "path": "replays/nigerundayo/slide-01.webp",
+          "title": "泥给路哒油是什么梗"
+        },
+        {
+          "path": "replays/nigerundayo/slide-02.webp",
+          "title": "一句「快跑啊」的空耳"
+        },
+        {
+          "path": "replays/nigerundayo/slide-03.webp",
+          "title": "六个音与五个汉字的对照"
+        },
+        {
+          "path": "replays/nigerundayo/slide-04.webp",
+          "title": "拆开日语原句"
+        },
+        {
+          "path": "replays/nigerundayo/slide-05.webp",
+          "title": "产物中记录的出处"
+        },
+        {
+          "path": "replays/nigerundayo/slide-06.webp",
+          "title": "三个笑点"
+        },
+        {
+          "path": "replays/nigerundayo/slide-07.webp",
+          "title": "中文用法中的「吗」"
+        },
+        {
+          "path": "replays/nigerundayo/slide-08.webp",
+          "title": "常见写法与变体"
+        },
+        {
+          "path": "replays/nigerundayo/slide-09.webp",
+          "title": "四个使用场景"
+        },
+        {
+          "path": "replays/nigerundayo/slide-10.webp",
+          "title": "其他常见的同类空耳"
+        },
+        {
+          "path": "replays/nigerundayo/slide-11.webp",
+          "title": "一句话回顾"
+        }
+      ]
+    },
+    {
+      "id": "story",
+      "kind": "html",
+      "label": "互动网页",
+      "path": "replays/nigerundayo/story/index.html",
+      "title": "泥给路哒油视觉小说"
+    },
+    {
+      "id": "poster",
+      "kind": "poster",
+      "label": "海报",
+      "path": "replays/nigerundayo/poster.pdf",
+      "image": "replays/nigerundayo/poster.webp",
+      "title": "A3 梗科普海报，包含原句、读音对照和四条用法说明"
+    },
+    {
+      "id": "video",
+      "kind": "video",
+      "label": "字幕视频",
+      "path": "replays/nigerundayo/explainer.mp4",
+      "image": "replays/nigerundayo/video-poster.webp",
+      "title": "泥给路哒油，约 31 秒字幕解说",
+      "chapters": [
+        {
+          "start": 0,
+          "title": "开场",
+          "summary": "视频先给出「泥给路哒油」与日语原句。"
+        },
+        {
+          "start": 5,
+          "title": "听见原句",
+          "summary": "霓虹小巷对话用「快跑啊」带出空耳的意思。"
+        },
+        {
+          "start": 19,
+          "title": "读音对照",
+          "summary": "画面把六个假名和五个空耳字放在一起，标出「ん」的位置。"
+        },
+        {
+          "start": 27,
+          "title": "一句话记住",
+          "summary": "最后用「撤！」收束，说明它在中文网络语境中的用法。"
+        }
+      ]
+    }
+  ],
+  "downloads": [
+    {
+      "path": "replays/nigerundayo/deck.pptx",
+      "label": "下载 PPTX"
+    },
+    {
+      "path": "replays/nigerundayo/poster.pdf",
+      "label": "下载 PDF"
+    },
+    {
+      "path": "replays/nigerundayo/explainer.mp4",
+      "label": "下载 MP4"
+    }
+  ]
+}

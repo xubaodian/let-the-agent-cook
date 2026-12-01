@@ -50,6 +50,10 @@ npm run new -- note tool-call-draft \
 
 每篇文章或案例用 Markdown frontmatter 填写标题、简介、时间和主题。案例可以用 **sourcePath** 指向同仓库的文件或目录。目录路径以斜杠结尾。**setupPath** 和 **command** 提供运行说明，**relatedNote** 用文章的文件名关联原理文章，**replay** 用回放的文件名关联步骤和产物。
 
+长会话可以按运行阶段整理到回放 JSON。**trace** 记录实际用时、模型和工具调用次数、报错数及选取的事件序号，**provenance** 描述材料来源。先检查参数、路径和返回内容，再把适合公开的摘录写入回放。浏览器用 **?step=阶段 ID#replay** 和 **?output=产物 ID#outputs** 打开对应内容。
+
+「从一次模型调用到 Agent Loop」的交互演示使用虚构商店的独立例子。「用 Agent Cook 做完一次梗科普」的回放和预览来自真实会话。原文、事件摘录和可打开的交付物分别放在上表对应目录。
+
 例如，开始做 vLLM 服务实验后，在仓库根目录添加 **vllm-serving/**，与 **agent/** 和 **site/** 同级。原理笔记放进文章目录，实验记录放进案例目录，案例的 **sourcePath** 指向该项目。
 
 ## 刷新周报回放
