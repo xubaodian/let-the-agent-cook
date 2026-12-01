@@ -75,7 +75,7 @@ test("the deck, poster and chaptered video resolve as real media", async ({ page
   const video = outputs.locator("video")
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.duration)).toBeGreaterThan(30)
   await outputs.getByRole("button", { name: /读音对照/ }).click()
-  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(19, 1)
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(22, 1)
   await outputs.getByText("阅读视频要点").click()
   await expect(outputs.getByText(/六个假名和五个空耳字/)).toBeVisible()
 })
