@@ -1,6 +1,7 @@
 ---
 import type { InferGetStaticPropsType } from "astro"
 import { getCollection, render } from "astro:content"
+import LearningDemos from "../../components/LearningDemos.astro"
 import SiteLayout from "../../layouts/SiteLayout.astro"
 import { readableDate, sourceUrl, url } from "../../lib/links"
 
@@ -24,6 +25,17 @@ const { Content } = await render(note)
       <p>{note.data.description}</p>
     </header>
     <div class="prose"><Content /></div>
+    {note.data.hasDemos && <LearningDemos />}
+    {!!note.data.sourceFiles?.length && (
+      <section class="code-map" aria-labelledby="code-map-title">
+        <h2 id="code-map-title">对照 Agent Cook 源码</h2>
+        <ul>
+          {note.data.sourceFiles.map(({ path, label }) => (
+            <li><a href={sourceUrl(path)}><span>{label}</span><code>{path.split("/").slice(-2).join("/")}</code></a></li>
+          ))}
+        </ul>
+      </section>
+    )}
     {(note.data.sourcePath || related.length > 0) && (
       <aside class="related">
         {related.map(({ id, data }) => <a href={url("cases/" + id + "/#replay")}>看案例回放 · {data.title} →</a>)}

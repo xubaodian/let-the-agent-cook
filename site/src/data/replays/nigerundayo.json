@@ -1,0 +1,544 @@
+{
+  "version": 1,
+  "provenance": "选择一个阶段，查看那次会话里 Agent 调用了什么工具、拿到了什么结果，以及接下来做了什么。",
+  "steps": [
+    {
+      "id": "research",
+      "title": "查原句和不同写法",
+      "detail": "模型在一次响应里请求了两次搜索。Agent Cook 分别查了「泥给路哒油」和「泥给路打油」，再把结果发回模型。模型根据资料解释原句、空耳，以及加上「吗」之后的语气。",
+      "trace": {
+        "seconds": 23,
+        "modelCalls": 2,
+        "toolCalls": 2,
+        "toolErrors": 0,
+        "events": [
+          {
+            "seq": 2,
+            "name": "run.started",
+            "detail": "启动查梗任务。"
+          },
+          {
+            "seq": 5,
+            "name": "tool.started",
+            "detail": "搜索「泥给路哒油 什么意思 空耳 逃げるんだよ」。"
+          },
+          {
+            "seq": 6,
+            "name": "tool.finished",
+            "detail": "第一条搜索返回。"
+          },
+          {
+            "seq": 7,
+            "name": "tool.started",
+            "detail": "搜索「泥给路打油」的日语含义和 JOJO 出处。"
+          },
+          {
+            "seq": 8,
+            "name": "tool.finished",
+            "detail": "第二条搜索返回。"
+          },
+          {
+            "seq": 11,
+            "name": "run.completed",
+            "detail": "给出梗的解释和参考资料。"
+          }
+        ],
+        "peakInputTokens": 8055,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 2,
+            "title": "查两种写法，再给解释",
+            "summary": "同一次模型响应请求了两次搜索，分别查「哒油」和「打油」。Agent Cook 执行后把两份资料带进第二次请求，模型据此解释空耳和语气。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/research.json"
+      },
+      "request": "「泥给路哒油 吗？」是什么意思",
+      "events": [
+        "web_search"
+      ],
+      "principle": {
+        "anchor": "observation",
+        "label": "原理 · 工具结果怎么回到模型",
+        "note": "tool-call"
+      }
+    },
+    {
+      "id": "deck",
+      "title": "生成 11 页 PPT",
+      "detail": "Agent 先读 PPT 和图片素材的 Skill，再生成封面、写脚本、补查出处和检查版面，最后提交了可编辑的 PPTX。",
+      "trace": {
+        "seconds": 484,
+        "modelCalls": 75,
+        "toolCalls": 85,
+        "toolErrors": 7,
+        "events": [
+          {
+            "seq": 5,
+            "name": "tool.started",
+            "detail": "读取 pptx/SKILL.md。"
+          },
+          {
+            "seq": 13,
+            "name": "tool.started",
+            "detail": "读取 image-assets/SKILL.md。"
+          },
+          {
+            "seq": 31,
+            "name": "tool.started",
+            "detail": "请求生成封面图。"
+          },
+          {
+            "seq": 54,
+            "name": "tool.finished",
+            "detail": "构建命令报错，后续调用继续检查并调整。"
+          },
+          {
+            "seq": 197,
+            "name": "tool.started",
+            "detail": "补查公开资料。"
+          },
+          {
+            "seq": 319,
+            "name": "tool.started",
+            "detail": "提交梗科普 PPTX。"
+          },
+          {
+            "seq": 321,
+            "name": "artifact.created",
+            "detail": "登记 PPTX 为交付产物。"
+          }
+        ],
+        "peakInputTokens": 73787,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 9,
+            "title": "读取做 PPT 的流程，准备素材",
+            "summary": "先读演示文稿和生图的 Skill，再检查本机的 PPT、图片和 PDF 库。Agent 调了一次生图工具，并把封面和纹理处理成脚本可以用的素材。"
+          },
+          {
+            "start": 10,
+            "end": 19,
+            "title": "生成演示文稿，跑第一轮检查",
+            "summary": "写出并运行 build_deck.py，遇到构建错误后改路径再跑。随后把 PPTX 转成 PDF，检查页数、文字和渲染结果。"
+          },
+          {
+            "start": 20,
+            "end": 45,
+            "title": "排查中文渲染，换一条验证路径",
+            "summary": "Agent 用一个字体探针文稿试了多套配置，检查导出 PDF 使用的字体。然后补上直接读 PPTX 的结构检查，继续核对页面元素。"
+          },
+          {
+            "start": 46,
+            "end": 59,
+            "title": "补查出处，调整页面",
+            "summary": "把另一句台词的出处查清，再改封面、副标题和图形布局。每次改动后重新生成文件，核对文本框和页面边界。"
+          },
+          {
+            "start": 60,
+            "end": 75,
+            "title": "检查对比度和边界，提交 PPTX",
+            "summary": "计算标题和强调色的对比度，补充文字与图形的边界检查。最后再生成、预览并提交可编辑的 11 页 PPTX。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/deck.json"
+      },
+      "request": "再做一个 ppt，介绍这个梗",
+      "events": [
+        "read_file",
+        "generate_image",
+        "run_command",
+        "web_search",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "plan-execute",
+        "label": "原理 · 复杂交付如何拆步骤"
+      },
+      "output": "deck"
+    },
+    {
+      "id": "poster",
+      "title": "改排成 A3 海报",
+      "detail": "把读音、出处和用法排进一页 A3 海报。安装 ReportLab 超时，最终用 Matplotlib 生成了 PDF。",
+      "trace": {
+        "seconds": 578,
+        "modelCalls": 40,
+        "toolCalls": 39,
+        "toolErrors": 6,
+        "events": [
+          {
+            "seq": 6,
+            "name": "tool.finished",
+            "detail": "命令报告当前环境缺少 ReportLab。"
+          },
+          {
+            "seq": 9,
+            "name": "tool.started",
+            "detail": "尝试安装 ReportLab。"
+          },
+          {
+            "seq": 10,
+            "name": "tool.finished",
+            "detail": "依赖安装超时。"
+          },
+          {
+            "seq": 157,
+            "name": "tool.started",
+            "detail": "提交海报 PDF。"
+          },
+          {
+            "seq": 159,
+            "name": "artifact.created",
+            "detail": "登记 PDF 为交付产物。"
+          }
+        ],
+        "peakInputTokens": 116292,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 10,
+            "title": "确认能用什么生成 PDF",
+            "summary": "ReportLab 导入失败，安装也等到超时。Agent 检查本地库和字体，从前面交付的 PPTX 里取出可用素材，转向 Matplotlib。"
+          },
+          {
+            "start": 11,
+            "end": 18,
+            "title": "排成 A3，渲染第一版",
+            "summary": "用 poster.py 把读音、出处和用法放进单页，生成 PDF 和预览。Agent 用像素检查确认页面分区和文字落点。"
+          },
+          {
+            "start": 19,
+            "end": 34,
+            "title": "修排版和对比度",
+            "summary": "反复修改文字间距、配色和检查脚本。工具拒绝了一条带 heredoc 的命令后，Agent 把同样的改动保存为 Python 文件再运行。"
+          },
+          {
+            "start": 35,
+            "end": 40,
+            "title": "验收文件，再交付",
+            "summary": "检查 PDF 对象和预览图，确认最终文件大小，把成品命名后通过 submit_results 交付。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/poster.json"
+      },
+      "request": "生成一个海报式 PDF，介绍这个梗，简单一些",
+      "events": [
+        "install_dependencies",
+        "run_command",
+        "write_file",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "workflow",
+        "label": "原理 · 把重复验收写成固定流程"
+      },
+      "output": "poster"
+    },
+    {
+      "id": "site",
+      "title": "制作互动网页",
+      "detail": "我把展示形式交给 Agent 选。它做了一个带插画和两个选择分支的互动网页，并用浏览器测试了两个分支和移动端。",
+      "trace": {
+        "seconds": 469,
+        "modelCalls": 64,
+        "toolCalls": 65,
+        "toolErrors": 6,
+        "events": [
+          {
+            "seq": 5,
+            "name": "tool.started",
+            "detail": "读取 static-site/SKILL.md。"
+          },
+          {
+            "seq": 45,
+            "name": "tool.started",
+            "detail": "尝试把测试参数放进文件路径。"
+          },
+          {
+            "seq": 46,
+            "name": "tool.finished",
+            "detail": "路径校验拒绝含查询参数的文件路径。"
+          },
+          {
+            "seq": 89,
+            "name": "tool.started",
+            "detail": "用工作区里的测试 HTML 验证「跟上去」分支。"
+          },
+          {
+            "seq": 90,
+            "name": "tool.finished",
+            "detail": "第一条分支的浏览器检查返回成功。"
+          },
+          {
+            "seq": 117,
+            "name": "tool.started",
+            "detail": "测试「先问清楚」分支。"
+          },
+          {
+            "seq": 118,
+            "name": "tool.finished",
+            "detail": "第二条分支的浏览器检查返回成功。"
+          },
+          {
+            "seq": 257,
+            "name": "tool.started",
+            "detail": "提交网页、插画和浏览器截图。"
+          }
+        ],
+        "peakInputTokens": 169923,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 9,
+            "title": "做出能打开的网页",
+            "summary": "读静态站 Skill，生成背景插画，写出 site/index.html。先在浏览器打开页面，再加测试时需要的状态。"
+          },
+          {
+            "start": 10,
+            "end": 20,
+            "title": "文件路径报错，改用测试页",
+            "summary": "给 path 加查询参数和片段都失败了。Agent 生成独立测试 HTML，把选项写进页面里，再修正测试脚本和选择逻辑。"
+          },
+          {
+            "start": 21,
+            "end": 33,
+            "title": "把两条路线和窄屏跑一遍",
+            "summary": "先从测试页走第一条分支，再测移动端和另一条分支。这里可以看到具体的浏览器动作、截图路径和返回文字。"
+          },
+          {
+            "start": 34,
+            "end": 52,
+            "title": "检查截图、键盘和结局",
+            "summary": "对截图做像素检查，补测结局页和档案页。Agent 修改交互后回到浏览器继续验证键盘和选择行为。"
+          },
+          {
+            "start": 53,
+            "end": 64,
+            "title": "测试正式页面，清理后提交",
+            "summary": "回到最终 index.html 核对主要互动和移动端。清理测试入口，整理截图，再交付网页、插画和验收截图。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/site.json"
+      },
+      "request": "你来选择，给我一个更符合二次元的展示方式",
+      "events": [
+        "read_file",
+        "generate_image",
+        "write_file",
+        "playwright",
+        "submit_results"
+      ],
+      "principle": {
+        "anchor": "example",
+        "label": "原理 · 工具结果怎么影响下一步",
+        "note": "tool-call"
+      },
+      "output": "story"
+    },
+    {
+      "id": "video",
+      "title": "做成约 31 秒字幕视频",
+      "detail": "开始做视频时，模型仍能看到前四步的 191 条工具结果。视频库安装超时后，Agent 生成并验证了 MJPEG MOV，也一并交付了预览和分镜。",
+      "trace": {
+        "seconds": 823,
+        "modelCalls": 49,
+        "toolCalls": 54,
+        "toolErrors": 12,
+        "events": [
+          {
+            "seq": 3,
+            "name": "model.started",
+            "detail": "开始模型调用，模型请求携带 191 条此前的工具结果。"
+          },
+          {
+            "seq": 11,
+            "name": "tool.started",
+            "detail": "尝试安装 imageio-ffmpeg。"
+          },
+          {
+            "seq": 12,
+            "name": "tool.finished",
+            "detail": "依赖安装超时。"
+          },
+          {
+            "seq": 58,
+            "name": "tool.finished",
+            "detail": "生成 JPEG 帧后，封装视频的命令第一次失败。"
+          },
+          {
+            "seq": 205,
+            "name": "tool.started",
+            "detail": "提交 MOV、预览和分镜。"
+          },
+          {
+            "seq": 207,
+            "name": "artifact.created",
+            "detail": "登记 MOV 视频产物。"
+          }
+        ],
+        "peakInputTokens": 224440,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 10,
+            "title": "检查可用的视频编码工具",
+            "summary": "第一轮请求仍带着前四段的 191 条工具结果。Agent 找不到 ffmpeg，安装 imageio-ffmpeg 超时，随后测试系统工具和已有的 Python 库。"
+          },
+          {
+            "start": 11,
+            "end": 16,
+            "title": "用已有库生成字幕帧和视频",
+            "summary": "写 video_build.py，用 Pillow 生成字幕画面和 JPEG 帧，再写入 MOV。第一次生成遇到容器写入错误，修改后重新运行。"
+          },
+          {
+            "start": 17,
+            "end": 27,
+            "title": "核对 MOV 的结构和时长",
+            "summary": "系统元数据命令读不到文件，Agent 写了自己的检查脚本。它修正了解析方式和时长字段，重新生成并核对容器。"
+          },
+          {
+            "start": 28,
+            "end": 39,
+            "title": "检查字幕画面和预览",
+            "summary": "逐帧抽查图片和时点，检查 WebP 预览。系统预览程序没有跑通，之后继续用脚本验证并调整字幕画面。"
+          },
+          {
+            "start": 40,
+            "end": 49,
+            "title": "整理分镜和交付文件",
+            "summary": "抽查调试帧，生成并调整分镜图，核对 MOV、WebP 和分镜文件后一次提交。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/video.json"
+      },
+      "request": "帮我直接做成视频",
+      "events": [
+        "install_dependencies",
+        "run_command",
+        "write_file",
+        "submit_results"
+      ],
+      "principle": {
+        "note": "context-compaction",
+        "anchor": "compaction-demo",
+        "label": "原理 · 上下文什么时候压缩"
+      },
+      "output": "video"
+    }
+  ],
+  "previews": [
+    {
+      "id": "deck",
+      "kind": "slides",
+      "label": "PPT",
+      "slides": [
+        {
+          "path": "replays/nigerundayo/slide-01.webp",
+          "title": "泥给路哒油是什么梗"
+        },
+        {
+          "path": "replays/nigerundayo/slide-02.webp",
+          "title": "一句「快跑啊」的空耳"
+        },
+        {
+          "path": "replays/nigerundayo/slide-03.webp",
+          "title": "六个音与五个汉字的对照"
+        },
+        {
+          "path": "replays/nigerundayo/slide-04.webp",
+          "title": "拆开日语原句"
+        },
+        {
+          "path": "replays/nigerundayo/slide-05.webp",
+          "title": "产物中记录的出处"
+        },
+        {
+          "path": "replays/nigerundayo/slide-06.webp",
+          "title": "三个笑点"
+        },
+        {
+          "path": "replays/nigerundayo/slide-07.webp",
+          "title": "中文用法中的「吗」"
+        },
+        {
+          "path": "replays/nigerundayo/slide-08.webp",
+          "title": "常见写法与变体"
+        },
+        {
+          "path": "replays/nigerundayo/slide-09.webp",
+          "title": "四个使用场景"
+        },
+        {
+          "path": "replays/nigerundayo/slide-10.webp",
+          "title": "其他常见的同类空耳"
+        },
+        {
+          "path": "replays/nigerundayo/slide-11.webp",
+          "title": "一句话回顾"
+        }
+      ]
+    },
+    {
+      "id": "story",
+      "kind": "html",
+      "label": "互动网页",
+      "path": "replays/nigerundayo/story/index.html",
+      "title": "泥给路哒油互动网页"
+    },
+    {
+      "id": "poster",
+      "kind": "poster",
+      "label": "海报",
+      "path": "replays/nigerundayo/poster.pdf",
+      "image": "replays/nigerundayo/poster.webp",
+      "title": "A3 梗科普海报，包含原句、读音对照和四条用法说明"
+    },
+    {
+      "id": "video",
+      "kind": "video",
+      "label": "字幕视频",
+      "path": "replays/nigerundayo/explainer.mp4",
+      "image": "replays/nigerundayo/video-poster.webp",
+      "title": "泥给路哒油，约 31 秒字幕解说",
+      "chapters": [
+        {
+          "start": 0,
+          "title": "开场",
+          "summary": "视频先给出「泥给路哒油」与日语原句。"
+        },
+        {
+          "start": 6,
+          "title": "听见原句",
+          "summary": "霓虹小巷对话用「快跑啊」带出空耳的意思。"
+        },
+        {
+          "start": 22,
+          "title": "读音对照",
+          "summary": "画面把六个假名和五个空耳字放在一起，标出「ん」的位置。"
+        },
+        {
+          "start": 27,
+          "title": "一句话记住",
+          "summary": "最后用「撤！」收束，说明它在中文网络语境中的用法。"
+        }
+      ]
+    }
+  ],
+  "downloads": [
+    {
+      "path": "replays/nigerundayo/deck.pptx",
+      "label": "下载 PPTX"
+    },
+    {
+      "path": "replays/nigerundayo/poster.pdf",
+      "label": "下载 PDF"
+    },
+    {
+      "path": "replays/nigerundayo/explainer.mp4",
+      "label": "下载 MP4"
+    }
+  ]
+}

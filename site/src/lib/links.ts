@@ -19,3 +19,9 @@ export function readableDate(date: Date) {
 export function newestFirst<T extends { data: { date: Date } }>(a: T, b: T) {
   return b.data.date.getTime() - a.data.date.getTime()
 }
+
+export function inReadingOrder<T extends { data: { date: Date; readingOrder?: number } }>(a: T, b: T) {
+  const left = a.data.readingOrder ?? Number.MAX_SAFE_INTEGER
+  const right = b.data.readingOrder ?? Number.MAX_SAFE_INTEGER
+  return left - right || newestFirst(a, b)
+}

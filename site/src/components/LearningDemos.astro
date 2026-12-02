@@ -1,0 +1,25 @@
+<script>
+  import { createRoot } from "react-dom/client"
+  import { createElement as element } from "react"
+  import AgentPatterns, { type Pattern } from "./AgentPatterns"
+  import ToolCallDemo from "./ToolCallDemo"
+  import CompactionDemo from "./CompactionDemo"
+
+  for (const container of document.querySelectorAll<HTMLElement>("[data-learning-demo]")) {
+    const demo = container.dataset.learningDemo
+    switch (demo) {
+      case "model-call":
+      case "workflow":
+      case "plan-execute":
+      case "agent-loop":
+        createRoot(container).render(element(AgentPatterns, { pattern: demo satisfies Pattern }))
+        break
+      case "tool-call":
+        createRoot(container).render(element(ToolCallDemo))
+        break
+      case "compaction":
+        createRoot(container).render(element(CompactionDemo))
+        break
+    }
+  }
+</script>

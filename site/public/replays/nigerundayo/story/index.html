@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>泥给路哒油｜梗科普互动网页</title>
+<meta name="description" content="「泥给路哒油」是日语「逃げるんだよ」的空耳。点开互动故事，了解它的读音、出处和用法。">
+<style>
+  :root{
+    --ink:#07060d;
+    --panel:rgba(10,9,18,.9);
+    --cream:#F4EEDD;
+    --gold:#FFC93C;
+    --magenta:#FF3E7F;
+    --magenta-deep:#C41B55;
+    --teal:#35E0D0;
+    --muted:#9C93B8;
+    --font:"PingFang SC","Hiragino Sans GB","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--ink);color:var(--cream);font-family:var(--font);
+       -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  button{font-family:inherit}
+
+  /* ---------------- stage ---------------- */
+  .stage{
+    position:relative;height:100vh;height:100svh;min-height:540px;overflow:hidden;
+    background:var(--ink);isolation:isolate;
+  }
+  .bg{
+    position:absolute;inset:-2%;width:104%;height:104%;object-fit:cover;
+    object-position:72% 42%;z-index:0;
+    animation:breathe 26s ease-in-out infinite alternate;
+  }
+  @keyframes breathe{from{transform:scale(1.02) translate3d(0,0,0)}to{transform:scale(1.07) translate3d(-1.2%,-.8%,0)}}
+
+  .grade{
+    position:absolute;inset:0;z-index:1;pointer-events:none;
+    background:
+      radial-gradient(52% 46% at 76% 52%,rgba(255,62,127,.22),transparent 68%),
+      radial-gradient(40% 40% at 55% 78%,rgba(53,224,208,.10),transparent 70%),
+      linear-gradient(to top,rgba(7,6,13,.97) 0%,rgba(7,6,13,.86) 22%,rgba(7,6,13,.30) 46%,rgba(7,6,13,.05) 66%,transparent 82%),
+      linear-gradient(to right,rgba(7,6,13,.86) 0%,rgba(7,6,13,.30) 38%,transparent 62%);
+  }
+  .scan{
+    position:absolute;inset:0;z-index:2;pointer-events:none;opacity:.16;mix-blend-mode:overlay;
+    background:repeating-linear-gradient(to bottom,rgba(0,0,0,.55) 0 1px,transparent 1px 3px);
+  }
+
+  .vtext{
+    position:absolute;z-index:3;right:calc(2.2vw + 4px);top:14%;height:62%;
+    writing-mode:vertical-rl;text-orientation:mixed;
+    font-size:clamp(18px,2.2vw,30px);font-weight:700;letter-spacing:.34em;
+    color:var(--gold);opacity:.42;text-shadow:0 0 24px rgba(255,201,60,.35);
+    pointer-events:none;user-select:none;
+  }
+
+  .hud{
+    position:absolute;z-index:5;top:0;left:0;right:0;
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:clamp(14px,2.2vw,26px) clamp(14px,2.6vw,32px);
+  }
+  .chip{
+    display:inline-flex;align-items:center;gap:9px;
+    padding:7px 14px 8px;border:1px solid rgba(255,62,127,.65);
+    background:rgba(196,27,85,.16);backdrop-filter:blur(6px);
+    font-size:11px;font-weight:700;letter-spacing:.2em;color:#FFE9F1;
+  }
+  .chip i{width:6px;height:6px;background:var(--magenta);border-radius:50%;
+          box-shadow:0 0 10px var(--magenta);animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.25}}
+  .tools{display:flex;align-items:center;gap:8px}
+  .scene-no{
+    font-size:11px;letter-spacing:.16em;color:var(--muted);
+    font-variant-numeric:tabular-nums;margin-right:6px;
+  }
+  .ghost{
+    appearance:none;border:1px solid rgba(255,255,255,.22);background:rgba(10,9,18,.55);
+    color:#DCD5EA;font-size:12px;letter-spacing:.08em;padding:7px 12px;cursor:pointer;
+    backdrop-filter:blur(6px);transition:.16s ease;
+  }
+  .ghost:hover,.ghost:focus-visible{border-color:var(--gold);color:var(--gold);outline:none}
+  .ghost[aria-pressed="true"]{border-color:var(--gold);color:var(--gold);background:rgba(255,201,60,.12)}
+
+  /* ---------------- dialogue ---------------- */
+  .dialogue{
+    position:absolute;z-index:6;left:50%;transform:translateX(-50%);
+    bottom:clamp(14px,4.4vh,44px);width:min(940px,92vw);
+    background:linear-gradient(180deg,rgba(14,12,24,.94),rgba(8,7,14,.96));
+    border:1.5px solid rgba(255,201,60,.5);
+    box-shadow:0 0 0 1px rgba(255,62,127,.22),0 24px 60px rgba(0,0,0,.75),
+               inset 0 0 60px rgba(255,62,127,.07);
+    padding:26px clamp(18px,3vw,34px) 28px;cursor:pointer;
+    backdrop-filter:blur(8px);
+  }
+  .dialogue::before,.dialogue::after{
+    content:"";position:absolute;width:14px;height:14px;border:2px solid var(--magenta);
+  }
+  .dialogue::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+  .dialogue::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+
+  .plate{
+    position:absolute;top:-15px;left:clamp(16px,3vw,30px);
+    transform:skewX(-12deg);
+    background:linear-gradient(135deg,var(--magenta),var(--magenta-deep));
+    box-shadow:5px 5px 0 rgba(0,0,0,.6);
+    padding:5px 18px 6px;
+  }
+  .plate span{
+    display:block;transform:skewX(12deg);
+    font-size:12.5px;font-weight:700;letter-spacing:.16em;color:#fff;
+  }
+
+  .line{
+    margin:0;font-size:clamp(15px,1.42vw,19px);line-height:1.9;
+    min-height:2.6em;letter-spacing:.02em;color:var(--cream);
+  }
+  .line .caret{color:var(--gold)}
+  .sub{
+    margin:10px 0 0;font-size:clamp(12px,.95vw,13.5px);color:var(--muted);
+    letter-spacing:.03em;min-height:1.2em;
+  }
+  .sub:empty{display:none}
+  .arrow{
+    position:absolute;right:clamp(14px,2.4vw,26px);bottom:10px;color:var(--gold);
+    font-size:13px;animation:bob 1.15s ease-in-out infinite;opacity:0;transition:opacity .2s;
+  }
+  .arrow.on{opacity:1}
+  @keyframes bob{50%{transform:translateY(4px);opacity:.55}}
+
+  /* ---------------- choices ---------------- */
+  .choices{
+    position:absolute;z-index:7;left:50%;transform:translateX(-50%);
+    bottom:calc(clamp(14px,4.4vh,44px) + 190px);
+    width:min(620px,86vw);display:grid;gap:10px;
+  }
+  .choice{
+    appearance:none;text-align:left;cursor:pointer;
+    background:rgba(12,11,22,.92);color:#EDE7F7;
+    border:1px solid rgba(53,224,208,.45);
+    padding:13px 18px;font-size:clamp(13.5px,1.15vw,15px);letter-spacing:.03em;
+    transition:transform .14s ease,border-color .14s ease,background .14s ease;
+    backdrop-filter:blur(6px);
+  }
+  .choice::before{content:"▶";color:var(--teal);margin-right:10px;font-size:.85em}
+  .choice:hover,.choice:focus-visible{
+    border-color:var(--gold);background:rgba(255,62,127,.16);
+    transform:translateX(5px);outline:none;
+  }
+  .choice:hover::before,.choice:focus-visible::before{color:var(--gold)}
+
+  .flash{
+    position:absolute;inset:0;z-index:8;background:#fff;opacity:0;pointer-events:none;
+    transition:opacity .1s ease;
+  }
+  .flash.on{opacity:.66;transition:opacity .06s ease}
+  .stage.shake .bg{animation:shake .36s ease}
+  @keyframes shake{
+    0%,100%{transform:scale(1.04) translate(0,0)}
+    20%{transform:scale(1.05) translate(-8px,4px)}
+    45%{transform:scale(1.045) translate(7px,-5px)}
+    70%{transform:scale(1.05) translate(-4px,3px)}
+  }
+
+
+  /* ---------------- file ---------------- */
+  .file{
+    position:relative;background:
+      radial-gradient(60% 40% at 12% 0%,rgba(255,62,127,.10),transparent 70%),
+      linear-gradient(180deg,#0b0a13,#08070f 60%,#0b0a13);
+    padding:clamp(40px,7vw,86px) clamp(18px,4vw,40px) 64px;
+    border-top:1px solid rgba(255,201,60,.28);
+  }
+  .wrap{max-width:1040px;margin:0 auto}
+  .eyebrow{
+    display:flex;align-items:center;gap:12px;margin:0 0 18px;
+    font-size:11.5px;letter-spacing:.28em;color:var(--gold);font-weight:700;
+  }
+  .eyebrow::after{content:"";flex:1;height:1px;background:linear-gradient(to right,rgba(255,201,60,.55),transparent)}
+  h2{
+    margin:0 0 6px;font-size:clamp(38px,6.4vw,68px);line-height:1.05;letter-spacing:.02em;
+    background:linear-gradient(120deg,#fff 10%,var(--gold) 55%,var(--magenta) 96%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .kicker{margin:0 0 30px;color:var(--muted);font-size:clamp(13px,1.2vw,15px);letter-spacing:.04em}
+
+  .rt{
+    display:grid;grid-template-columns:repeat(6,1fr);gap:1px;
+    background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.14);
+    margin:0 0 14px;
+  }
+  .rt div{background:#0b0a13;padding:clamp(10px,2.2vw,20px) 6px;text-align:center}
+  .rt .kana{font-size:clamp(20px,3.4vw,30px);color:var(--teal);font-weight:600}
+  .rt .han{font-size:clamp(20px,3.4vw,30px);color:#fff;font-weight:700}
+  .rt .han.dash{color:#4d4763;font-weight:400}
+  .rt .rom{font-size:clamp(9.5px,1.1vw,12px);color:var(--muted);letter-spacing:.12em;padding-top:0}
+  .rt-cap{margin:0 0 40px;font-size:13px;color:var(--muted)}
+  .rt-cap b{color:var(--magenta)}
+
+  .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:0 0 18px}
+  .fact{
+    border:1px solid rgba(255,255,255,.12);background:linear-gradient(180deg,rgba(255,255,255,.035),transparent);
+    padding:20px 20px 22px;position:relative;
+  }
+  .fact::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--magenta)}
+  .fact h3{margin:0 0 8px;font-size:12px;letter-spacing:.2em;color:var(--gold);font-weight:700}
+  .fact p{margin:0;font-size:14px;line-height:1.8;color:#DDD6EC}
+  .note{
+    display:flex;gap:12px;align-items:flex-start;
+    border:1px dashed rgba(53,224,208,.4);padding:16px 18px;background:rgba(53,224,208,.05);
+    font-size:13.5px;line-height:1.8;color:#CFC8E2;
+  }
+  .note strong{color:var(--teal);white-space:nowrap}
+  footer{
+    margin-top:44px;padding-top:18px;border-top:1px solid rgba(255,255,255,.1);
+    display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;
+    font-size:11.5px;color:#6F6889;letter-spacing:.04em;
+  }
+  footer .rep{color:#B7B0CC}
+
+  @media (max-width:720px){
+    .vtext{display:none}
+    .stage{min-height:600px}
+    .dialogue{padding:22px 18px 24px}
+    .line{min-height:3.4em}
+    .choices{bottom:calc(clamp(14px,4.4vh,44px) + 210px);width:88vw}
+    .scene-no{display:none}
+    .rt div{padding:9px 2px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+
+<main class="stage" id="stage">
+  <img class="bg" src="assets/scene.jpg" alt="深夜的小巷，一个穿绿色飞行夹克的少年回头张望，霓虹在湿漉漉的地面上反光">
+  <div class="grade"></div>
+  <div class="scan"></div>
+  <div class="vtext" aria-hidden="true" lang="ja">逃げるんだよ</div>
+
+  <header class="hud">
+    <span class="chip"><i></i>CASE 01 · 空耳</span>
+    <div class="tools">
+      <span class="scene-no" id="sceneNo">SCENE 01 / 10</span>
+      <button class="ghost" id="autoBtn" type="button" aria-pressed="false">自动播放</button>
+      <button class="ghost" id="skipBtn" type="button">跳过 →</button>
+    </div>
+  </header>
+
+  <section class="dialogue" id="dialogue" tabindex="0" role="button"
+           aria-label="对话，点击继续">
+    <div class="plate"><span id="speaker">旁白</span></div>
+    <p class="line" id="line"></p>
+    <p class="sub" id="sub"></p>
+    <div class="arrow" id="arrow" aria-hidden="true">▼</div>
+  </section>
+
+  <div class="choices" id="choices" hidden></div>
+  <div class="flash" id="flash" aria-hidden="true"></div>
+</main>
+
+<section class="file" id="file">
+  <div class="wrap">
+    <p class="eyebrow">STATUS CARD · 梗档案</p>
+    <h2>泥给路哒油</h2>
+    <p class="kicker">＝「快跑啊！」的日语空耳，原句「逃げるんだよ」（nigeru n da yo）。</p>
+
+    <div class="rt" role="group" aria-label="读音对照：に 泥、げ 给、る 路、ん 无对应字、だ 哒、よ 油">
+      <div class="kana">に</div><div class="kana">げ</div><div class="kana">る</div><div class="kana">ん</div><div class="kana">だ</div><div class="kana">よ</div>
+      <div class="han">泥</div><div class="han">给</div><div class="han">路</div><div class="han dash">—</div><div class="han">哒</div><div class="han">油</div>
+      <div class="rom">ni</div><div class="rom">ge</div><div class="rom">ru</div><div class="rom">n</div><div class="rom">da</div><div class="rom">yo</div>
+    </div>
+    <p class="rt-cap">六个音，五个字：<b>「ん」被「哒」吞掉了</b>。所以是「泥给路·哒油」，不是「泥给路·嗯哒油」。</p>
+
+    <div class="facts">
+      <div class="fact">
+        <h3>空耳</h3>
+        <p>只借音、不借义。听着像中文，其实一个字都不能拆开解释。</p>
+      </div>
+      <div class="fact">
+        <h3>出处</h3>
+        <p>《JOJO的奇妙冒险》第二部，乔瑟夫·乔斯达打不过就转身跑的名台词。</p>
+      </div>
+      <div class="fact">
+        <h3>用法</h3>
+        <p>等于「溜了溜了」：认怂、撤退、先跑再说的轻松说法。</p>
+      </div>
+    </div>
+
+    <p class="note"><strong>那个「吗」</strong>
+      <span>日语原句是陈述加提醒，不是提问。加「吗」是中文网友的二创，等于问「要撤吗？」——所以它既可以是招呼同伴，也可以是「这啥意思」的引子。</span>
+    </p>
+
+    <footer>
+      <span>资料参考：热梗百科、Clover 翻译等公开整理｜插画为原创示意图，未使用原作画面</span>
+      <button class="ghost rep" id="replay" type="button">↺ 重播一遍</button>
+    </footer>
+  </div>
+</section>
+
+<script>
+(function(){
+  var REDUCE = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var FLAGS = (location.search + location.hash + " " +
+               (document.documentElement.dataset.flags || "")).toLowerCase();
+  var FAST = FLAGS.indexOf("fast") >= 0;      /* ?fast=1 : no typewriter */
+  var PROBE = FLAGS.indexOf("probe") >= 0;    /* ?probe=1 : layout self-check badge */
+  var SPEED = (REDUCE || FAST) ? 0 : 26;      /* ms per char */
+  var AUTO_DELAY = 2100;   /* ms between lines in auto mode */
+
+  var SCRIPT = [
+    {sp:"旁白", tx:"深夜的巷子。你听见背后有人喊了一句外语。", sub:""},
+    {sp:"？？？", tx:"逃げるんだよ。", sub:"（快跑啊。）", fx:"flash"},
+    {sp:"你", tx:"泥……给路……哒油？", sub:"你努力把那串音，原样复述了一遍。", fx:"shake"},
+    {sp:"旁白", tx:"音，你听对了。意思，你完全没听懂。", sub:"这就是空耳的起点。"},
+    {sp:"解说", tx:"这五个字，既不是日语，也不是中文——它叫「空耳」。",
+     sub:"空耳（そらみみ）：把听不懂的外语，按发音听成母语里的字。"},
+    {sp:"解说", tx:"只借音，不借义。听着像自家话，其实是把外语念歪了。",
+     sub:"所以它不能当翻译用，也不能逐字拆开理解。"},
+    {sp:"乔瑟夫", tx:"喂——走不走？",
+     sub:"他说这句话的时候，从来不问对方意见。",
+     choice:[
+       {label:"跟上去", to:7},
+       {label:"先问清楚", to:8}
+     ]},
+    {sp:"旁白", tx:"你跟着他一头扎进夜色。先跑，再问——这就是这句话的全部精髓。",
+     sub:"（你已掌握：泥给路哒油 · 一级）"},
+    {sp:"乔瑟夫", tx:"问？等你问完，人已经没了。",
+     sub:"于是你懂了：它不是提问，是通知。"},
+    {sp:"解说", tx:"想知道这五个字是怎么被听出来的？往下拉，档案在下面。",
+     sub:"读音、出处、笑点、用法，一页看完。"},
+    {sp:"解说", tx:"「泥给路哒油」＝ 撤！", sub:"下次听见，别回头，跑就对了。", fx:"flash", end:true}
+  ];
+
+  var i = 0, typing = false, timer = null, autoTimer = null, auto = false, done = false, full = "";
+
+  var stage = document.getElementById("stage");
+  var dialogue = document.getElementById("dialogue");
+  var lineEl = document.getElementById("line");
+  var subEl = document.getElementById("sub");
+  var spEl = document.getElementById("speaker");
+  var arrow = document.getElementById("arrow");
+  var choicesEl = document.getElementById("choices");
+  var sceneNo = document.getElementById("sceneNo");
+  var flash = document.getElementById("flash");
+  var autoBtn = document.getElementById("autoBtn");
+
+
+  /* ---------- optional layout self-check (?probe=1) ---------- */
+  function runProbe(){
+    if (!PROBE) return;
+    var box = document.getElementById("probe") || (function(){
+      var d = document.createElement("div");
+      d.id = "probe";
+      d.style.cssText = "position:fixed;z-index:99;left:8px;bottom:8px;padding:4px 8px;" +
+        "font:11px/1.4 monospace;background:#000;color:#35E0D0;border:1px solid #35E0D0;max-width:92vw;white-space:pre-wrap";
+      document.body.appendChild(d);
+      return d;
+    })();
+    var vw = window.innerWidth, vh = window.innerHeight, errs = [];
+    if (document.documentElement.scrollWidth > vw + 1)
+      errs.push("h-scroll " + document.documentElement.scrollWidth + ">" + vw);
+    var sy = window.scrollY || window.pageYOffset || 0;
+    var stageEl = document.getElementById("stage");
+    var stTop = stageEl.getBoundingClientRect().top + sy;
+    var stH = stageEl.getBoundingClientRect().height;
+    ["dialogue", "choices"].forEach(function(id){
+      var el = document.getElementById(id);
+      if (!el || el.hidden) return;
+      var r = el.getBoundingClientRect();
+      var top = r.top + sy, bottom = r.bottom + sy;
+      if (r.left < -1 || r.right > vw + 1) errs.push(id + " width " + Math.round(r.width) + " at " + Math.round(r.left));
+      if (top < stTop - 1 || bottom > stTop + stH + 1)
+        errs.push(id + " vertical " + Math.round(top - stTop) + "-" + Math.round(bottom - stTop) + "/" + Math.round(stH));
+    });
+    var line = document.getElementById("line");
+    if (line && line.scrollHeight > line.clientHeight + 2) errs.push("line clipped");
+    box.textContent = errs.length ? "PROBE FAIL: " + errs.join(" | ") : "PROBE OK " + vw + "x" + vh;
+  }
+
+  function pad(n){ return (n < 10 ? "0" : "") + n; }
+
+  function effect(name){
+    if (name === "flash"){
+      flash.classList.add("on");
+      setTimeout(function(){ flash.classList.remove("on"); }, 90);
+    }
+    if (name === "shake"){
+      stage.classList.add("shake");
+      setTimeout(function(){ stage.classList.remove("shake"); }, 420);
+    }
+  }
+
+  var pending = null;
+
+  function type(text, cb){
+    typing = true;
+    pending = cb;
+    full = text;
+    lineEl.textContent = "";
+    arrow.classList.remove("on");
+    var n = 0;
+    clearInterval(timer);
+    if (SPEED === 0){ lineEl.textContent = text; finish(); return; }
+    timer = setInterval(function(){
+      n++;
+      lineEl.textContent = text.slice(0, n);
+      if (n >= text.length){ finish(); }
+    }, SPEED);
+  }
+
+  function finish(){
+    clearInterval(timer);
+    lineEl.textContent = full;
+    typing = false;
+    var cb = pending;
+    pending = null;
+    if (cb) cb();
+  }
+
+  function showChoices(step){
+    choicesEl.innerHTML = "";
+    step.choice.forEach(function(c){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "choice";
+      b.textContent = c.label;
+      b.addEventListener("click", function(ev){
+        ev.stopPropagation();
+        choicesEl.hidden = true;
+        choicesEl.innerHTML = "";
+        jumpTo(c.to);
+      });
+      choicesEl.appendChild(b);
+    });
+    choicesEl.hidden = false;
+    runProbe();
+    var first = choicesEl.querySelector("button");
+    if (first) first.focus({preventScroll:true});
+  }
+
+  function render(){
+    var st = SCRIPT[i];
+    spEl.textContent = st.sp;
+    subEl.textContent = st.sub || "";
+    sceneNo.textContent = "SCENE " + pad(i + 1) + " / " + pad(SCRIPT.length);
+    choicesEl.hidden = true;
+    if (st.fx) effect(st.fx);
+    type(st.tx, function(){
+      if (st.choice) showChoices(st);
+      else arrow.classList.add("on");
+      runProbe();
+      if (auto && !st.choice){
+        clearTimeout(autoTimer);
+        autoTimer = setTimeout(next, AUTO_DELAY);
+      }
+    });
+  }
+
+  function next(){
+    var st = SCRIPT[i];
+    if (typing){ finish(); return; }
+    if (done) return;
+    if (st.choice){ return; }
+    if (i >= SCRIPT.length - 1){ done = true; arrow.classList.add("on"); return; }
+    i++;
+    render();
+  }
+
+  function jumpTo(n){
+    clearTimeout(autoTimer);
+    i = n;
+    render();
+  }
+
+  function jump(){
+    clearTimeout(autoTimer);
+    done = true;
+    typing = false;
+    clearInterval(timer);
+    document.getElementById("file").scrollIntoView({behavior:"smooth"});
+  }
+
+  dialogue.addEventListener("click", next);
+  dialogue.addEventListener("keydown", function(e){
+    if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight"){ e.preventDefault(); next(); }
+  });
+  document.addEventListener("keydown", function(e){
+    if (e.key === " " || e.key === "ArrowRight" || e.key === "Enter"){
+      if (e.defaultPrevented) return;
+      if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
+      e.preventDefault(); next();
+    }
+  });
+
+  autoBtn.addEventListener("click", function(){
+    auto = !auto;
+    autoBtn.setAttribute("aria-pressed", auto ? "true" : "false");
+    autoBtn.textContent = auto ? "自动中…" : "自动播放";
+    if (auto && !typing && !SCRIPT[i].choice) autoTimer = setTimeout(next, AUTO_DELAY);
+    if (!auto) clearTimeout(autoTimer);
+  });
+
+  document.getElementById("skipBtn").addEventListener("click", jump);
+
+  document.getElementById("replay").addEventListener("click", function(){
+    i = 0; done = false; auto = false;
+    autoBtn.setAttribute("aria-pressed","false");
+    autoBtn.textContent = "自动播放";
+    window.scrollTo({top:0, behavior:"smooth"});
+    render();
+  });
+
+  render();
+  runProbe();
+  window.addEventListener("resize", runProbe);
+})();
+</script>
+</body>
+</html>
