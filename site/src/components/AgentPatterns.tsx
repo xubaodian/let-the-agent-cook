@@ -1,8 +1,17 @@
 import { useId, useState } from "react"
 
-type Node = { title: string; role: string; value: string; tone?: "model" | "result" }
-type Scenario = { label: string; nodes: Node[]; returnAt?: number }
-type Lesson = { title: string; prompt: string; scenarios: Scenario[] }
+type PlanTask = { id: string; title: string; after?: string; update?: "已完成" | "新增" }
+type Node = { title: string; role: string; value: string; tone?: "model" | "result"; tasks?: PlanTask[] }
+type Scenario = { label: string; nodes: Node[]; returnAt?: number; branch?: string }
+type Branch = { id: string; condition: string; title: string }
+type Lesson = { title: string; prompt: string; scenarios: Scenario[]; branches?: Branch[] }
+
+const localizationStart = {
+  title: "提取商品事实",
+  role: "AI 节点",
+  tone: "model",
+  value: "原文写着可折叠台灯，附 1.5 米电源线。模型提取品类和数值，连同术语表交给下一步。",
+} as const
 
 const lessons = {
   "model-call": {
@@ -28,58 +37,80 @@ const lessons = {
     ],
   },
   workflow: {
-    title: "给报销审批加一个 AI 节点",
-    prompt: "财务流程已有固定规则。提交凭证后读取金额，再按字段是否齐全决定去哪里。",
+    title: "把商品说明本地化",
+    prompt: "同一套流程给商品页生成印尼语版本。每份文案都经过事实提取、翻译和审校，程序按审校结果分流。",
+    branches: [
+      { id: "draft", condition: "审校通过", title: "保存译文草稿" },
+      { id: "review", condition: "发现差异", title: "交给人工校对" },
+    ],
     scenarios: [
       {
-        label: "传统录入",
+        label: "译文保留了数值",
+        branch: "draft",
         nodes: [
-          { title: "提交凭证", role: "表单", value: "员工提交车票，并手动填入金额 86 元。" },
-          { title: "读取表单字段", role: "程序", value: '{ "amountCny": 86, "category": "交通" }' },
-          { title: "校验金额", role: "规则", value: "金额是正数，凭证已上传。程序把记录送到主管审批。" },
-          { title: "送主管审批", role: "系统", tone: "result", value: "报销金额 86 元。等待主管批准。" },
+          localizationStart,
+          { title: "翻译商品说明", role: "AI 节点", tone: "model", value: "Lampu meja lipat dengan kabel 1,5 m.\n译文是「带 1.5 米电源线的可折叠台灯」。" },
+          { title: "审校译文", role: "AI 节点", tone: "model", value: "审校将译文与原文事实逐项对照。印尼语里的 1,5 m 和原文的 1.5 m 数值相同，返回审核通过。" },
+          { title: "保存译文草稿", role: "程序", tone: "result", value: "程序识别到审核通过，按既定规则保存到草稿。译文留待后续发布。" },
         ],
       },
       {
-        label: "AI 读清晰票据",
+        label: "译文误改了数值",
+        branch: "review",
         nodes: [
-          { title: "提交凭证", role: "表单", value: "员工只上传车票照片，票面清楚写着 86 元。" },
-          { title: "提取金额和类别", role: "模型", tone: "model", value: '{ "amountCny": 86, "category": "交通" }' },
-          { title: "校验金额", role: "规则", value: "模型结果经过同一条字段校验，金额是正数，程序选择审批分支。" },
-          { title: "送主管审批", role: "系统", tone: "result", value: "报销金额 86 元。等待主管批准。" },
-        ],
-      },
-      {
-        label: "AI 读裁切票据",
-        nodes: [
-          { title: "提交凭证", role: "表单", value: "照片裁掉了票面右下角，金额不可见。" },
-          { title: "提取金额和类别", role: "模型", tone: "model", value: '{ "amountCny": null, "category": "交通" }' },
-          { title: "校验金额", role: "规则", value: "金额缺失。程序根据预先写好的分支转给录入员。" },
-          { title: "转人工补录", role: "系统", tone: "result", value: "待补字段：报销金额。等待上传一张完整凭证。" },
+          localizationStart,
+          { title: "翻译商品说明", role: "AI 节点", tone: "model", value: "Lampu meja lipat dengan kabel 15 m.\n这份译文漏掉了小数分隔符，把 1.5 米写成了 15 米。" },
+          { title: "审校译文", role: "AI 节点", tone: "model", value: "审校发现线长从 1.5 米变成了 15 米，返回需要人工校对，并指出差异出在哪个字段。" },
+          { title: "交给人工校对", role: "程序", tone: "result", value: "程序按既定规则安排人工校对。校对员同时收到英文原文、印尼文译稿和线长差异。" },
         ],
       },
     ],
   },
   "plan-execute": {
-    title: "把展览推荐拆成可验收的任务",
-    prompt: "为周末亲子活动选三个展馆，要求跨馆路线可行。计划要说明从哪儿拿到证据。",
+    title: "为文档站做一次站内搜索",
+    prompt: "切换目标，比较规划器生成的任务和依赖。执行中发现新情况时，可以调整还没做的部分。",
     scenarios: [
       {
-        label: "来源齐全",
+        label: "按标题找文档",
         nodes: [
-          { title: "生成计划", role: "规划器", tone: "model", value: "① 核对各馆开放时段\n② 对开放的场馆计算路程，需要 ①\n③ 按开放时间排列三个可行站点，需要 ②" },
-          { title: "执行开放时段检查", role: "执行器", value: "主馆 9:00–17:00，科学馆 10:00–16:00，天文馆 10:00–18:00。三份馆方公告齐备。" },
-          { title: "执行路线检查", role: "执行器", value: "核对跨馆交通时间，确认两次换馆均可在关门前完成。" },
-          { title: "提交活动路线", role: "验收", tone: "result", value: "主馆 → 科学馆 → 天文馆。每站附开放时段与出处。" },
+          { title: "给出目标", role: "用户", value: "「输入文档标题的一部分，就能找到对应页面。」" },
+          {
+            title: "拆出计划", role: "规划器", tone: "model", value: "标题和链接足以完成这项需求。规划器给出三项可执行的任务。",
+            tasks: [
+              { id: "A", title: "列出已发布文档的标题和链接" },
+              { id: "B", title: "构建轻量索引，接入标题搜索框", after: "A" },
+              { id: "C", title: "检查部分匹配和无结果提示", after: "B" },
+            ],
+          },
+          { title: "执行计划", role: "执行器", value: "把标题、链接写入索引，在页面接上搜索框。用户输入关键词时，只匹配标题。" },
+          { title: "验收搜索", role: "验收", tone: "result", value: "输入「安装」能找到「快速安装」。不存在的词显示无结果提示。" },
         ],
       },
       {
-        label: "原定场馆闭馆",
+        label: "按正文找段落",
         nodes: [
-          { title: "生成计划", role: "规划器", tone: "model", value: "① 核对各馆开放时段\n② 对开放的场馆计算路程，需要 ①\n③ 按开放时间排列三个可行站点，需要 ②" },
-          { title: "执行开放时段检查", role: "执行器", value: "主馆和科学馆开放。天文馆公告显示本周末临时闭馆。" },
-          { title: "重排未完成步骤", role: "规划器", tone: "model", value: "保留已核实的两馆时段。新增「查自然馆候补」，调整路线检查的输入。" },
-          { title: "提交更新的路线", role: "验收", tone: "result", value: "执行器核实候补公告和车程，提交主馆 → 科学馆 → 自然馆。" },
+          { title: "给出目标", role: "用户", value: "「关键词在正文里也要搜得到。点结果后，要跳到命中的段落。」" },
+          {
+            title: "拆出计划", role: "规划器", tone: "model", value: "规划器需要按段落收录文字和跳转目标，这次生成了四项任务。",
+            tasks: [
+              { id: "A", title: "盘点已发布的文档和正文结构" },
+              { id: "B", title: "提取段落文字和现有锚点，生成索引", after: "A" },
+              { id: "C", title: "展示匹配片段，接好段落跳转", after: "B" },
+              { id: "D", title: "用只出现在正文里的词验收", after: "C" },
+            ],
+          },
+          { title: "发现缺少锚点", role: "执行器", value: "任务 A 已完成。检查时发现部分页面的段落没有可跳转的锚点，B 无法直接生成完整索引。" },
+          {
+            title: "更新剩余计划", role: "规划器", tone: "model", value: "保留已完成的盘点结果。先在构建时补齐锚点，再执行原来的索引、界面和验收任务。",
+            tasks: [
+              { id: "A", title: "盘点已发布文档和正文结构", update: "已完成" },
+              { id: "A1", title: "为缺少目标的段落生成稳定锚点", after: "A", update: "新增" },
+              { id: "B", title: "用更新后的段落和锚点构建索引", after: "A1" },
+              { id: "C", title: "接入片段显示和跳转", after: "B" },
+              { id: "D", title: "核对正文命中和段落位置", after: "C" },
+            ],
+          },
+          { title: "验收跳转", role: "验收", tone: "result", value: "输入仅出现在正文里的「离线模式」，搜索结果显示相关片段。打开结果，页面定位到命中的段落。" },
         ],
       },
     ],
@@ -122,6 +153,7 @@ export default function AgentPatterns({ pattern }: { pattern: Pattern }) {
   const scenario = lesson.scenarios[scenarioIndex]
   const node = scenario.nodes[index]
   const last = scenario.nodes.length - 1
+  const flow = lesson.branches ? scenario.nodes.slice(0, last) : scenario.nodes
 
   return (
     <section className="learning-lab" aria-labelledby={heading}>
@@ -138,7 +170,7 @@ export default function AgentPatterns({ pattern }: { pattern: Pattern }) {
       </header>
       <div className="lab-body">
         <ol className="lab-flow" aria-label="执行路径">
-          {scenario.nodes.map(({ title, role, tone }, i) => (
+          {flow.map(({ title, role, tone }, i) => (
             <li key={i}>
               <button type="button" data-tone={tone} aria-current={i === index ? "step" : undefined} onClick={() => setIndex(i)}>
                 <span>{role}</span><strong>{title}</strong>
@@ -146,6 +178,22 @@ export default function AgentPatterns({ pattern }: { pattern: Pattern }) {
             </li>
           ))}
         </ol>
+        {lesson.branches && (
+          <div className="lab-branches" role="group" aria-label="固定的审校分支">
+            {lesson.branches.map((branch) => (
+              <button
+                key={branch.id}
+                type="button"
+                data-route={branch.id === scenario.branch}
+                aria-current={branch.id === scenario.branch && index === last ? "step" : undefined}
+                disabled={branch.id !== scenario.branch}
+                onClick={() => setIndex(last)}
+              >
+                <span>{branch.condition}</span><strong>{branch.title}</strong>
+              </button>
+            ))}
+          </div>
+        )}
         {scenario.returnAt !== undefined && (
           <div className="lab-return" data-active={index === scenario.returnAt}>
             <span aria-hidden="true">↺</span> 工具反馈回到模型，继续下一轮
@@ -154,6 +202,17 @@ export default function AgentPatterns({ pattern }: { pattern: Pattern }) {
         <div className="lab-payload" aria-live="polite">
           <h4>{node.title}</h4>
           <p>{node.value}</p>
+          {node.tasks && (
+            <ol className="lab-plan-list" aria-label="规划器生成的任务">
+              {node.tasks.map((task) => (
+                <li key={task.id}>
+                  <code>{task.id}</code>
+                  <span>{task.title}{task.after && <small>依赖 {task.after}</small>}</span>
+                  {task.update && <small>{task.update}</small>}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       </div>
       <footer className="lab-footer">

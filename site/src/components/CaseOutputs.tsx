@@ -38,7 +38,7 @@ export default function CaseOutputs({ previews, downloads }: Pick<Replay, "previ
   return (
     <section id="outputs" className="case-section" aria-labelledby="outputs-title">
       <div className="section-heading">
-        <h2 id="outputs-title">交付文件</h2>
+        <h2 id="outputs-title">交付产物</h2>
         <a className="text-link" href="#replay">返回回放 <span aria-hidden="true">↑</span></a>
       </div>
       <div className="output-panel">

@@ -1,93 +1,77 @@
 import { useId, useState } from "react"
 
+const title = "三体"
 const schema = {
   type: "function",
-  name: "read_release_status",
-  description: "读取工作区里的发布检查报告。",
+  name: "lookup_book",
+  description: "按书名查询中心馆的可借副本数。",
   parameters: {
     type: "object",
-    properties: { path: { type: "string" } },
-    required: ["path"],
+    properties: { title: { type: "string" } },
+    required: ["title"],
     additionalProperties: false,
   },
 }
 
-const scenarios = [
-  { label: "报告存在", path: "release.json" },
-  { label: "报告没生成", path: "latest.json" },
-  { label: "参数类型错误", path: 42 },
+const catalogs = [
+  { label: "有书可借", books: [{ title, available: 2 }] },
+  { label: "已全部借出", books: [{ title, available: 0 }] },
+  { label: "馆藏未收录", books: [{ title: "小王子", available: 1 }] },
 ]
 
 const stages = [
-  { role: "应用", title: "传入工具定义" },
-  { role: "模型", title: "返回调用请求", tone: "model" },
-  { role: "应用", title: "校验并执行" },
-  { role: "下一次模型请求", title: "带上工具结果", tone: "result" },
+  { role: "应用", title: "提供查询工具" },
+  { role: "模型", title: "请求查书", tone: "model" },
+  { role: "应用", title: "查询样例馆藏" },
+  { role: "模型", title: "回答读者", tone: "result" },
 ]
 
-type Result = {
-  output: { ok: boolean; checks?: { build: string; smoke: string }; code?: string; message?: string }
-  execution: string
-  next: string
+function lookupBook(books: { title: string; available: number }[], query: string) {
+  const book = books.find((item) => item.title === query)
+  return { title: query, branch: "中心馆", found: !!book, available: book?.available ?? null }
 }
 
-async function invoke(name: string, args: { path: string | number }): Promise<Result> {
-  if (name !== schema.name || typeof args.path !== "string") {
-    return {
-      output: { ok: false, code: "INVALID_ARGUMENT", message: "path 应为字符串。" },
-      execution: "参数校验失败，文件处理函数没有运行。",
-      next: "用字符串路径重发调用，再检查返回值。",
-    }
-  }
+type LookupResult = ReturnType<typeof lookupBook>
 
-  const report = new File([JSON.stringify({ build: "passed", smoke: "pending" })], "release.json")
-  if (args.path !== report.name) {
-    return {
-      output: { ok: false, code: "NOT_FOUND", message: "样例工作区没有 " + args.path },
-      execution: "读文件函数跑了，样例工作区里找不到这个文件。",
-      next: "先用列目录工具确认报告路径，再决定是否生成报告。",
-    }
-  }
-  const checks = JSON.parse(await report.text())
-  return {
-    output: { ok: true, checks },
-    execution: "文件处理函数读取了浏览器里的样例文件 release.json。",
-    next: "构建已通过。冒烟测试处于 pending，先完成测试再决定能否发布。",
-  }
+function answer(result: LookupResult) {
+  if (!result.found) return "中心馆的馆藏里没有找到《三体》。"
+  if (result.available === 0) return "中心馆有《三体》，但目前都借出去了。"
+  return "《三体》在中心馆还有 " + result.available + " 本可以借。"
 }
 
 export default function ToolCallDemo() {
   const heading = useId()
   const [scenario, setScenario] = useState(0)
   const [stage, setStage] = useState(0)
-  const [result, setResult] = useState<Result>()
-  const [busy, setBusy] = useState(false)
-  const args = { path: scenarios[scenario].path }
-  const callId = "call_release_01"
+  const [result, setResult] = useState<LookupResult>()
+  const callId = "call_book_0" + (scenario + 1)
+  const args = { title }
   const call = { type: "function_call", name: schema.name, call_id: callId, arguments: JSON.stringify(args) }
-  const response = result && { type: "function_call_output", call_id: callId, output: JSON.stringify(result.output) }
-  const code = [schema, call, args, response][stage]
+  const reply = result && { type: "function_call_output", call_id: callId, output: JSON.stringify(result) }
 
-  async function run() {
-    setBusy(true)
-    try {
-      setResult(await invoke(call.name, args))
-      setStage(3)
-    } finally {
-      setBusy(false)
-    }
+  const details = [
+    { text: "应用告诉模型，它有一个查询馆藏的工具，输入一本书的书名，就能查到可借数量。", code: schema },
+    { text: "模型从问题里提取出书名「三体」，返回一条查询请求。", code: call },
+    { text: result ? "应用按书名查了样例馆藏，再把查询结果交回给模型。" : "应用收到书名后，运行实际的馆藏查询。点下方按钮，可以看到返回结果。", code: result },
+    { text: result ? answer(result) : "模型拿到查询结果后，再给读者一个回答。", code: reply },
+  ]
+  const current = details[stage]
+
+  function run() {
+    setResult(lookupBook(catalogs[scenario].books, args.title))
+    setStage(stages.length - 1)
   }
 
   return (
     <section className="learning-lab" aria-labelledby={heading}>
       <header className="lab-header">
-        <h3 id={heading}>读一份发布检查报告</h3>
-        <p>先看模型给出了什么路径，再执行调用。拿到结果后，可以对照两条消息里的调用 ID。</p>
-        <div className="lab-options" role="group" aria-label="选择工具参数">
-          {scenarios.map(({ label }, i) => (
-            <button key={label} type="button" aria-pressed={i === scenario} disabled={busy} onClick={() => {
+        <h3 id={heading}>查一次图书库存</h3>
+        <p>读者问「《三体》现在能借到吗？」试试查询不同的样例馆藏。</p>
+        <div className="lab-options" role="group" aria-label="切换样例馆藏">
+          {catalogs.map(({ label }, i) => (
+            <button key={label} type="button" aria-pressed={i === scenario} onClick={() => {
               setScenario(i)
-              setStage(1)
+              setStage(0)
               setResult(undefined)
             }}>{label}</button>
           ))}
@@ -95,31 +79,28 @@ export default function ToolCallDemo() {
       </header>
       <div className="lab-body">
         <ol className="lab-flow" aria-label="工具调用链">
-          {stages.map(({ role, title, tone }, i) => (
-            <li key={title}>
+          {stages.map(({ role, title: name, tone }, i) => (
+            <li key={name}>
               <button type="button" data-tone={tone} aria-current={stage === i ? "step" : undefined} onClick={() => setStage(i)}>
-                <span>{role}</span><strong>{title}</strong>
+                <span>{role}</span><strong>{name}</strong>
               </button>
             </li>
           ))}
         </ol>
         <div className="lab-payload" aria-live="polite">
           <h4>{stages[stage].title}</h4>
-          {stage === 2 && <p>应用先检查该工具是否可用，再检查参数。通过后就可以用这个路径读文件。</p>}
-          {code ? <pre><code>{JSON.stringify(code, null, 2)}</code></pre> : <p>执行后会在这里显示带同一个 <code>call_id</code> 的结果。</p>}
-          {stage === 3 && result && (
-            <>
-              <p>{result.execution}</p>
-              <p><strong>下一步示意</strong>　{result.next}</p>
-            </>
+          <p>{current.text}</p>
+          {current.code && (
+            <details key={scenario + "-" + stage} className="tool-demo-json">
+              <summary>查看 JSON</summary>
+              <pre><code>{JSON.stringify(current.code, null, 2)}</code></pre>
+            </details>
           )}
         </div>
       </div>
       <footer className="lab-footer">
-        <small>模型消息使用预设样例。参数检查和读文件在浏览器里执行。</small>
-        <button type="button" className="lab-primary" disabled={busy} onClick={() => void run()}>
-          {busy ? "执行中…" : "执行工具调用"}
-        </button>
+        <small>样例馆藏在浏览器里查询，模型消息使用预设示意。</small>
+        <button type="button" className="lab-primary" onClick={run}>查询馆藏</button>
       </footer>
     </section>
   )

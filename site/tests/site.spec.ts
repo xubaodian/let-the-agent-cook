@@ -42,40 +42,29 @@ test("home, reading lists, article and case link together", async ({ page }) => 
   expect(broken).toEqual([])
 })
 
-test("playback keeps the shareable stage current when advancing and restarting", async ({ page }) => {
+test("the built-in session and the outputs stay directly accessible", async ({ page }) => {
   await page.goto("./cases/nigerundayo/?output=poster#replay")
-  const detail = page.locator("#replay-step")
-  await expect(detail.getByRole("heading")).toHaveText("查原句和不同写法")
-  await expect(page.getByRole("button", { name: "上一步" })).toBeDisabled()
-  await page.getByRole("button", { name: "下一步" }).click()
-  await expect(detail.getByRole("heading")).toHaveText("生成 11 页 PPT")
+  const replay = page.getByRole("region", { name: "会话回放" })
+  const heading = replay.locator(".step-detail > h3")
+  await expect(heading).toHaveText("查原句和不同写法")
 
-  const poster = page.getByRole("button", { name: "改排成 A3 海报" })
-  await poster.click()
-  await expect(poster).toHaveAttribute("aria-current", "step")
-
-  await page.clock.install()
-  await page.getByRole("button", { name: "播放", exact: true }).click()
-  await expect(page.getByRole("button", { name: "暂停", exact: true })).toBeVisible()
-  await page.clock.runFor(2700)
-  await expect(detail.getByRole("heading")).toHaveText("制作互动网页")
+  const site = replay.getByRole("button", { name: "制作互动网页" })
+  await site.click()
+  await expect(heading).toHaveText("制作互动网页")
+  await expect(site).toHaveAttribute("aria-current", "step")
   await expect(page).toHaveURL(/\?output=poster&step=site#replay$/)
-  await page.getByRole("button", { name: "暂停", exact: true }).click()
-  await page.clock.runFor(2700)
-  await expect(detail.getByRole("heading")).toHaveText("制作互动网页")
+  await expect(replay.locator("#replay-step").getByRole("region", { name: "调用过程" })).toBeVisible()
+  await expect(replay.locator("input[type=file], progress")).toHaveCount(0)
+  await expect(replay.getByRole("button", { name: /^(播放|暂停|上一步|下一步|回到开头)$/ })).toHaveCount(0)
 
   await page.reload()
-  await expect(detail.getByRole("heading")).toHaveText("制作互动网页")
-  await expect(page.getByRole("button", { name: "海报", exact: true })).toHaveAttribute("aria-pressed", "true")
-
-  await page.getByRole("button", { name: "下一步" }).click()
-  await expect(detail.getByRole("heading")).toHaveText("做成约 31 秒字幕视频")
-  await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled()
-  await page.getByRole("button", { name: "播放", exact: true }).click()
-  await expect(detail.getByRole("heading")).toHaveText("查原句和不同写法")
-  await expect(page).toHaveURL(/\?output=poster&step=research#replay$/)
-  await page.getByRole("button", { name: "回到开头" }).click()
-  await expect(page.getByRole("button", { name: "播放", exact: true })).toBeVisible()
+  await expect(heading).toHaveText("制作互动网页")
+  const outputs = page.getByRole("region", { name: "交付产物" })
+  await expect(outputs.getByRole("button", { name: "海报", exact: true })).toHaveAttribute("aria-pressed", "true")
+  expect(await replay.evaluate((el) => {
+    const outputs = document.getElementById("outputs")
+    return !!outputs && !!(el.compareDocumentPosition(outputs) & Node.DOCUMENT_POSITION_FOLLOWING)
+  })).toBe(true)
 })
 
 test("the original PPTX downloads from the offline-capable site", async ({ page, context }) => {
@@ -91,7 +80,7 @@ test("the original PPTX downloads from the offline-capable site", async ({ page,
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   await page.goto("./cases/nigerundayo/?output=deck#outputs")
-  const outputs = page.getByRole("region", { name: "交付文件" })
+  const outputs = page.getByRole("region", { name: "交付产物" })
   await expect(outputs.getByText("1 / 11", { exact: true })).toBeVisible()
 
   const [deck] = await Promise.all([

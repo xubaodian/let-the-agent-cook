@@ -5,6 +5,8 @@ export type TraceChapter = {
   summary: string
 }
 
+export type TraceEvent = { seq: number; name: string; detail: string }
+
 type StageTrace = {
   seconds: number
   modelCalls: number
@@ -13,7 +15,7 @@ type StageTrace = {
   peakInputTokens?: number
   callsPath?: string
   chapters?: TraceChapter[]
-  events: { seq: number; name: string; detail: string }[]
+  events: TraceEvent[]
 }
 
 export type ReplayStep = {

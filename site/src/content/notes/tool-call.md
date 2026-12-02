@@ -20,7 +20,7 @@ sourceFiles:
   <a href="#model-response">模型返回什么</a>
   <a href="#dispatch">谁来执行</a>
   <a href="#observation">结果怎么回去</a>
-  <a href="#example">发布检查示例</a>
+  <a href="#example">查书示例</a>
   <a href="#mcp">接入 MCP</a>
   <a href="#agent-cook">看一次真实调用</a>
 </nav>
@@ -52,15 +52,15 @@ sourceFiles:
 
 这也解释了 ReAct 里的 **Observation（观察）**。Action 是 Agent 对环境发起的操作，Observation 是操作后从环境拿到的反馈。在工具调用里，Observation 可以直接来自工具结果，也可以是应用整理过的退出状态、错误和日志路径。下一轮模型根据这些信息决定要补查、修参数，还是已经可以回答。 [ReAct 论文](https://arxiv.org/abs/2210.03629)
 
-<h2 id="example">用工具回答「现在能发布吗？」</h2>
+<h2 id="example">这本书现在能借到吗？</h2>
 
-假设构建系统把检查结果写到了 `release.json`。应用注册 `read_release_status` 工具，模型想读这份报告时，会返回文件路径和调用 ID。点「执行工具调用」，看文件读完后哪些内容会随着同一个 ID 回到模型。
+假设有人问「《三体》现在能借到吗？」模型需要查当前馆藏。应用提供一个按书名查询的工具。模型把「三体」作为参数，应用查到结果后交回去，模型再给读者一个回答。
 
 <div data-learning-demo="tool-call">
-  <p>读 release.json 的调用 ID 是 call_release_01。执行后，应用用同一个 ID 回传检查状态或错误。</p>
+  <p>样例馆藏可以切换为有书可借、全部借出或未收录。应用把查询结果用原来的调用 ID 送回模型。</p>
 </div>
 
-报告读到了，里面写着构建通过、冒烟测试待跑。所以工具调用成功了，发布条件还没满足。换成「报告没生成」，下一步要确认文件在哪儿。把路径写成数字，应用在参数校验这一步就会返回错误。
+先点「查询馆藏」，直接看回答。再回到「请求查书」和「回答读者」，展开「查看 JSON」，可以看到模型送出的书名、应用回传的可借数量，以及两条消息里相同的 `call_id`。已经借完和馆藏没收录都可以返回有效结果，模型根据它们给出不同回答。这个例子借鉴了 OpenAI 用日常问题演示工具调用的方式。 [OpenAI Function Calling](https://developers.openai.com/api/docs/guides/function-calling)
 
 ### 不同 API 怎么写这两条消息
 
@@ -76,7 +76,7 @@ sourceFiles:
 
 同一个 Agent 可以调用本地函数，也可以用 MCP 接外部服务。应用用 MCP 的 `tools/list` 发现工具，将工具定义交给模型。模型返回调用后，应用用 `tools/call` 请求 MCP 服务，再把结果按模型 API 的格式回传。 [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 
-以刚才的发布检查为例，检查记录也可以来自部署平台。工具的实现可以从读本地报告改为调用服务，但对模型来说，工作仍然是按工具定义填参数，再根据结果作答。
+以刚才的查书为例，馆藏信息也可以来自图书馆的服务。工具的实现换成请求这个服务，模型仍然按工具定义传书名，再根据返回结果回答。
 
 保留在会话里的工具结果会占用下一次请求的输入。任务很长时，可以接着看[上下文为什么需要压缩](../context-compaction/#why-compact)。
 

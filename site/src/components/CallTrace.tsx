@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import { readLocalRound, type Diagnostic } from "../lib/local-replay"
-import type { TraceChapter } from "../lib/replays"
+import { useEffect, useState } from "react"
+import type { TraceChapter, TraceEvent } from "../lib/replays"
 
 type ToolCall = {
   id: string
@@ -62,71 +61,26 @@ function ToolDetails({ call }: { call: ToolCall }) {
       </summary>
       <div className="call-tool-body">
         <p className="trace-identifier">调用 ID <code>{call.id}</code></p>
-        <h5>公开参数摘要</h5>
-        {Object.keys(call.args).length > 0 ? <Payload value={call.args} /> : <p className="trace-identifier">可在本地日志查看参数。</p>}
+        {Object.keys(call.args).length > 0 && <><h5>参数摘要</h5><Payload value={call.args} /></>}
         {call.service && <><h5>工具内部的服务请求</h5><Payload value={call.service} /></>}
-        <h5>公开结果摘要</h5>
-        {Object.keys(call.result).length > 0 ? <Payload value={call.result} /> : <p className="trace-identifier">可在本地日志查看返回。</p>}
+        {Object.keys(call.result).length > 0 && <><h5>结果摘要</h5><Payload value={call.result} /></>}
       </div>
     </details>
   )
 }
 
-function OriginalEvent({ row }: { row: Diagnostic }) {
-  const [open, setOpen] = useState(false)
-  const value = { ...row.data }
-  if (open) {
-    for (const key of ["body", "arguments", "output"]) {
-      if (typeof value[key] !== "string") continue
-      try {
-        value[key] = JSON.parse(value[key])
-      } catch {
-        // Plain text tool output is already readable.
-      }
-    }
-  }
+export function TraceEvents({ events }: { events: TraceEvent[] }) {
+  if (events.length === 0) return null
   return (
-    <details className="local-event" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary><code>{row.type}</code> <span className="trace-muted">#{row.seq}</span></summary>
-      {open && <Payload value={value} />}
-    </details>
+    <ol className="round-events" aria-label="本轮关键事件">
+      {events.map((event) => (
+        <li key={event.seq}><code>#{event.seq}</code><span>{event.detail}</span></li>
+      ))}
+    </ol>
   )
 }
 
-function OriginalRound({ file, first, id }: { file: File; first: string; id: string }) {
-  const [rows, setRows] = useState<Diagnostic[] | null>(null)
-  const [failure, setFailure] = useState("")
-  const [loading, setLoading] = useState(false)
-
-  async function load() {
-    setLoading(true)
-    try {
-      setRows(await readLocalRound(file, first, id))
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : "无法读取本地调用日志。")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <details className="call-payload local-round" onToggle={(event) => {
-      if (event.currentTarget.open && !rows && !loading && !failure) void load()
-    }}>
-      <summary>查看这一轮的本地原始记录</summary>
-      {loading && <p role="status">正在读取本地 ZIP…</p>}
-      {failure && <p role="alert">{failure}</p>}
-      {rows?.map((row) => <OriginalEvent row={row} key={row.seq} />)}
-    </details>
-  )
-}
-
-function RoundDetails({ round, initial, source, firstRequest }: {
-  round: Round
-  initial: boolean
-  source?: File
-  firstRequest: string
-}) {
+function RoundDetails({ round, initial, events }: { round: Round; initial: boolean; events: TraceEvent[] }) {
   const { model, calls } = round
   const failures = calls.filter((call) => !call.ok).length
 
@@ -140,6 +94,7 @@ function RoundDetails({ round, initial, source, firstRequest }: {
         </span>
       </summary>
       <div className="call-round-body">
+        <TraceEvents events={events} />
         <div className="call-model">
           <p className="call-model-name"><code>{model.model}</code> <span>HTTP {model.status} · {duration(model.ms)}</span></p>
           <dl className="call-usage">
@@ -175,19 +130,12 @@ function RoundDetails({ round, initial, source, firstRequest }: {
           )}
         </div>
         {calls.map((call) => <ToolDetails key={call.id} call={call} />)}
-        {source && <OriginalRound key={source.name + source.lastModified} file={source} first={firstRequest} id={model.requestId} />}
       </div>
     </details>
   )
 }
 
-export default function CallTrace({ path, chapters, source, setSource }: {
-  path: string
-  chapters: TraceChapter[]
-  source?: File
-  setSource: (file?: File) => void
-}) {
-  const picker = useRef<HTMLInputElement>(null)
+export default function CallTrace({ path, chapters, events }: { path: string; chapters: TraceChapter[]; events: TraceEvent[] }) {
   const [selected, setSelected] = useState(0)
   const [attempt, retry] = useState(0)
   const [rounds, setRounds] = useState<Round[]>()
@@ -213,16 +161,7 @@ export default function CallTrace({ path, chapters, source, setSource }: {
 
   return (
     <section className="call-trace" id="calls" aria-labelledby="call-trace-title">
-      <div className="section-heading"><h3 id="call-trace-title">调用过程</h3></div>
-      <p className="call-trace-intro">按实际调用顺序整理。每轮都有讲解、请求构成、调用 ID 和结果摘要。</p>
-      <div className="local-source">
-        <label>
-          <span>打开本地 Session ZIP</span>
-          <input ref={picker} type="file" accept=".zip,application/zip" onChange={(event) => setSource(event.currentTarget.files?.[0])} />
-        </label>
-        <p>选择会话 ZIP 后，每轮可以展开原始模型请求、响应和工具返回。文件在浏览器本地读取。</p>
-        {source && <p role="status">已选 {source.name} <button type="button" onClick={() => { setSource(undefined); if (picker.current) picker.current.value = "" }}>清除文件</button></p>}
-      </div>
+      <h4 id="call-trace-title">调用过程</h4>
       {chapters.length > 1 && (
         <div className="lab-options trace-chapters" role="group" aria-label="选择讲解段落">
           {chapters.map((item, index) => (
@@ -232,14 +171,17 @@ export default function CallTrace({ path, chapters, source, setSource }: {
       )}
       <div className="trace-chapter">
         <span className="trace-muted">第 {chapter.start}–{chapter.end} 轮</span>
-        <h4>{chapter.title}</h4>
+        <h5>{chapter.title}</h5>
         <p>{chapter.summary}</p>
       </div>
       {rounds ? (
         <ol className="call-rounds" aria-label="模型轮次">
-          {rounds.slice(chapter.start - 1, chapter.end).map((round) => (
-            <li key={round.number}><RoundDetails round={round} initial={round.number === chapter.start} source={source} firstRequest={rounds[0].model.requestId} /></li>
-          ))}
+          {rounds.slice(chapter.start - 1, chapter.end).map((round) => {
+            const start = round.number === 1 ? 0 : round.seq[0]
+            const next = rounds[round.number]?.seq[0] ?? Infinity
+            const roundEvents = events.filter((event) => event.seq >= start && event.seq < next)
+            return <li key={round.number}><RoundDetails round={round} initial={round.number === chapter.start} events={roundEvents} /></li>
+          })}
         </ol>
       ) : failed ? (
         <p role="alert" className="trace-load">调用记录暂时读不到。 <button type="button" onClick={() => { setFailed(false); retry(attempt + 1) }}>重新读取</button></p>

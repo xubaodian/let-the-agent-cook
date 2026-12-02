@@ -52,7 +52,7 @@ npm run new -- note tool-call-draft \
 
 长会话可以按运行阶段整理到回放 JSON。**trace** 记录实际用时、模型和工具调用次数、报错数及选取的事件序号，**provenance** 描述材料来源。先检查参数、路径和返回内容，再把适合公开的摘录写入回放。浏览器用 **?step=阶段 ID#replay** 和 **?output=产物 ID#outputs** 打开对应内容。回放步骤可以用 **principle.note** 和 **principle.anchor** 指向一篇原理文章的具体段落。未填写 **principle.note** 时使用案例的 **relatedNote**。
 
-梗科普的公开调用记录在 **public/replays/nigerundayo/calls/**。每个文件对应一个阶段，**rounds** 按模型轮次排列。每轮的 **label** 说明这一步做了什么，工具条目保留调用 ID、已核对的参数和结果摘要，以及事件序号。案例 JSON 的 **trace.chapters** 用连续的起止轮次分段，**trace.callsPath** 指向对应文件。整理新回放时可以根据本地会话日志和模型诊断文件配对。原始请求、脚本和完整返回留在本地会话 ZIP 中。案例页可在浏览器直接读取 ZIP，将原始记录和公开讲解对照查看。
+梗科普的公开调用记录在 **public/replays/nigerundayo/calls/**。每个文件对应一个阶段，**rounds** 按模型轮次排列。每轮的 **label** 说明这一步做了什么，工具条目保留调用 ID、已核对的参数和结果摘要，以及事件序号。案例 JSON 的 **trace.chapters** 用连续的起止轮次分段，**trace.callsPath** 指向对应文件。整理新回放时可以根据本地会话日志和模型诊断文件配对。案例页把每个阶段的讲解、模型轮次和精选事件放在同一个回放面板中，交付产物紧接在下方。
 
 「从一次模型调用到 Agent Loop」用四个独立示例演示不同架构。文章打开 `hasDemos` 后，通过正文中的 `data-learning-demo` 容器插入交互演示。「用 Agent Cook 做完一次梗科普」的回放和预览来自真实会话。原文、事件摘录和可打开的交付物分别放在上表对应目录。
 
