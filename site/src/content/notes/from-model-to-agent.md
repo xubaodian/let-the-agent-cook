@@ -1,7 +1,8 @@
 ---
 title: 从一次模型调用到 Agent Loop
 description: 从调用模型回答一个问题开始，看看 AI 工作流、规划与执行、Agent Loop 分别适合哪些任务。
-date: 2026-12-02
+date: 2026-11-30
+readingOrder: 1
 topic: Agent 入门
 hasDemos: true
 ---

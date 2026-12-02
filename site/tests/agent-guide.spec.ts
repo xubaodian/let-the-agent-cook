@@ -36,7 +36,7 @@ test("the tool demo pairs observations with the call ID and distinguishes failur
   await page.goto("./notes/tool-call/")
   await expect(page.locator(".prose h2")).toHaveText([
     "工具是什么", "模型返回什么", "谁来执行", "工具结果怎么回到模型",
-    "用工具回答「现在能发布吗？」", "MCP 接在哪一层",
+    "用工具回答「现在能发布吗？」", "MCP 接在哪一层", "Agent Cook 里的一次真实调用",
   ])
   const demo = page.getByRole("region", { name: "读一份发布检查报告" })
   await expect(demo.getByText(/additionalProperties/)).toBeVisible()
@@ -143,4 +143,34 @@ test("the deck, poster and chaptered video resolve as real media", async ({ page
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(22, 1)
   await outputs.getByText("阅读视频要点").click()
   await expect(outputs.getByText(/六个假名和五个空耳字/)).toBeVisible()
+})
+
+test("the recorded browser error is paired with the next model request", async ({ page }) => {
+  await page.goto("./cases/nigerundayo/?step=site#calls")
+  const trace = page.getByRole("region", { name: "调用过程" })
+  await trace.getByRole("button", { name: "文件路径报错，改用测试页" }).click()
+  const rounds = trace.locator(".call-round")
+  await expect(rounds).toHaveCount(11)
+
+  const failingRound = rounds.first()
+  await expect(failingRound).toContainText("第 10 轮")
+  await failingRound.getByText("查看模型返回的调用摘要", { exact: true }).click()
+  await expect(failingRound.locator(".call-model-result code").last()).toContainText("site/index.html?fast=1&probe=1")
+  await failingRound.getByText("playwright", { exact: true }).click()
+  const tool = failingRound.locator(".call-tool")
+  await expect(tool.getByText("工具报错", { exact: true })).toBeVisible()
+  await expect(tool.getByText(/cannot be used on Windows, macOS and Linux/)).toBeVisible()
+  const id = await tool.locator(".trace-identifier code").textContent()
+  expect(id).toBeTruthy()
+
+  const nextRound = rounds.nth(1)
+  await nextRound.locator(".call-round-summary").click()
+  await nextRound.getByText("查看模型请求", { exact: true }).click()
+  await expect(nextRound.locator(".call-model .call-payload")).toContainText(id!)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+  await page.goto("./cases/nigerundayo/?step=video#calls")
+  const first = trace.locator(".call-round").first()
+  await first.getByText("查看模型请求", { exact: true }).click()
+  await expect(first.locator(".call-roles").getByText("191", { exact: true })).toBeVisible()
 })

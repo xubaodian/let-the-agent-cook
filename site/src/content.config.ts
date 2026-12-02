@@ -16,6 +16,7 @@ const notes = defineCollection({
   schema: z.object({
     ...entry,
     hasDemos: z.boolean().optional(),
+    readingOrder: z.number().int().positive().optional(),
   }),
 })
 

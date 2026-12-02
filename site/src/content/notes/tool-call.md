@@ -1,7 +1,8 @@
 ---
 title: 工具调用（Tool Calling）
 description: 工具是什么，模型返回什么，代码在哪里跑。把一次工具调用从定义到结果走一遍。
-date: 2026-11-22
+date: 2026-12-01
+readingOrder: 2
 topic: Agent Harness
 hasDemos: true
 sourcePath: agent/src/agent_cook/core/loop.py
@@ -21,6 +22,7 @@ sourceFiles:
   <a href="#observation">结果怎么回去</a>
   <a href="#example">发布检查示例</a>
   <a href="#mcp">接入 MCP</a>
+  <a href="#agent-cook">看一次真实调用</a>
 </nav>
 
 <h2 id="register">工具是什么</h2>
@@ -40,7 +42,7 @@ sourceFiles:
 
 <h2 id="dispatch">谁来执行</h2>
 
-对于应用自己提供的工具，**执行的是应用的代码**。在 Agent Cook 里，Agent 循环把调用交给工具注册表。注册表查这个工具是否可用，解析 JSON 参数，按 schema 校验，再把参数交给注册的处理函数（handler）。
+对于应用自己提供的工具，**执行的是应用的代码**。常见做法是建一个工具注册表，按名称找到对应的函数。运行时先检查这个工具能不能用，再解析 JSON 参数、按 schema 校验，通过后才调用处理函数（handler）。
 
 走到这里才真正碰到文件、浏览器或外部服务。像运行命令、访问工作区这类操作，可以交给沙箱。校验 `path` 是字符串之后，还要检查它实际指向哪里。参数格式和访问权限是两次不同的检查，报错时也该告诉模型是哪一步失败了。
 
@@ -60,8 +62,6 @@ sourceFiles:
 
 报告读到了，里面写着构建通过、冒烟测试待跑。所以工具调用成功了，发布条件还没满足。换成「报告没生成」，下一步要确认文件在哪儿。把路径写成数字，应用在参数校验这一步就会返回错误。
 
-实际跑 Agent Cook 的时候也遇到过类似情况。浏览器工具的 `path` 接收工作区里的文件路径。带查询参数的路径被校验拒绝了。Agent 看完报错，单独生成了测试用的 HTML，随后把网页的两个分支都跑通了。 [看这次网页回放](../../cases/nigerundayo/?step=site#replay)
-
 ### 不同 API 怎么写这两条消息
 
 | API | 模型返回 | 应用回传 |
@@ -79,3 +79,9 @@ sourceFiles:
 以刚才的发布检查为例，检查记录也可以来自部署平台。工具的实现可以从读本地报告改为调用服务，但对模型来说，工作仍然是按工具定义填参数，再根据结果作答。
 
 保留在会话里的工具结果会占用下一次请求的输入。任务很长时，可以接着看[上下文为什么需要压缩](../context-compaction/#why-compact)。
+
+<h2 id="agent-cook">Agent Cook 里的一次真实调用</h2>
+
+做梗科普网页时，模型请求 `playwright` 打开 `site/index.html?fast=1&probe=1`。Agent Cook 的工具注册表把参数交给浏览器工具。后者要求 `path` 是工作区里的文件，带查询参数的路径被拒绝。这个错误带着原来的调用 ID 回到模型。后来 Agent 把测试选项写进独立 HTML，重新跑过网页的两个分支。
+
+进入网页阶段，选「文件路径报错，改用测试页」。第 10 轮可以查看模型请求、`playwright` 的实际参数，以及工具返回的错误。接着看后几轮，就能对照它怎么改。 [看网页阶段的调用](../../cases/nigerundayo/?step=site#calls)

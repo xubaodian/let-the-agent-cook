@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "provenance": "这五步来自同一个会话。展开「查看关键事件」，可以看到每次运行的事件和序号。",
+  "provenance": "五个阶段来自同一场会话。可按轮次查看模型请求构成、工具调用摘要和 Agent 的后续动作。",
   "steps": [
     {
       "id": "research",
@@ -43,7 +43,16 @@
             "detail": "给出梗的解释和参考资料。"
           }
         ],
-        "peakInputTokens": 8055
+        "peakInputTokens": 8055,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 2,
+            "title": "查两种写法，再给解释",
+            "summary": "同一次模型响应请求了两次搜索，分别查「哒油」和「打油」。Agent Cook 执行后把两份资料带进第二次请求，模型据此解释空耳和语气。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/research.json"
       },
       "request": "「泥给路哒油 吗？」是什么意思",
       "events": [
@@ -101,7 +110,40 @@
             "detail": "登记 PPTX 为交付产物。"
           }
         ],
-        "peakInputTokens": 73787
+        "peakInputTokens": 73787,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 9,
+            "title": "读取做 PPT 的流程，准备素材",
+            "summary": "先读演示文稿和生图的 Skill，再检查本机的 PPT、图片和 PDF 库。Agent 调了一次生图工具，并把封面和纹理处理成脚本可以用的素材。"
+          },
+          {
+            "start": 10,
+            "end": 19,
+            "title": "生成演示文稿，跑第一轮检查",
+            "summary": "写出并运行 build_deck.py，遇到构建错误后改路径再跑。随后把 PPTX 转成 PDF，检查页数、文字和渲染结果。"
+          },
+          {
+            "start": 20,
+            "end": 45,
+            "title": "排查中文渲染，换一条验证路径",
+            "summary": "Agent 用一个字体探针文稿试了多套配置，检查导出 PDF 使用的字体。然后补上直接读 PPTX 的结构检查，继续核对页面元素。"
+          },
+          {
+            "start": 46,
+            "end": 59,
+            "title": "补查出处，调整页面",
+            "summary": "把另一句台词的出处查清，再改封面、副标题和图形布局。每次改动后重新生成文件，核对文本框和页面边界。"
+          },
+          {
+            "start": 60,
+            "end": 75,
+            "title": "检查对比度和边界，提交 PPTX",
+            "summary": "计算标题和强调色的对比度，补充文字与图形的边界检查。最后再生成、预览并提交可编辑的 11 页 PPTX。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/deck.json"
       },
       "request": "再做一个 ppt，介绍这个梗",
       "events": [
@@ -153,7 +195,34 @@
             "detail": "登记 PDF 为交付产物。"
           }
         ],
-        "peakInputTokens": 116292
+        "peakInputTokens": 116292,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 10,
+            "title": "确认能用什么生成 PDF",
+            "summary": "ReportLab 导入失败，安装也等到超时。Agent 检查本地库和字体，从前面交付的 PPTX 里取出可用素材，转向 Matplotlib。"
+          },
+          {
+            "start": 11,
+            "end": 18,
+            "title": "排成 A3，渲染第一版",
+            "summary": "用 poster.py 把读音、出处和用法放进单页，生成 PDF 和预览。Agent 用像素检查确认页面分区和文字落点。"
+          },
+          {
+            "start": 19,
+            "end": 34,
+            "title": "修排版和对比度",
+            "summary": "反复修改文字间距、配色和检查脚本。工具拒绝了一条带 heredoc 的命令后，Agent 把同样的改动保存为 Python 文件再运行。"
+          },
+          {
+            "start": 35,
+            "end": 40,
+            "title": "验收文件，再交付",
+            "summary": "检查 PDF 对象和预览图，确认最终文件大小，把成品命名后通过 submit_results 交付。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/poster.json"
       },
       "request": "生成一个海报式 PDF，介绍这个梗，简单一些",
       "events": [
@@ -219,7 +288,40 @@
             "detail": "提交网页、插画和浏览器截图。"
           }
         ],
-        "peakInputTokens": 169923
+        "peakInputTokens": 169923,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 9,
+            "title": "做出能打开的网页",
+            "summary": "读静态站 Skill，生成背景插画，写出 site/index.html。先在浏览器打开页面，再加测试时需要的状态。"
+          },
+          {
+            "start": 10,
+            "end": 20,
+            "title": "文件路径报错，改用测试页",
+            "summary": "给 path 加查询参数和片段都失败了。Agent 生成独立测试 HTML，把选项写进页面里，再修正测试脚本和选择逻辑。"
+          },
+          {
+            "start": 21,
+            "end": 33,
+            "title": "把两条路线和窄屏跑一遍",
+            "summary": "先从测试页走第一条分支，再测移动端和另一条分支。这里可以看到具体的浏览器动作、截图路径和返回文字。"
+          },
+          {
+            "start": 34,
+            "end": 52,
+            "title": "检查截图、键盘和结局",
+            "summary": "对截图做像素检查，补测结局页和档案页。Agent 修改交互后回到浏览器继续验证键盘和选择行为。"
+          },
+          {
+            "start": 53,
+            "end": 64,
+            "title": "测试正式页面，清理后提交",
+            "summary": "回到最终 index.html 核对主要互动和移动端。清理测试入口，整理截图，再交付网页、插画和验收截图。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/site.json"
       },
       "request": "你来选择，给我一个更符合二次元的展示方式",
       "events": [
@@ -277,7 +379,40 @@
             "detail": "登记 MOV 视频产物。"
           }
         ],
-        "peakInputTokens": 224440
+        "peakInputTokens": 224440,
+        "chapters": [
+          {
+            "start": 1,
+            "end": 10,
+            "title": "检查可用的视频编码工具",
+            "summary": "第一轮请求仍带着前四段的 191 条工具结果。Agent 找不到 ffmpeg，安装 imageio-ffmpeg 超时，随后测试系统工具和已有的 Python 库。"
+          },
+          {
+            "start": 11,
+            "end": 16,
+            "title": "用已有库生成字幕帧和视频",
+            "summary": "写 video_build.py，用 Pillow 生成字幕画面和 JPEG 帧，再写入 MOV。第一次生成遇到容器写入错误，修改后重新运行。"
+          },
+          {
+            "start": 17,
+            "end": 27,
+            "title": "核对 MOV 的结构和时长",
+            "summary": "系统元数据命令读不到文件，Agent 写了自己的检查脚本。它修正了解析方式和时长字段，重新生成并核对容器。"
+          },
+          {
+            "start": 28,
+            "end": 39,
+            "title": "检查字幕画面和预览",
+            "summary": "逐帧抽查图片和时点，检查 WebP 预览。系统预览程序没有跑通，之后继续用脚本验证并调整字幕画面。"
+          },
+          {
+            "start": 40,
+            "end": 49,
+            "title": "整理分镜和交付文件",
+            "summary": "抽查调试帧，生成并调整分镜图，核对 MOV、WebP 和分镜文件后一次提交。"
+          }
+        ],
+        "callsPath": "replays/nigerundayo/calls/video.json"
       },
       "request": "帮我直接做成视频",
       "events": [

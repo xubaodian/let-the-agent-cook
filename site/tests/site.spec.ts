@@ -9,25 +9,31 @@ test("home, reading lists, article and case link together", async ({ page }) => 
   await page.goto("./")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Baodian Xu.")
   await expect(page.getByRole("link", { name: "看 Agent 回放" })).toHaveAttribute("href", /\/cases\/nigerundayo\/#replay$/)
-  const cover = page.getByRole("img", { name: /角色在霓虹小巷/ })
+  const cover = page.getByRole("img", { name: /紫色光纤穿过透明玻璃层/ })
   await expect(cover).toBeVisible()
   await expect.poll(() => cover.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
 
   const nav = page.getByRole("navigation")
   await nav.getByRole("link", { name: "想明白" }).click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("想明白")
-  await expect(page.getByRole("link", { name: /Agent 的上下文怎么压缩/ })).toBeVisible()
+  await expect(page.locator(".entry-list h3")).toHaveText([
+    "从一次模型调用到 Agent Loop",
+    "工具调用（Tool Calling）",
+    "Agent 的上下文怎么压缩",
+  ])
+  const dates = await page.locator(".entry-list time").evaluateAll((items) => items.map((item) => item.getAttribute("datetime")))
+  expect(dates).toEqual(["2026-11-30", "2026-12-01", "2026-12-02"])
   await page.getByRole("link", { name: /工具调用（Tool Calling）/ }).click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("工具调用（Tool Calling）")
   await expect(page.getByRole("link", { name: /查看实现代码/ })).toHaveAttribute("href", /\/agent\/src\/agent_cook\/core\/loop\.py$/)
 
-  await page.getByRole("link", { name: "看这次网页回放" }).click()
-  await expect(page).toHaveURL(/\/cases\/nigerundayo\/\?step=site#replay$/)
+  await page.getByRole("link", { name: "看网页阶段的调用" }).click()
+  await expect(page).toHaveURL(/\/cases\/nigerundayo\/\?step=site#calls$/)
   await expect(page.getByRole("link", { name: /查看示例源码/ })).toHaveAttribute("href", /\/agent\/src\/agent_cook\/core\/loop\.py$/)
   await page.getByRole("link", { name: "看压缩前后的输入" }).click()
   await expect(page).toHaveURL(/\/notes\/context-compaction\/#compaction-demo$/)
-  await page.getByRole("link", { name: "看视频阶段的真实回放" }).click()
-  await expect(page).toHaveURL(/\/cases\/nigerundayo\/\?step=video#replay$/)
+  await page.getByRole("link", { name: "看视频阶段的调用" }).click()
+  await expect(page).toHaveURL(/\/cases\/nigerundayo\/\?step=video#calls$/)
 
   await nav.getByRole("link", { name: "做出来" }).click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("做出来")

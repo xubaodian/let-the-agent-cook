@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { url } from "../lib/links"
 import { rememberSelection, requestedIndex } from "../lib/query-selection"
 import type { ReplayStep } from "../lib/replays"
+import CallTrace from "./CallTrace"
 
 const interval = 2600
 
@@ -15,8 +16,10 @@ function elapsed(seconds: number) {
 export default function ReplayPlayer({ steps, provenance, noteUrl }: Props) {
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [source, setSource] = useState<File>()
   const last = steps.length - 1
   const step = steps[index]
+  const trace = step.trace
   const principle = step.principle
   const principleUrl = principle?.note ? url("notes/" + principle.note + "/") : noteUrl
 
@@ -93,6 +96,7 @@ export default function ReplayPlayer({ steps, provenance, noteUrl }: Props) {
               </dl>
             )}
             <div className="step-links">
+              {trace?.callsPath && <a className="text-link" href="#calls">看调用过程 <span aria-hidden="true">↓</span></a>}
               {principle && principleUrl && (
                 <a className="text-link" href={principleUrl + "#" + principle.anchor}>{principle.label} <span aria-hidden="true">↗</span></a>
               )}
@@ -118,6 +122,8 @@ export default function ReplayPlayer({ steps, provenance, noteUrl }: Props) {
           )}
         </div>
       </div>
+      {trace?.callsPath && !!trace.chapters?.length &&
+        <CallTrace key={step.id} path={url(trace.callsPath)} chapters={trace.chapters} source={source} setSource={setSource} />}
     </section>
   )
 }

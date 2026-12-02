@@ -1,9 +1,18 @@
+export type TraceChapter = {
+  start: number
+  end: number
+  title: string
+  summary: string
+}
+
 type StageTrace = {
   seconds: number
   modelCalls: number
   toolCalls: number
   toolErrors: number
   peakInputTokens?: number
+  callsPath?: string
+  chapters?: TraceChapter[]
   events: { seq: number; name: string; detail: string }[]
 }
 
