@@ -19,10 +19,10 @@ const scenarios = [
 ]
 
 const stages = [
-  { role: "请求", title: "注册工具" },
-  { role: "模型", title: "发出调用", tone: "model" },
-  { role: "运行时", title: "校验并分发" },
-  { role: "回写", title: "收到 Observation", tone: "result" },
+  { role: "应用", title: "传入工具定义" },
+  { role: "模型", title: "返回调用请求", tone: "model" },
+  { role: "应用", title: "校验并执行" },
+  { role: "下一次模型请求", title: "带上工具结果", tone: "result" },
 ]
 
 type Result = {
@@ -44,7 +44,7 @@ async function invoke(name: string, args: { path: string | number }): Promise<Re
   if (args.path !== report.name) {
     return {
       output: { ok: false, code: "NOT_FOUND", message: "样例工作区没有 " + args.path },
-      execution: "分发器调用了文件处理函数。工作区里没有这个文件。",
+      execution: "读文件函数跑了，样例工作区里找不到这个文件。",
       next: "先用列目录工具确认报告路径，再决定是否生成报告。",
     }
   }
@@ -81,8 +81,8 @@ export default function ToolCallDemo() {
   return (
     <section className="learning-lab" aria-labelledby={heading}>
       <header className="lab-header">
-        <h3 id={heading}>跟踪一次发布检查</h3>
-        <p>用户问「可以发布吗？」试着改变模型给出的路径，看看调用 ID 如何把结果接回来。</p>
+        <h3 id={heading}>读一份发布检查报告</h3>
+        <p>先看模型给出了什么路径，再执行调用。拿到结果后，可以对照两条消息里的调用 ID。</p>
         <div className="lab-options" role="group" aria-label="选择工具参数">
           {scenarios.map(({ label }, i) => (
             <button key={label} type="button" aria-pressed={i === scenario} disabled={busy} onClick={() => {
@@ -96,7 +96,7 @@ export default function ToolCallDemo() {
       <div className="lab-body">
         <ol className="lab-flow" aria-label="工具调用链">
           {stages.map(({ role, title, tone }, i) => (
-            <li key={role}>
+            <li key={title}>
               <button type="button" data-tone={tone} aria-current={stage === i ? "step" : undefined} onClick={() => setStage(i)}>
                 <span>{role}</span><strong>{title}</strong>
               </button>
@@ -105,7 +105,7 @@ export default function ToolCallDemo() {
         </ol>
         <div className="lab-payload" aria-live="polite">
           <h4>{stages[stage].title}</h4>
-          {stage === 2 && <p>先检查工具是否允许，再解析和校验参数。通过后才执行注册的文件处理函数。</p>}
+          {stage === 2 && <p>应用先检查该工具是否可用，再检查参数。通过后就可以用这个路径读文件。</p>}
           {code ? <pre><code>{JSON.stringify(code, null, 2)}</code></pre> : <p>执行后会在这里显示带同一个 <code>call_id</code> 的结果。</p>}
           {stage === 3 && result && (
             <>
@@ -116,7 +116,7 @@ export default function ToolCallDemo() {
         </div>
       </div>
       <footer className="lab-footer">
-        <small>模型消息为示意，样例文件读取在浏览器里执行。</small>
+        <small>模型消息使用预设样例。参数检查和读文件在浏览器里执行。</small>
         <button type="button" className="lab-primary" disabled={busy} onClick={() => void run()}>
           {busy ? "执行中…" : "执行工具调用"}
         </button>

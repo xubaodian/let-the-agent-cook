@@ -1,70 +1,77 @@
 ---
-title: 模型发出 Tool Call 之后，谁在执行？
-description: 从 schema 和调用 ID 到文件、浏览器与外部服务，拆开一次真实执行，以及它怎样变成 ReAct 的观察。
+title: 工具调用（Tool Calling）
+description: 工具是什么，模型返回什么，代码在哪里跑。把一次工具调用从定义到结果走一遍。
 date: 2026-11-22
 topic: Agent Harness
 hasDemos: true
 sourcePath: agent/src/agent_cook/core/loop.py
 sourceFiles:
   - path: agent/src/agent_cook/tools/registry.py
-    label: 工具注册与参数校验
+    label: 工具注册表和参数校验
   - path: agent/src/agent_cook/sandbox/interface.py
-    label: 框定执行环境的接口
+    label: 沙箱提供的执行接口
 ---
 
-问「可以发布吗？」时，模型需要知道当前代码的构建和测试状态。给它一个可读取检查报告的工具，背后就多了一条从模型到现场、再从现场回到模型的链路。工具定义、运行时绑定和执行环境分别承担这条链路的一段。
+应用可以给模型一组工具，让它查数据、读文件或操作浏览器。模型返回想用的工具和参数，应用执行，再把结果发回模型。这个过程就是 **工具调用（Tool Calling）**。
 
 <nav class="toc" aria-label="文章目录">
-  <a href="#register">注册工具</a>
-  <a href="#dispatch">分发与执行</a>
-  <a href="#observation">回写 Observation</a>
+  <a href="#register">工具是什么</a>
+  <a href="#model-response">模型返回什么</a>
+  <a href="#dispatch">谁来执行</a>
+  <a href="#observation">结果怎么回去</a>
+  <a href="#example">发布检查示例</a>
   <a href="#mcp">接入 MCP</a>
 </nav>
 
-<h2 id="register">定义能力，再绑定实际处理函数</h2>
+<h2 id="register">工具是什么</h2>
 
-给模型的 schema 告诉它工具名、何时使用，以及参数的类型和形状。应用内部还要把这个名字绑定到一个 handler。比如 `read_release_status` 声明必填的字符串 `path`，对应的 handler 从当前任务有权访问的工作区读取报告。用工具定义把意图对齐，用代码和权限把范围限制住。
+用函数作为工具时，需要准备两样东西。
 
-请求可以按任务给出可用工具列表。模型完成一次推理后返回文字或结构化调用，调用通常包括名称、参数和 ID。供应商规定了封装形式，同一个工具可以由适配器投射到不同 API。图里选一组参数，先看模型消息，再执行它。 [OpenAI Function Calling](https://developers.openai.com/api/docs/guides/function-calling)
+- **给模型看的工具定义**。包含工具名、用途和参数。参数通常用 JSON Schema 描述，说明哪些字段必填、各是什么类型。应用发起模型请求时把可用的定义放进 `tools`。
+- **负责执行的函数**。应用用工具名把它注册到代码里，实际完成读取、查询或写入。比如一个读取文件的工具，定义里有 `path`，代码里有读文件的函数。
 
-<div data-learning-demo="tool-call">
-  <p>模型用 call_release_01 请求读取 release.json。运行时校验参数，读取样例报告，使用同一 ID 回传检查状态或错误。</p>
-</div>
+工具描述写清何时用、参数从哪里来、会返回什么。像路径权限和输入大小这样的检查，放在执行代码里。 [Anthropic《Writing effective tools for AI agents》](https://www.anthropic.com/research/writing-tools-for-agents)
 
-<h2 id="dispatch">让运行时负责校验、分发和权限</h2>
+<h2 id="model-response">模型返回什么</h2>
 
-在 Agent Cook 中，注册表检查当前运行允许的工具、参数能否解析成 JSON、以及解析后是否通过 JSON Schema。随后 handler 才能拿到工作区或服务接口。已注册的名字可能在本次运行不可用，字符串路径也可能指向缺失文件。这是两个不同的失败位置，错误应能告诉模型下一步该改参数还是补数据。
+模型可以直接回答，也可以返回一条或多条调用请求。每条请求通常有工具名、参数和调用 ID。工具名用来找到函数，参数传给函数，ID 用来把结果和这一次调用对上。即使两条请求调用同一个工具，ID 也各不相同。
 
-| 执行位置 | Handler 实际做什么 | 权限由谁控制 |
+例如在 OpenAI Responses 里，应用从响应中取出 `function_call`，解析 `arguments` 后再执行。这个时候拿到的是模型选的参数，工具结果要等应用跑完才有。 [OpenAI Function Calling](https://developers.openai.com/api/docs/guides/function-calling)
+
+<h2 id="dispatch">谁来执行</h2>
+
+对于应用自己提供的工具，**执行的是应用的代码**。在 Agent Cook 里，Agent 循环把调用交给工具注册表。注册表查这个工具是否可用，解析 JSON 参数，按 schema 校验，再把参数交给注册的处理函数（handler）。
+
+走到这里才真正碰到文件、浏览器或外部服务。像运行命令、访问工作区这类操作，可以交给沙箱。校验 `path` 是字符串之后，还要检查它实际指向哪里。参数格式和访问权限是两次不同的检查，报错时也该告诉模型是哪一步失败了。
+
+<h2 id="observation">工具结果怎么回到模型</h2>
+
+应用会用原来的调用 ID 带回执行结果，再发起一次模型请求。结果可能是一段文本、一份数据，也可能是「文件不存在」或「参数类型错误」。不同 API 的包装不一样，都是靠 ID 配对。
+
+| API | 模型返回 | 应用回传 |
 | --- | --- | --- |
-| 任务工作区 | 读取报告，或将结果写入产物目录 | 运行时给任务的工作区与文件权限 |
-| 命令或浏览器 | 在执行环境跑脚本、打开页面、收集结果 | Sandbox 的文件、进程和网络边界 |
-| 外部服务 | 通过 API 或 MCP 查询数据或调用业务操作 | 应用侧凭据、调用范围和服务侧鉴权 |
-
-一个安全的工具接口会在运行时检查目标作用域、输入大小和超时等条件。类型约束可以保证 `path` 是字符串，真正解析路径并限制它落在任务工作区，要在 handler 或 Sandbox 完成。工具返回的正文同样是外部数据，例如网页里的一段指令仍只是网页内容。
-
-<h2 id="observation">Observation 是行动之后拿到的证据</h2>
-
-在 ReAct 的循环中，Action 作用于环境，环境返回 Observation，之后的行动再根据新观察调整。放进工具调用的工程实现里，**工具反馈通常是 Observation 的来源**。运行时可以把原始反馈规范成几项字段，也可以把长日志留到文件，回传退出状态、关键错误和路径。模型根据这些信息判断下一步，判断过程和观察本身各有位置。 [ReAct 论文](https://arxiv.org/abs/2210.03629)
-
-例如，收到 `INVALID_ARGUMENT` 时，可以直接修正参数。收到 `NOT_FOUND` 时，先查目录或生成缺失的报告。即使报告读到了，`smoke: pending` 也只能说明还有测试待跑。**调用成功与任务通过需要各自验证。**
-
-### 并行请求如何接回各自结果
-
-模型一次可以请求多个工具。同名调用可能查不同文件或条件，运行时用调用 ID 配对。获得足够的反馈后再请求下一轮模型。如果保留这组消息供后续请求，就要同时保留调用与对应的工具结果。下面是三种接口的典型关联字段。
-
-| API | 模型发出 | 应用回传 |
-| --- | --- | --- |
-| OpenAI Responses | `function_call`，有 `call_id` | `function_call_output`，填入同一 `call_id` |
-| Claude Messages | `tool_use`，有 `id` | 用户消息里的 `tool_result`，以 `tool_use_id` 指回调用 |
-| DeepSeek 对话接口 | 助手消息里的 `tool_calls` | `role: "tool"`，以 `tool_call_id` 指回调用 |
+| OpenAI Responses | `function_call`，带 `call_id` | `function_call_output`，带同一个 `call_id` |
+| Claude Messages | `tool_use`，带 `id` | `tool_result`，用 `tool_use_id` 指回调用 |
+| DeepSeek 对话接口 | 助手消息里的 `tool_calls` | `role: "tool"` 的消息，带 `tool_call_id` |
 
 [OpenAI 示例](https://developers.openai.com/api/docs/guides/function-calling) · [Claude 示例](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) · [DeepSeek 示例](https://api-docs.deepseek.com/guides/tool_calls/)
 
-当模型提供多条有效调用时，Agent Cook 逐条分发，在会话中为每条调用写回结果，包括出错的结果。真实案例里，浏览器工具拒绝了带查询参数的工作区路径。Agent 随后改为生成独立的测试页面，在页面内设置测试选项，再验证两条剧情分支。 [查看网页阶段的工具反馈](../../cases/nigerundayo/?step=site#replay)
+这也解释了 ReAct 里的 **Observation（观察）**。Agent 决定做什么是 Action，做完以后从环境拿到的反馈是 Observation。在工具调用里，Observation 可以直接来自工具结果，也可以是应用整理过的退出状态、错误和日志路径。下一轮模型根据这些信息决定要补查、修参数，还是已经可以回答。 [ReAct 论文](https://arxiv.org/abs/2210.03629)
 
-<h2 id="mcp">MCP 给运行时接上外部工具</h2>
+<h2 id="example">用工具回答「现在能发布吗？」</h2>
 
-运行时可以调用本地函数，也可以通过 MCP 客户端发现服务上的工具。在 MCP 里，客户端用 `tools/list` 获取名称、描述和输入 schema，用 `tools/call` 发起执行。Agent 可以把发现的能力映射进模型可见的工具列表，模型的调用经过注册表后交给 MCP 客户端。执行结果最终还是用模型侧的调用 ID 写回。 [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+假设构建系统把检查结果写到了 `release.json`。应用注册 `read_release_status` 工具，模型想读这份报告时，会返回文件路径和调用 ID。点「执行工具调用」，看文件读完后哪些内容会随着同一个 ID 回到模型。
 
-本地函数和外部服务可以只替换 handler 这一层，例如把发布报告的来源从工作区改为部署服务，同时保留「查询 → 观察 → 决策」的循环。接口变更时，schema、错误和权限要一起更新，模型才能根据新环境采取有效行动。
+<div data-learning-demo="tool-call">
+  <p>读 release.json 的调用 ID 是 call_release_01。执行后，应用用同一个 ID 回传检查状态或错误。</p>
+</div>
+
+报告读到了，里面写着构建通过、冒烟测试待跑。所以工具调用成功了，发布条件还没满足。换成「报告没生成」，下一步要确认文件在哪儿。把路径写成数字，应用在参数校验这一步就会返回错误。
+
+实际跑 Agent Cook 的时候也遇到过类似情况。浏览器工具的 `path` 接收工作区里的文件路径。带查询参数的路径被校验拒绝了。Agent 看完报错，单独生成了测试用的 HTML，随后把网页的两个分支都跑通了。 [看这次网页回放](../../cases/nigerundayo/?step=site#replay)
+
+<h2 id="mcp">MCP 接在哪一层</h2>
+
+同一个 Agent 可以调用本地函数，也可以用 MCP 接外部服务。应用用 MCP 的 `tools/list` 发现工具，将工具定义交给模型。模型返回调用后，应用用 `tools/call` 请求 MCP 服务，再把结果按模型 API 的格式回传。 [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
+以刚才的发布检查为例，检查记录也可以来自部署平台。工具的实现可以从读本地报告改为调用服务，但对模型来说，工作仍然是按工具定义填参数，再根据结果作答。

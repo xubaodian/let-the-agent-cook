@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "provenance": "回放摘自同一会话的五个完成阶段。每个阶段保留了对应运行的事件序号。",
+  "provenance": "这五步来自同一个会话。展开「查看关键事件」，可以看到每次运行的事件和序号。",
   "steps": [
     {
       "id": "research",
       "title": "查原句和不同写法",
-      "detail": "模型在一个响应中发出两条搜索调用。两个结果回写后，它解释了空耳、原句和中文「吗」带来的语气变化。",
+      "detail": "模型同时搜索了「泥给路哒油」和「泥给路打油」。拿到两份结果后，它解释了原句、空耳和加上「吗」之后的语气。",
       "trace": {
         "seconds": 23,
         "modelCalls": 2,
@@ -57,7 +57,7 @@
     {
       "id": "deck",
       "title": "生成 11 页 PPT",
-      "detail": "先读演示文稿和图片素材指南，再生成封面、写生成脚本、检查版面并补查资料。最终提交一份可编辑的 PPTX。",
+      "detail": "Agent 先读 PPT 和图片素材的 Skill，再生成封面、写脚本、补查出处和检查版面，最后提交了可编辑的 PPTX。",
       "trace": {
         "seconds": 484,
         "modelCalls": 75,
@@ -119,7 +119,7 @@
     {
       "id": "poster",
       "title": "改排成 A3 海报",
-      "detail": "把读音、出处和用法浓缩成一页。ReportLab 安装超时，最终 PDF 的元数据显示它由 Matplotlib 生成。",
+      "detail": "把读音、出处和用法排进一页 A3 海报。安装 ReportLab 超时，最终用 Matplotlib 生成了 PDF。",
       "trace": {
         "seconds": 578,
         "modelCalls": 40,
@@ -169,8 +169,8 @@
     },
     {
       "id": "site",
-      "title": "制作并检查视觉小说",
-      "detail": "用户把展示形式交给 Agent 选择。它生成了一个可点击推进、可做选择的网页，并用浏览器检查两条剧情与移动端。",
+      "title": "制作互动网页",
+      "detail": "我把展示形式交给 Agent 选。它做了一个带插画和两个选择分支的互动网页，并用浏览器测试了两个分支和移动端。",
       "trace": {
         "seconds": 469,
         "modelCalls": 64,
@@ -230,14 +230,14 @@
       ],
       "principle": {
         "anchor": "agent-loop",
-        "label": "原理 · 新观察如何改变下一步"
+        "label": "原理 · 工具结果怎么影响下一步"
       },
       "output": "story"
     },
     {
       "id": "video",
       "title": "做成约 31 秒字幕视频",
-      "detail": "这一轮首个模型请求承接了前四个完成任务的 191 条工具结果。视频依赖安装超时后，运行继续生成并验证 MJPEG MOV，另外提交了预览和分镜。",
+      "detail": "开始做视频时，模型仍能看到前四步的 191 条工具结果。视频库安装超时后，Agent 生成并验证了 MJPEG MOV，也一并交付了预览和分镜。",
       "trace": {
         "seconds": 823,
         "modelCalls": 49,
@@ -348,7 +348,7 @@
       "kind": "html",
       "label": "互动网页",
       "path": "replays/nigerundayo/story/index.html",
-      "title": "泥给路哒油视觉小说"
+      "title": "泥给路哒油互动网页"
     },
     {
       "id": "poster",

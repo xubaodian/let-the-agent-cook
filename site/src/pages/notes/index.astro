@@ -6,11 +6,11 @@ import { newestFirst } from "../../lib/links"
 
 const notes = (await getCollection("notes")).sort(newestFirst)
 ---
-<SiteLayout title="想明白" description="从 Agent Harness 出发，记录概念、运行机制和设计取舍。" current="notes">
+<SiteLayout title="想明白" description="模型怎么用工具，Agent 怎么管理上下文。这里有原理笔记和可操作的示例。" current="notes">
   <div class="container listing">
     <header class="page-heading">
       <h1>想明白</h1>
-      <p>从 Agent Harness 出发，记录概念、运行机制和设计取舍。</p>
+      <p>模型怎么用工具，Agent 怎么管理上下文。这里有原理笔记和可操作的示例。</p>
     </header>
     <EntryList section="notes" entries={notes} />
   </div>

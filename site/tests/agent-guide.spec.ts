@@ -34,7 +34,11 @@ test("the four architecture chapters expose different inputs and paths", async (
 
 test("the tool demo pairs observations with the call ID and distinguishes failures", async ({ page }) => {
   await page.goto("./notes/tool-call/")
-  const demo = page.getByRole("region", { name: "跟踪一次发布检查" })
+  await expect(page.locator(".prose h2")).toHaveText([
+    "工具是什么", "模型返回什么", "谁来执行", "工具结果怎么回到模型",
+    "用工具回答「现在能发布吗？」", "MCP 接在哪一层",
+  ])
+  const demo = page.getByRole("region", { name: "读一份发布检查报告" })
   await expect(demo.getByText(/additionalProperties/)).toBeVisible()
   const execute = demo.getByRole("button", { name: "执行工具调用" })
   await execute.click()
@@ -70,14 +74,14 @@ test("the context demo preserves history at the limit and compacts above it", as
 test("a deep link opens a session stage and exposes the recorded events", async ({ page }) => {
   await page.goto("./cases/nigerundayo/?step=site#replay")
   const replay = page.getByRole("region", { name: "会话回放" })
-  await expect(replay.getByRole("heading", { name: "制作并检查视觉小说" })).toBeVisible()
-  await expect(replay.getByRole("button", { name: "制作并检查视觉小说" })).toHaveAttribute("aria-current", "step")
+  await expect(replay.getByRole("heading", { name: "制作互动网页" })).toBeVisible()
+  await expect(replay.getByRole("button", { name: "制作互动网页" })).toHaveAttribute("aria-current", "step")
   await expect(replay.getByText("65", { exact: true })).toBeVisible()
   await replay.getByText("查看关键事件", { exact: true }).click()
   await expect(replay.getByText("路径校验拒绝含查询参数的文件路径。")).toBeVisible()
   await expect(replay.getByText("第二条分支的浏览器检查返回成功。")).toBeVisible()
 
-  await replay.getByRole("link", { name: "原理 · 新观察如何改变下一步" }).click()
+  await replay.getByRole("link", { name: "原理 · 工具结果怎么影响下一步" }).click()
   await expect(page).toHaveURL(/\/notes\/from-model-to-agent\/#agent-loop$/)
   await expect(page.locator("#agent-loop")).toBeVisible()
 
@@ -93,7 +97,7 @@ test("the submitted story plays through both branches in the embedded page", asy
   await page.goto("./cases/nigerundayo/?step=site#replay")
   await page.getByRole("link", { name: "看这一步的产物" }).click()
   await expect(page).toHaveURL(/\?step=site&output=story#outputs$/)
-  const story = page.frameLocator('iframe[title="泥给路哒油视觉小说"]')
+  const story = page.frameLocator('iframe[title="泥给路哒油互动网页"]')
   const line = story.locator("#line")
   await expect(line).toContainText("深夜的巷子")
   for (let i = 0; i < 6; i++) await story.locator("#dialogue").click()

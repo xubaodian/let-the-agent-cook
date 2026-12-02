@@ -1,6 +1,6 @@
 ---
 title: 用 Agent Cook 做完一次梗科普
-description: 从一句查梗问题到 PPT、海报、可玩的网页和字幕视频。用真实会话拆开一个 Agent 如何调用工具、根据结果调整、验证并交付。
+description: 从查一句空耳开始，在同一个会话里做出 PPT、海报、互动网页和字幕视频。可以看回放，也可以打开成品。
 date: 2026-12-02
 topic: Agent Harness
 sourcePath: agent/src/agent_cook/core/loop.py
@@ -8,40 +8,40 @@ relatedNote: from-model-to-agent
 replay: nigerundayo
 cover:
   path: replays/nigerundayo/cover.webp
-  alt: 案例网页的场景插画，角色在霓虹小巷里回头张望
+  alt: 互动网页里的场景插画，角色在霓虹小巷里回头张望
 sourceFiles:
   - path: agent/src/agent_cook/core/loop.py
-    label: 模型、工具结果和完成检查
+    label: 模型调用、工具结果和结束条件
   - path: agent/src/agent_cook/tools/registry.py
-    label: 工具注册、权限与参数校验
+    label: 工具注册表和参数校验
   - path: agent/src/agent_cook/sandbox/interface.py
     label: 工作区和执行环境接口
   - path: agent/src/agent_cook/extensions/skills.py
-    label: Skill 索引与文件装载
+    label: Skill 索引和读取
   - path: agent/src/agent_cook/context/compaction.py
-    label: 上下文预算与 checkpoint
+    label: 上下文预算和检查点
   - path: agent/src/agent_cook/protocol/events.py
-    label: 回放依赖的事件结构
+    label: 回放用到的事件类型
   - path: agent/src/agent_cook/tools/artifacts.py
     label: 提交产物和检查文件变化
 ---
 
-我先问 Agent Cook「泥给路哒油 吗？」是什么意思，再在同一会话里让它做 PPT、海报、二次元风格的展示和视频。用户分几次改变交付目标，Agent 在每次运行中自己决定读什么、跑什么以及怎么检查。回放把这两种节奏放在一起。每个阶段可以查看原始事件序号、工具和用时，四份交付可以直接打开。
+我一开始只是想问「泥给路哒油 吗？」是什么意思。查清楚以后，我在同一个会话里陆续让 Agent Cook 做了 PPT、海报、互动网页和视频。看回放时，可以挑一个阶段打开工具事件，或者先看看成品，再回来找它是怎么做出来的。
 
 <nav class="toc" aria-label="文章目录">
-  <a href="#loop">主循环</a>
+  <a href="#loop">Agent Loop</a>
   <a href="#tools">工具调用</a>
-  <a href="#sandbox">沙箱和替代路径</a>
+  <a href="#sandbox">沙箱</a>
   <a href="#skills">Skill</a>
-  <a href="#context">上下文压缩</a>
+  <a href="#context">上下文</a>
   <a href="#delivery">验收与交付</a>
 </nav>
 
-<h2 id="loop">Agent Loop 把任务推进到可以验收</h2>
+<h2 id="loop">一条提问为什么要调用两次模型</h2>
 
-开场那轮，模型一次请求了两个搜索。一个查「泥给路哒油」和日语原句，另一个换成「泥给路打油」验证不同写法。运行时执行两个调用，把两份结果写回上下文，模型的下一次响应才给出解释。这轮有 **2 次模型调用、2 次工具调用**。在后来的网页任务里，相同的机制处理了 65 次工具调用，直到提交网页和素材。 [查看开场的两条搜索](?step=research#replay)
+查梗那轮，模型先请求了两次搜索，分别查「泥给路哒油」和「泥给路打油」。Agent Cook 把两份结果发回去，模型第二次才根据资料解释原句和空耳。到了网页阶段，还是这套循环，一共跑了 **65 次工具调用**。 [看两条搜索的回放](?step=research#replay)
 
-把这个过程写成代码，循环至少要承担四件事。组装请求、执行被允许的工具、把观察接回会话，以及检查结束条件。
+下面是省略了异常处理的主循环。模型要用工具时，应用执行并保存结果。如果模型给出了回答，应用会检查任务是否已满足交付条件。
 
 ~~~python
 while has_budget():
@@ -59,40 +59,34 @@ while has_budget():
     session.append(completion_feedback())
 ~~~
 
-这是主循环的简化版。实际实现还要处理调用 ID、模型中断、单次调用超时和工具错误。工具可以回一个可读的失败结果，模型下一轮就能针对现场调整。论文里的 ReAct 强调推理与行动相互影响。工程回放可以只展示可观察的调用、结果和状态变化。 [ReAct 论文](https://arxiv.org/abs/2210.03629) · [Codex 的循环实现说明](https://openai.com/index/unrolling-the-codex-agent-loop/)
+这几部分可以独立测试。换模型时，由适配器统一文本、工具请求和 token 用量。测循环时，可以用一段固定的模型响应，看看请求的工具有没有执行、结果有没有接回原来的调用 ID。 [OpenAI 的 Codex 循环说明](https://openai.com/index/unrolling-the-codex-agent-loop/)
 
-接口可以从小做起。模型适配器把供应商返回的文本、调用列表和 usage 统一为同一种响应对象。会话保存消息和工作区交付快照，工具注册表提供 schema 和实现，运行时发出生命周期事件。这样可以换模型、换执行环境，或者用固定响应测试循环里的一个分支。
+<h2 id="tools">网页的两个分支是怎么测的</h2>
 
-<h2 id="tools">Tool Call 是带参数的执行请求</h2>
+第一次尝试时，模型把 `?fast=1&probe=1` 拼到了浏览器工具的 `path` 上。这个参数接收工作区文件路径，工具校验没通过。Agent 收到结果后生成了一份测试 HTML，把选项放进页面里，再分别跑过「跟上去」和「先问清楚」。这就是一次工具反馈改变了后续行动。 [看浏览器检查事件](?step=site#replay) · [打开互动网页](?output=story#outputs)
 
-模型发出类似 `web_search({query, limit})` 的调用，运行时按工具名找到实现，检查本轮允许的工具和参数是否符合 schema。它执行后为这一条调用写回结果，使用原来的调用 ID 配对。一次模型响应可以带多条调用，模型调用数和工具调用数因此不同。工程师可以分别观察这两个指标。 [动手查看一次 Tool Call](../../notes/tool-call/#dispatch)
+工具调用有名字、参数和调用 ID。比如模型请求 `playwright` 打开文件，Agent Cook 找到对应的实现，检查参数再运行。结果用同一个 ID 接回会话。成功结果和报错都能成为下一轮的输入。 [工具调用与发布检查示例](../../notes/tool-call/#example)
 
-网页阶段提供了一个具体的反馈回路。模型先把 `?fast=1&probe=1` 拼进 `playwright` 的 `path`，工具按工作区文件路径校验并拒绝。后面它为测试生成独立的 HTML，把测试选项放进页面，再验证「跟上去」和「先问清楚」两条剧情。 [查看浏览器检查事件](?step=site#replay) · [体验成品网页](?output=story#outputs)
+<h2 id="sandbox">运行环境里缺了库怎么办</h2>
 
-一个 Agent 可以同时接本地函数和 MCP 工具。MCP 负责让应用发现和调用服务提供的工具，模型仍通过工具调用表达意图。无论工具在哪执行，结果都可以进入同一个循环。 [MCP 架构说明](https://modelcontextprotocol.io/docs/learn/architecture)
+沙箱是工具跑脚本和写文件的地方。访问哪些文件、能否联网、什么进程能启动，取决于任务的执行环境。应用在外面负责调用模型、分发工具和收集产物。
 
-<h2 id="sandbox">Sandbox 给工具一个受控的工作区</h2>
+做海报时，环境里没有 ReportLab，尝试安装也超时了。最后交付的是用 Matplotlib 生成的 A3 PDF。视频那轮安装 `imageio-ffmpeg` 超时，最后交付的是约 31 秒的 MJPEG MOV。这两次都先从工具结果知道哪里走不通，再利用工作区已有的能力继续完成。站内播放器使用由原视频转码的 MP4。 [看海报阶段的报错](?step=poster#replay)
 
-制作海报时，环境中缺少 ReportLab，后续安装超时。运行记录最终交付了由 Matplotlib 写出的 A3 PDF。制作视频时，安装 `imageio-ffmpeg` 同样超时，最后交付的是一段约 31 秒的 MJPEG MOV，文字解说在画面里。站内把这份视频转码为 MP4 供播放，保留了原画面和时长。
+<h2 id="skills">什么时候读 Skill</h2>
 
-Sandbox 给命令和浏览器一套受限的文件、网络和进程能力。运行时在外面接收任务、调用模型、持有工具权限和管理交付。某个依赖不可用时，模型可以根据错误选现有依赖、改交付形式，或把缺失条件反馈给用户。工具的能力描述应尽量贴近实际环境。
+PPT 那轮先读了 `pptx/SKILL.md` 和 `image-assets/SKILL.md`。做到网页时，第一条工具调用变成了读取 `static-site/SKILL.md`。Agent Cook 一开始只把 Skill 的名字、简介和入口交给模型。模型判断用得上，再打开对应文件。
 
-<h2 id="skills">Skill 为具体任务提供做法和检查项</h2>
+Skill 里可以写版式怎么选、移动端怎么验收和有哪些模板。执行操作时，还是用同一套读文件、命令和浏览器工具。 [Agent Skills 格式规范](https://agentskills.io/specification)
 
-PPT 那轮先读了 `pptx/SKILL.md` 和 `image-assets/SKILL.md`。切到网页时，第一条工具调用换成了 `static-site/SKILL.md`。Agent Cook 先把名称、描述和入口提供给模型。用到哪项技能时，模型再读取正文和辅助文件。这能让演示结构、素材选择、移动端验收等要求落到具体环节。 [Agent Skills 格式规范](https://agentskills.io/specification)
+<h2 id="context">做到视频时，模型还看得见哪些历史</h2>
 
-Skill 负责说明如何使用现有能力，工具注册表决定哪些调用可用，Sandbox 负责执行边界。想新增一种交付时，可以先写清楚应如何生成、检查和提交文件，再判断现有的 Python、Node 和浏览器工具是否已经够用。
+视频阶段的第一条模型请求带了 **191 条工具结果**，正好是前面查梗、做 PPT、排海报和搭网页的工具总数。也就是说，前面任务结束后，工具消息随会话保留了下来。做视频需要确认某个文件时，仍然可以重新打开工作区里的当前版本。 [看视频阶段](?step=video#replay)
 
-<h2 id="context">上下文决定哪些信息能带进下一步</h2>
+这次输入峰值是 **224,440 tokens**，低于 Agent Cook 的 360,000 tokens 预算，所以没有压缩。如果下一次请求预计会超过预算，Agent Cook 会把较早的消息整理成检查点，记录任务、文件路径、验证状态和接下来要做的事。 [看压缩前后的输入](../../notes/context-compaction/#what-to-keep)
 
-同一会话后续任务可以沿用此前的用户请求、助手消息和工具结果。生成视频的**第一条模型请求**已有 **191 条工具结果**，正好对应之前查梗、做 PPT、做海报和做网页的工具调用总数。工具记录承接了先前的观察，工作区则让后续工具检查文件的当前状态。 [查看视频阶段](?step=video#replay)
+<h2 id="delivery">交付前怎么知道做完了</h2>
 
-这次日志的峰值输入是 **224,440 tokens**，没有记录上下文压缩事件。Agent Cook 的运行时把 360,000 tokens 设为输入预算。预测下一次请求会超过预算时，它选择较早的完整轮次生成结构化检查点，再带上预算内的近期消息继续。检查点里写下目标、关键结论、文件路径、验收状态和未完成项。 [看预算与检查点演示](../../notes/context-compaction/#what-to-keep)
+PPT 能打开和翻页，海报有可查看的 PDF，网页能走通两个分支，视频能播放到结尾。代码里的 `submit_results` 用来明确指定要交付的文件。Agent Cook 在返回前还会核对提交的版本，文件提交之后又改过，就需要重新验收和提交。
 
-上下文、工作区和运行事件各有用途。上下文让模型做下一步决策。文件让后面的工具读到当前产物。事件记录让读者定位什么时候调用、何时返回以及哪里出错。本页公开回放选取了实际事件和少量经过核对的参数，保留每次运行自己的事件序号。
-
-<h2 id="delivery">用可打开的产物验收任务</h2>
-
-一条「做完了」可以用文件交付来验证。PPT 要能打开和翻页，A3 海报要能看清重点，网页要走通剧本里的两个选择，视频要能播放和跳到对应段落。Agent Cook 用 `submit_results` 显式提交产物，需要交付的任务会在结束前检查提交状态。如果文件在提交后又改了，运行时可以要求重新提交。
-
-在本地复现时，在同一场 Agent Cook 会话里先问梗的含义，再依次要求制作 PPT、简洁海报、可互动网页和解说视频。用回放对照实际证据和交付结果。素材、模型选择和本地依赖会影响走过的路径，可以把这些条件写进验收记录。 [Agent Cook 仓库](https://github.com/xubaodian/let-the-agent-cook)
+想自己试一遍，可以在 Agent Cook 里用同一个会话，先问一句梗的意思，再依次要 PPT、海报、网页和视频。模型和本地依赖可能不一样，回放里的工具步骤可以用来对照。 [Agent Cook 源码与使用说明](https://github.com/xubaodian/let-the-agent-cook)
