@@ -6,15 +6,16 @@ import { newestFirst, inReadingOrder, sourceUrl, url } from "../lib/links"
 
 const [notes, cases] = await Promise.all([getCollection("notes"), getCollection("cases")])
 const featured = cases.find((entry) => entry.id === "nigerundayo")
-const description = "学 AI，做点东西。这里有 AI 原理笔记、开发实验和真实的 Agent 回放。"
+const intro = "当 AI 成为基础能力，工作范式随之改变。"
+const detail = "从 Agent 到 AI 基础设施，探索如何定义目标、委托执行，并验证结果。"
 ---
-<SiteLayout description={description}>
+<SiteLayout description={intro + detail}>
   <div class="container">
     <section class="hero">
       <div class="hero-copy">
         <h1>Baodian Xu<span aria-hidden="true">.</span></h1>
-        <p class="intro">学 AI，做点东西。</p>
-        <p class="hero-detail">从 Agent 到模型部署，边学原理，边动手做项目。</p>
+        <p class="intro">{intro}</p>
+        <p class="hero-detail">{detail}</p>
         <div class="actions">
           {featured && <a class="button primary" href={url("cases/" + featured.id + "/#replay")}>看 Agent 回放 <span aria-hidden="true">→</span></a>}
           <a class="text-link" href={url("notes/")}>读原理笔记 <span aria-hidden="true">→</span></a>
