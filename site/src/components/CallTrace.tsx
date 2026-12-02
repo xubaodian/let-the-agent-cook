@@ -72,6 +72,27 @@ function ToolDetails({ call }: { call: ToolCall }) {
   )
 }
 
+function OriginalEvent({ row }: { row: Diagnostic }) {
+  const [open, setOpen] = useState(false)
+  const value = { ...row.data }
+  if (open) {
+    for (const key of ["body", "arguments", "output"]) {
+      if (typeof value[key] !== "string") continue
+      try {
+        value[key] = JSON.parse(value[key])
+      } catch {
+        // Plain text tool output is already readable.
+      }
+    }
+  }
+  return (
+    <details className="local-event" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary><code>{row.type}</code> <span className="trace-muted">#{row.seq}</span></summary>
+      {open && <Payload value={value} />}
+    </details>
+  )
+}
+
 function OriginalRound({ file, first, id }: { file: File; first: string; id: string }) {
   const [rows, setRows] = useState<Diagnostic[] | null>(null)
   const [failure, setFailure] = useState("")
@@ -95,12 +116,7 @@ function OriginalRound({ file, first, id }: { file: File; first: string; id: str
       <summary>查看这一轮的本地原始记录</summary>
       {loading && <p role="status">正在读取本地 ZIP…</p>}
       {failure && <p role="alert">{failure}</p>}
-      {rows?.map((row) => (
-        <details className="local-event" key={row.seq}>
-          <summary><code>{row.type}</code> <span className="trace-muted">#{row.seq}</span></summary>
-          <Payload value={row.data} />
-        </details>
-      ))}
+      {rows?.map((row) => <OriginalEvent row={row} key={row.seq} />)}
     </details>
   )
 }

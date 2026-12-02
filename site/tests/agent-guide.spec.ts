@@ -80,7 +80,7 @@ test("a deep link opens a session stage and exposes the recorded events", async 
   const replay = page.getByRole("region", { name: "会话回放" })
   await expect(replay.getByRole("heading", { name: "制作互动网页" })).toBeVisible()
   await expect(replay.getByRole("button", { name: "制作互动网页" })).toHaveAttribute("aria-current", "step")
-  await expect(replay.getByText("65", { exact: true })).toBeVisible()
+  await expect(replay.locator("#replay-step .stage-facts").getByText("65", { exact: true })).toBeVisible()
   await replay.getByText("查看关键事件", { exact: true }).click()
   await expect(replay.getByText("路径校验拒绝含查询参数的文件路径。")).toBeVisible()
   await expect(replay.getByText("第二条分支的浏览器检查返回成功。")).toBeVisible()
