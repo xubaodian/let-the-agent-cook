@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "provenance": "选自同一会话的 7 次运行，含 5 次完成和 2 次取消。每组事件序号来自对应运行，可按阶段查看。",
+  "provenance": "回放摘自同一会话的五个完成阶段。每个阶段保留了对应运行的事件序号。",
   "steps": [
     {
       "id": "research",
@@ -168,38 +168,6 @@
       "output": "poster"
     },
     {
-      "id": "pause",
-      "title": "一次请求在执行前取消",
-      "detail": "日志记录模型调用开始后任务被取消。这次运行没有启动工具。",
-      "trace": {
-        "seconds": 2,
-        "modelCalls": 1,
-        "toolCalls": 0,
-        "toolErrors": 0,
-        "events": [
-          {
-            "seq": 2,
-            "name": "run.started",
-            "detail": "启动新任务。"
-          },
-          {
-            "seq": 3,
-            "name": "model.started",
-            "detail": "开始模型调用。"
-          },
-          {
-            "seq": 4,
-            "name": "run.cancelled",
-            "detail": "运行取消。"
-          }
-        ]
-      },
-      "principle": {
-        "anchor": "chatbot",
-        "label": "原理 · 会话与单次请求如何区分"
-      }
-    },
-    {
       "id": "site",
       "title": "制作并检查视觉小说",
       "detail": "用户把展示形式交给 Agent 选择。它生成了一个可点击推进、可做选择的网页，并用浏览器检查两条剧情与移动端。",
@@ -317,38 +285,10 @@
         "submit_results"
       ],
       "principle": {
-        "anchor": "chatbot",
+        "anchor": "model-call",
         "label": "原理 · 后续请求怎么承接历史"
       },
       "output": "video"
-    },
-    {
-      "id": "finish",
-      "title": "会话末尾的一次取消",
-      "detail": "视频交付后，日志还有一条独立的取消记录。这次运行在模型阶段结束。",
-      "trace": {
-        "seconds": 2,
-        "modelCalls": 1,
-        "toolCalls": 0,
-        "toolErrors": 0,
-        "events": [
-          {
-            "seq": 2,
-            "name": "run.started",
-            "detail": "启动新任务。"
-          },
-          {
-            "seq": 3,
-            "name": "model.started",
-            "detail": "开始模型调用。"
-          },
-          {
-            "seq": 4,
-            "name": "run.cancelled",
-            "detail": "运行取消。"
-          }
-        ]
-      }
     }
   ],
   "previews": [

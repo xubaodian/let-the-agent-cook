@@ -5,7 +5,7 @@ import SiteLayout from "../layouts/SiteLayout.astro"
 import { newestFirst, sourceUrl, url } from "../lib/links"
 
 const [notes, cases] = await Promise.all([getCollection("notes"), getCollection("cases")])
-const weeklyReview = cases.find((entry) => entry.id === "weekly-review")
+const featured = cases.find((entry) => entry.id === "nigerundayo")
 const description = "我在做 AI Agent，也在学习模型如何被部署和运行。这里记录原理、项目和可以动手复现的案例。"
 ---
 <SiteLayout description={description}>
@@ -16,14 +16,14 @@ const description = "我在做 AI Agent，也在学习模型如何被部署和�
         <p class="intro">我喜欢把想法做成能用的东西，也把过程写下来。</p>
         <p class="hero-detail">最近在开发 Agent Harness，接下来想多做一些 AI Infra 的实验。</p>
         <div class="actions">
-          {weeklyReview && <a class="button primary" href={url("cases/" + weeklyReview.id + "/")}>看看 Agent 怎么做 <span aria-hidden="true">↗</span></a>}
+          {featured && <a class="button primary" href={url("cases/" + featured.id + "/")}>看看 Agent 怎么做 <span aria-hidden="true">↗</span></a>}
           <a class="text-link" href={url("notes/")}>读原理笔记 <span aria-hidden="true">→</span></a>
         </div>
       </div>
-      {weeklyReview && (
-        <a class="hero-preview" href={url("cases/" + weeklyReview.id + "/#outputs")} aria-label="预览店铺周报的交付文件">
-          <img src={url("replays/weekly-review/dashboard-preview.png")} width="1280" height="720" alt="店铺周报筛选 Mode 类目后显示 US$190,00" fetchpriority="high" />
-          <span class="preview-caption"><span>店铺周报 · 网页预览</span><span aria-hidden="true">↗</span></span>
+      {featured?.data.cover && (
+        <a class="hero-preview" href={url("cases/" + featured.id + "/?output=story#outputs")} aria-label="预览梗科普的互动网页">
+          <img src={url(featured.data.cover.path)} width="1280" height="720" alt={featured.data.cover.alt} fetchpriority="high" />
+          <span class="preview-caption"><span>梗科普 · 互动网页</span><span aria-hidden="true">↗</span></span>
         </a>
       )}
     </section>

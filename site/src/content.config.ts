@@ -8,13 +8,14 @@ const entry = {
   date: z.coerce.date(),
   topic: z.string(),
   sourcePath: z.string().optional(),
+  sourceFiles: z.array(z.object({ path: z.string(), label: z.string() })).optional(),
 }
 
 const notes = defineCollection({
   loader: glob({ pattern: "**/*.md", base: "./src/content/notes" }),
   schema: z.object({
     ...entry,
-    patternDemo: z.boolean().optional(),
+    hasDemos: z.boolean().optional(),
   }),
 })
 
@@ -28,7 +29,6 @@ const cases = defineCollection({
     replay: z.string().optional(),
     relatedNote: z.string().optional(),
     cover: z.object({ path: z.string(), alt: z.string() }).optional(),
-    sourceFiles: z.array(z.object({ path: z.string(), label: z.string() })).optional(),
   }),
 })
 

@@ -1,51 +1,67 @@
 ---
 title: 从一次模型调用到 Agent Loop
-description: 用一家虚构商店的售后问题，理解 Chatbot、Workflow、Plan-and-Execute 和 Agent 各自多做了哪一步。
+description: 从一条系统提示词开始，走过 AI 工作流、规划与执行，再看一个 Agent 怎样根据工具反馈不断行动。
 date: 2026-12-02
 topic: Agent 入门
-patternDemo: true
+hasDemos: true
 ---
 
-顾客问「我拆了包装还能退吗？」给模型一句提示，它能写出一段解释。让它查看订单、核对商品类别的条款，发现信息不够时再补查，应用要做的事就多了。区分这些设计，可以问 **下一步由谁决定？**
+模型能解释白雾从哪儿来，财务系统能借它从照片里认出金额，报表遇到故障时，Agent 还能自己找原因。这些应用都在调用模型，差别在于它们把多少**决定下一步**的权力交给了模型。下面用四个例子看看这个变化。
 
 <nav class="toc" aria-label="文章目录">
-  <a href="#model-call">模型和单次调用</a>
-  <a href="#chatbot">Chatbot</a>
-  <a href="#workflow">Workflow</a>
-  <a href="#plan-execute">Plan-and-Execute</a>
+  <a href="#model-call">模型调用</a>
+  <a href="#workflow">AI Workflow</a>
+  <a href="#plan-execute">Plan + Execution</a>
   <a href="#agent-loop">Agent Loop</a>
 </nav>
 
-<h2 id="model-call">模型先预测下一个 token</h2>
+<h2 id="model-call">模型调用带上指令和问题</h2>
 
-以 GPT 这类自回归语言模型为例，模型根据已有 token 预测下一个 token 的概率。选出一个 token 后，把它加到序列末尾，再继续预测。Token 可以是一个字、词的一部分或标点，具体怎么切由 tokenizer 决定。训练得到模型参数，使用时的每一次推理则把当前输入交给这些参数计算。 [OpenAI 对 GPT-2 的介绍](https://openai.com/index/better-language-models/)
+以 GPT、Claude 和 DeepSeek 这类语言模型为例，模型生成文本时会根据已有内容预测下一个 token，再把生成的 token 加进输入继续预测。Token 可能是一段字词、一个符号或词的一部分。一次 API 请求可以生成许多 token，应用通常拿到的是一段可用的回答。
 
-应用的一次 API 调用可以生成很多 token。「预测下一个 token」是模型生成的一步，「调用一次模型」是应用发出的一次请求。请求可以包含指令、文本资料和用户问题，返回一段文字或符合约定的结构。例如，给模型一段已知退货条款，让它改写成两句话。这种任务的材料和结束条件都明确，一次调用就可以完成。
+最早从这类接口做应用时，常见写法是传入**系统提示词**和**用户消息**。前者交代任务和表达方式，后者提供要处理的问题或材料。试着给同一个问题换一条系统提示词，再看模型返回。 [OpenAI 模型原理介绍](https://openai.com/index/better-language-models/) · [Claude Messages](https://platform.claude.com/docs/en/api/messages) · [DeepSeek 对话接口](https://api-docs.deepseek.com/guides/multi_round_chat/)
 
-Claude、GPT 和 DeepSeek 都可以通过接口用于这类任务。接口各有消息格式、模型能力和输出约定。应用选择具体模型之前，可以先确定要给它什么输入，以及拿到输出后要做什么。 [Claude Messages](https://platform.claude.com/docs/en/api/messages) · [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/) · [DeepSeek 对话接口](https://api-docs.deepseek.com/guides/multi_round_chat/)
+<div data-learning-demo="model-call">
+  <p>示例把「水壶嘴为什么会冒白气」分别交给小学科普和实验记录两种系统提示词。一次请求返回对应的文本。</p>
+</div>
 
-<h2 id="chatbot">Chatbot 把前面的对话带进下一次调用</h2>
+应用可以接收输出并结束，也可以把这一步做成聊天。下一次收到「那白雾和水蒸气有什么区别？」时，Chatbot 会把前一轮问答和新问题一并交给模型，或者通过接口引用上一轮响应。这给简单问答加上了连续性，每次用户发消息，应用仍按设定方式调用模型。 [OpenAI 对话状态](https://developers.openai.com/api/docs/guides/conversation-state) · [DeepSeek 多轮示例](https://api-docs.deepseek.com/guides/multi_round_chat/)
 
-顾客先问退货期限，接着只说「拆了呢？」后一句少了主语。应用把之前的用户消息和助手回复放进新的模型请求，模型才有机会把「拆了」和这次退货咨询联系起来。DeepSeek 的多轮对话示例先把前一轮回复追加到消息数组，再追加新的用户消息。 [DeepSeek 多轮对话示例](https://api-docs.deepseek.com/guides/multi_round_chat/)
+<h2 id="workflow">AI Workflow 给已有流程加上模型节点</h2>
 
-对话历史是模型当前能参考的材料。应用还可以从订单系统取数据、把用户偏好存进数据库，或在续接时读回过去的消息。这些状态都有各自的生命周期。对话框里显示了整段聊天，模型请求到底带了什么，要看应用组装输入的方式。
+报销系统早就可以做到提交、校验、审批。原来的金额由员工填写。接入模型后，可以把一张车票交给模型提取金额与类别，再把结构化字段交给原有程序。字段缺失就转人工，合法金额就进入审批。这两条分支依旧由代码控制。
 
-<h2 id="workflow">Workflow 由程序安排路径</h2>
+<div data-learning-demo="workflow">
+  <p>报销流程从提交开始，经字段读取与程序校验。照片缺少金额时，走人工补录分支。</p>
+</div>
 
-商店可以把常见售后流程写清楚。先查订单，再根据商品类别选条款，最后用模型把规则解释给顾客。缺少订单号时先问订单号，命中例外类目时转人工。应用可以在其中几个节点调用模型，也可以用普通代码读取系统、判断条件和校验输出。
+传统流程常能保留大部分。先把难以用规则覆盖的识别、归类或摘要做成 AI 节点，在节点边界约定输入和输出。结构合法只代表程序能读取，比如「86」确实是数字。金额是否来自票面、是否满足财务规则，还需要节点的证据和业务校验。对于任务路径稳定、处理量大的场景，这样可以把重试、人工复核和运行日志落到具体节点。 [Anthropic《Building effective agents》](https://www.anthropic.com/research/building-effective-agents)
 
-这类 Workflow 的流程和分支由开发者预先定义。模型可以在节点里生成文本，甚至给出供程序判断的分类。这个结构适合经常重复的任务，工程师可以为每个分支写测试。规则需要更新时，也能找到负责那条规则的节点。 [Anthropic《Building effective agents》](https://www.anthropic.com/research/building-effective-agents)
+<h2 id="plan-execute">Plan + Execution 先针对任务列出计划</h2>
 
-<h2 id="plan-execute">Plan-and-Execute 先生成一份可执行的计划</h2>
+「做一份周末亲子展览路线」的步骤依赖城市、日期和候选场馆。与其预先写好每一步查什么，应用可以先让规划器产出一份**本次任务的计划**，写明要查哪些来源、哪些步骤依赖前一步、怎样验收。执行器拿到计划后执行。如遇到场馆闭馆，保留已经核实的内容，只替换受影响的步骤。
 
-遇到「比较三个渠道的售后规则，给运营一份汇总」时，步骤会因渠道和资料而变。可以先让规划器输出任务清单，例如确定有效条款、提取时间与例外、标出差异。执行器逐项产出结果。如果其中一个渠道只有旧版资料，规划器可以根据已经完成的工作改写剩余计划。
+<div data-learning-demo="plan-execute">
+  <p>规划器先确定「核对开放时段 → 验证路线 → 交付」。闭馆公告会让规划器为受影响的步骤增加备选馆。</p>
+</div>
 
-这时计划是可以存储和检查的数据。可以给步骤编号，记录依赖、完成条件和结果，并展示给用户。一个步骤内部仍可以是固定 Workflow，也可以让一个 Agent 搜索、读取和核对资料。计划粒度越大，执行器越需要自己处理细节。 [LangChain《Plan-and-Execute Agents》](https://www.langchain.com/blog/planning-agents)
+计划可以用 JSON 表达，包括步骤 ID、依赖、状态和验收条件。它让用户能看到工作范围，也给执行器一个可以检查的目标。执行器可以是函数、固定 Workflow，也可以是另一个 Agent。需要几次查证就能回答的问题，通常用不上完整的计划。得提前协调多个来源和交付物时，显式计划更容易调整。 [LangChain《Plan-and-Execute Agents》](https://www.langchain.com/blog/planning-agents)
 
-<h2 id="agent-loop">Agent Loop 让执行结果参与下一步决策</h2>
+<h2 id="agent-loop">Agent Loop 每次行动后重新看现场</h2>
 
-假设查到订单里有两件不同类别的商品。模型收到结果后，可以分别查询适用条款，也可以先问顾客想退哪一件。工具调用把模型的请求交给运行时处理。运行时负责校验、执行、把结果写回上下文，然后再调用模型。只要还有工作，循环就能继续。 [OpenAI《Unrolling the Codex agent loop》](https://openai.com/index/unrolling-the-codex-agent-loop/) · [Claude Tool Use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview) · [DeepSeek Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)
+用户只说「让昨天的报表重新跑起来」，应用还不知道报错会是什么。它先把任务和可用工具放进请求。模型请求运行报表，运行时把执行结果送回去。如果文件缺失，模型可以先列目录。如果列名变了，它可以读表头、查导出说明。下一步来自刚刚收到的证据。
 
-ReAct 是理解这类循环的一种经典方式。它把推理和行动交替起来，让新观察影响后续行为。一轮模型输出可以请求多个工具，运行时收集结果后再送回模型。有没有明确计划、是否并行，以及什么条件下结束，都由应用设计。 [Yao 等《ReAct》](https://arxiv.org/abs/2210.03629)
+<div data-learning-demo="agent-loop">
+  <p>运行报表后，缺文件和缺字段会返回不同的结果。模型收到反馈，再选合适的检查工具，然后重跑并验收。</p>
+</div>
 
-选择架构时，先看哪一部分有不确定性。写一句已知政策的摘要，一次调用够用。需要承接追问时加会话状态。处理固定的售后流程时用明确的节点和分支。遇到需要查多个来源、根据结果调整动作的任务，再给模型一个有权限和预算边界的循环。
+这样的运行时会反复执行**组装输入 → 调用模型 → 校验并运行工具 → 回写结果**，直到满足结束条件。实际系统通常还会检查权限、预算和交付要求。模型可以在循环里写计划，计划也可以把整个步骤委托给一个 Loop。二者关注的粒度不同，前者安排大块工作，后者根据每次行动的反馈决定下一步。 [OpenAI《Unrolling the Codex agent loop》](https://openai.com/index/unrolling-the-codex-agent-loop/) · [ReAct 论文](https://arxiv.org/abs/2210.03629)
+
+| 方式 | 下一步主要由谁决定 | 适合的场景 |
+| --- | --- | --- |
+| 模型调用 | 应用发请求、处理返回 | 问答、改写、抽取 |
+| AI Workflow | 程序按预设节点和分支调度 | 重复执行，流程清楚 |
+| Plan + Execution | 规划器安排本次任务，执行器按计划产出 | 有依赖、要协调多个交付物 |
+| Agent Loop | 模型根据每轮观察选择行动，运行时管执行与验收 | 执行前不知道会遇到什么，得边做边查 |
+
+在复杂任务里，四种做法经常同时出现。例如，一项修复任务由 Loop 推进，校验文件的步骤用固定 Workflow，解释故障的一段话用一次模型调用即可。接下来可以拆开看[工具是怎么接进模型请求的](../tool-call/)。
