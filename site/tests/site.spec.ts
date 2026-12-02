@@ -8,6 +8,7 @@ test("home, reading lists, article and case link together", async ({ page }) => 
   })
   await page.goto("./")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Baodian Xu.")
+  await expect(page.getByRole("link", { name: "看 Agent 回放" })).toHaveAttribute("href", /\/cases\/nigerundayo\/#replay$/)
   const cover = page.getByRole("img", { name: /角色在霓虹小巷/ })
   await expect(cover).toBeVisible()
   await expect.poll(() => cover.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
@@ -24,7 +25,7 @@ test("home, reading lists, article and case link together", async ({ page }) => 
   await expect(page).toHaveURL(/\/cases\/nigerundayo\/\?step=site#replay$/)
   await expect(page.getByRole("link", { name: /查看示例源码/ })).toHaveAttribute("href", /\/agent\/src\/agent_cook\/core\/loop\.py$/)
   await page.getByRole("link", { name: "看压缩前后的输入" }).click()
-  await expect(page).toHaveURL(/\/notes\/context-compaction\/#what-to-keep$/)
+  await expect(page).toHaveURL(/\/notes\/context-compaction\/#compaction-demo$/)
   await page.getByRole("link", { name: "看视频阶段的真实回放" }).click()
   await expect(page).toHaveURL(/\/cases\/nigerundayo\/\?step=video#replay$/)
 
@@ -35,8 +36,8 @@ test("home, reading lists, article and case link together", async ({ page }) => 
   expect(broken).toEqual([])
 })
 
-test("playback allows navigation, pause, and restart", async ({ page }) => {
-  await page.goto("./cases/nigerundayo/")
+test("playback keeps the shareable stage current when advancing and restarting", async ({ page }) => {
+  await page.goto("./cases/nigerundayo/?output=poster#replay")
   const detail = page.locator("#replay-step")
   await expect(detail.getByRole("heading")).toHaveText("查原句和不同写法")
   await expect(page.getByRole("button", { name: "上一步" })).toBeDisabled()
@@ -52,15 +53,21 @@ test("playback allows navigation, pause, and restart", async ({ page }) => {
   await expect(page.getByRole("button", { name: "暂停", exact: true })).toBeVisible()
   await page.clock.runFor(2700)
   await expect(detail.getByRole("heading")).toHaveText("制作互动网页")
+  await expect(page).toHaveURL(/\?output=poster&step=site#replay$/)
   await page.getByRole("button", { name: "暂停", exact: true }).click()
   await page.clock.runFor(2700)
   await expect(detail.getByRole("heading")).toHaveText("制作互动网页")
+
+  await page.reload()
+  await expect(detail.getByRole("heading")).toHaveText("制作互动网页")
+  await expect(page.getByRole("button", { name: "海报", exact: true })).toHaveAttribute("aria-pressed", "true")
 
   await page.getByRole("button", { name: "下一步" }).click()
   await expect(detail.getByRole("heading")).toHaveText("做成约 31 秒字幕视频")
   await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled()
   await page.getByRole("button", { name: "播放", exact: true }).click()
   await expect(detail.getByRole("heading")).toHaveText("查原句和不同写法")
+  await expect(page).toHaveURL(/\?output=poster&step=research#replay$/)
   await page.getByRole("button", { name: "回到开头" }).click()
   await expect(page.getByRole("button", { name: "播放", exact: true })).toBeVisible()
 })

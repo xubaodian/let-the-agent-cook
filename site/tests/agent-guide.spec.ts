@@ -65,9 +65,13 @@ test("the context demo preserves history at the limit and compacts above it", as
   await demo.getByRole("button", { name: "384,000 tokens", exact: true }).click()
   await expect(demo.getByRole("status")).toContainText("超过预算")
   await compact.click()
+  await expect(demo.getByRole("status")).toContainText("检查点已生成，可以继续请求模型")
   await expect(demo.getByText("31,200 tokens", { exact: true })).toBeVisible()
   await expect(demo.getByText(/桌面截图覆盖按钮改动前的版本/)).toBeVisible()
   await expect(demo.getByText(/下一步打开 out\/index\.html 检查窄屏/)).toBeVisible()
+  await demo.getByRole("button", { name: "342,000 tokens", exact: true }).click()
+  await expect(demo.getByRole("status")).toContainText("在预算内，直接请求模型")
+  await expect(demo.getByText("31,200 tokens", { exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
@@ -82,14 +86,17 @@ test("a deep link opens a session stage and exposes the recorded events", async 
   await expect(replay.getByText("第二条分支的浏览器检查返回成功。")).toBeVisible()
 
   await replay.getByRole("link", { name: "原理 · 工具结果怎么影响下一步" }).click()
-  await expect(page).toHaveURL(/\/notes\/from-model-to-agent\/#agent-loop$/)
-  await expect(page.locator("#agent-loop")).toBeVisible()
+  await expect(page).toHaveURL(/\/notes\/tool-call\/#example$/)
+  await expect(page.locator("#example")).toBeVisible()
 
   await page.goto("./cases/nigerundayo/?step=video#replay")
   await expect(replay.locator("#replay-step > p")).toContainText("191 条工具结果")
   await expect(replay.getByRole("button", { name: "下一步" })).toBeDisabled()
   await expect(replay.getByRole("list", { name: "回放步骤" }).getByRole("listitem")).toHaveCount(5)
   await expect(page).toHaveURL(/\?step=video#replay$/)
+  await replay.getByRole("link", { name: "原理 · 上下文什么时候压缩" }).click()
+  await expect(page).toHaveURL(/\/notes\/context-compaction\/#compaction-demo$/)
+  await expect(page.locator("#compaction-demo")).toBeVisible()
 })
 
 test("the submitted story plays through both branches in the embedded page", async ({ page }) => {
@@ -110,6 +117,9 @@ test("the submitted story plays through both branches in the embedded page", asy
   for (let i = 0; i < 6; i++) await story.locator("#dialogue").click()
   await story.getByRole("button", { name: "先问清楚" }).click()
   await expect(line).toContainText("等你问完")
+  await page.getByRole("link", { name: "返回回放" }).click()
+  await expect(page).toHaveURL(/\?step=site&output=story#replay$/)
+  await expect(page.locator("#replay-step > h3")).toHaveText("制作互动网页")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 

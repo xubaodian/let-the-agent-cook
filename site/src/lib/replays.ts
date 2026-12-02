@@ -15,7 +15,7 @@ export type ReplayStep = {
   events?: string[]
   request?: string
   trace?: StageTrace
-  principle?: { anchor: string; label: string }
+  principle?: { note?: string; anchor: string; label: string }
   output?: string
 }
 

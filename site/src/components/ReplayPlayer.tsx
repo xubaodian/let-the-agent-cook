@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
+import { url } from "../lib/links"
 import { rememberSelection, requestedIndex } from "../lib/query-selection"
 import type { ReplayStep } from "../lib/replays"
 
@@ -16,6 +17,13 @@ export default function ReplayPlayer({ steps, provenance, noteUrl }: Props) {
   const [playing, setPlaying] = useState(false)
   const last = steps.length - 1
   const step = steps[index]
+  const principle = step.principle
+  const principleUrl = principle?.note ? url("notes/" + principle.note + "/") : noteUrl
+
+  const showStep = useCallback((next: number) => {
+    setIndex(next)
+    rememberSelection("step", steps[next].id)
+  }, [steps])
 
   useEffect(() => {
     setIndex(requestedIndex(steps, "step"))
@@ -25,20 +33,19 @@ export default function ReplayPlayer({ steps, provenance, noteUrl }: Props) {
     if (!playing || index === last) return
     const timer = window.setTimeout(() => {
       if (index + 1 === last) setPlaying(false)
-      setIndex(index + 1)
+      showStep(index + 1)
     }, interval)
     return () => window.clearTimeout(timer)
-  }, [playing, index, last])
+  }, [playing, index, last, showStep])
 
   function select(next: number) {
     setPlaying(false)
-    setIndex(next)
-    rememberSelection("step", steps[next].id)
+    showStep(next)
   }
 
   function toggle() {
     if (last === 0) return
-    if (!playing && index === last) setIndex(0)
+    if (!playing && index === last) showStep(0)
     setPlaying(!playing)
   }
 
@@ -86,8 +93,8 @@ export default function ReplayPlayer({ steps, provenance, noteUrl }: Props) {
               </dl>
             )}
             <div className="step-links">
-              {step.principle && noteUrl && (
-                <a className="text-link" href={noteUrl + "#" + step.principle.anchor}>{step.principle.label} <span aria-hidden="true">↗</span></a>
+              {principle && principleUrl && (
+                <a className="text-link" href={principleUrl + "#" + principle.anchor}>{principle.label} <span aria-hidden="true">↗</span></a>
               )}
               {step.output && <a className="text-link" href={"?step=" + step.id + "&output=" + step.output + "#outputs"}>看这一步的产物 <span aria-hidden="true">↓</span></a>}
             </div>

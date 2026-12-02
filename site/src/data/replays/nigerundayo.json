@@ -5,7 +5,7 @@
     {
       "id": "research",
       "title": "查原句和不同写法",
-      "detail": "模型同时搜索了「泥给路哒油」和「泥给路打油」。拿到两份结果后，它解释了原句、空耳和加上「吗」之后的语气。",
+      "detail": "模型在一次响应里请求了两次搜索。Agent Cook 分别查了「泥给路哒油」和「泥给路打油」，再把结果发回模型。模型根据资料解释原句、空耳，以及加上「吗」之后的语气。",
       "trace": {
         "seconds": 23,
         "modelCalls": 2,
@@ -50,8 +50,9 @@
         "web_search"
       ],
       "principle": {
-        "anchor": "agent-loop",
-        "label": "原理 · 工具结果怎么回到模型"
+        "anchor": "observation",
+        "label": "原理 · 工具结果怎么回到模型",
+        "note": "tool-call"
       }
     },
     {
@@ -229,8 +230,9 @@
         "submit_results"
       ],
       "principle": {
-        "anchor": "agent-loop",
-        "label": "原理 · 工具结果怎么影响下一步"
+        "anchor": "example",
+        "label": "原理 · 工具结果怎么影响下一步",
+        "note": "tool-call"
       },
       "output": "story"
     },
@@ -285,8 +287,9 @@
         "submit_results"
       ],
       "principle": {
-        "anchor": "model-call",
-        "label": "原理 · 后续请求怎么承接历史"
+        "note": "context-compaction",
+        "anchor": "compaction-demo",
+        "label": "原理 · 上下文什么时候压缩"
       },
       "output": "video"
     }

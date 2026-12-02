@@ -50,7 +50,7 @@ sourceFiles:
 
 交互里的活动报告用了示例数据。可以试一下恰好达到 360,000 tokens 和超过它的区别，再打开检查点看具体留下了哪些内容。
 
-<div data-learning-demo="compaction">
+<div id="compaction-demo" data-learning-demo="compaction">
   <p>超过输入预算时，较早的消息换成一份检查点。原始任务和能放下的近期工具消息继续带入下一次请求。</p>
 </div>
 

@@ -48,15 +48,7 @@ sourceFiles:
 
 应用会用原来的调用 ID 带回执行结果，再发起一次模型请求。结果可能是一段文本、一份数据，也可能是「文件不存在」或「参数类型错误」。不同 API 的包装不一样，都是靠 ID 配对。
 
-| API | 模型返回 | 应用回传 |
-| --- | --- | --- |
-| OpenAI Responses | `function_call`，带 `call_id` | `function_call_output`，带同一个 `call_id` |
-| Claude Messages | `tool_use`，带 `id` | `tool_result`，用 `tool_use_id` 指回调用 |
-| DeepSeek 对话接口 | 助手消息里的 `tool_calls` | `role: "tool"` 的消息，带 `tool_call_id` |
-
-[OpenAI 示例](https://developers.openai.com/api/docs/guides/function-calling) · [Claude 示例](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) · [DeepSeek 示例](https://api-docs.deepseek.com/guides/tool_calls/)
-
-这也解释了 ReAct 里的 **Observation（观察）**。Agent 决定做什么是 Action，做完以后从环境拿到的反馈是 Observation。在工具调用里，Observation 可以直接来自工具结果，也可以是应用整理过的退出状态、错误和日志路径。下一轮模型根据这些信息决定要补查、修参数，还是已经可以回答。 [ReAct 论文](https://arxiv.org/abs/2210.03629)
+这也解释了 ReAct 里的 **Observation（观察）**。Action 是 Agent 对环境发起的操作，Observation 是操作后从环境拿到的反馈。在工具调用里，Observation 可以直接来自工具结果，也可以是应用整理过的退出状态、错误和日志路径。下一轮模型根据这些信息决定要补查、修参数，还是已经可以回答。 [ReAct 论文](https://arxiv.org/abs/2210.03629)
 
 <h2 id="example">用工具回答「现在能发布吗？」</h2>
 
@@ -70,8 +62,20 @@ sourceFiles:
 
 实际跑 Agent Cook 的时候也遇到过类似情况。浏览器工具的 `path` 接收工作区里的文件路径。带查询参数的路径被校验拒绝了。Agent 看完报错，单独生成了测试用的 HTML，随后把网页的两个分支都跑通了。 [看这次网页回放](../../cases/nigerundayo/?step=site#replay)
 
+### 不同 API 怎么写这两条消息
+
+| API | 模型返回 | 应用回传 |
+| --- | --- | --- |
+| OpenAI Responses | `function_call`，带 `call_id` | `function_call_output`，带同一个 `call_id` |
+| Claude Messages | `tool_use`，带 `id` | `tool_result`，用 `tool_use_id` 指回调用 |
+| DeepSeek 对话接口 | 助手消息里的 `tool_calls` | `role: "tool"` 的消息，带 `tool_call_id` |
+
+[OpenAI 示例](https://developers.openai.com/api/docs/guides/function-calling) · [Claude 示例](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) · [DeepSeek 示例](https://api-docs.deepseek.com/guides/tool_calls/)
+
 <h2 id="mcp">MCP 接在哪一层</h2>
 
 同一个 Agent 可以调用本地函数，也可以用 MCP 接外部服务。应用用 MCP 的 `tools/list` 发现工具，将工具定义交给模型。模型返回调用后，应用用 `tools/call` 请求 MCP 服务，再把结果按模型 API 的格式回传。 [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 
 以刚才的发布检查为例，检查记录也可以来自部署平台。工具的实现可以从读本地报告改为调用服务，但对模型来说，工作仍然是按工具定义填参数，再根据结果作答。
+
+保留在会话里的工具结果会占用下一次请求的输入。任务很长时，可以接着看[上下文为什么需要压缩](../context-compaction/#why-compact)。

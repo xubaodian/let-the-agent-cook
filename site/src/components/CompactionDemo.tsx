@@ -40,6 +40,7 @@ export default function CompactionDemo() {
   const [size, setSize] = useState(sizes[2])
   const [applied, setApplied] = useState(false)
   const over = size > inputLimit
+  const status = over ? "超过预算，准备压缩" : "在预算内，直接请求模型"
   const baseSegment = { label: "指令与原始任务", tokens: base, kind: "base" } as const
   const recentSegment = { label: "近期完整工具轮次", tokens: recent, kind: "recent" } as const
   const before: Segment[] = [baseSegment, { label: "较早历史", tokens: size - base - recent, kind: "history" }, recentSegment]
@@ -61,9 +62,9 @@ export default function CompactionDemo() {
       </header>
       <div className="lab-body">
         <p className="budget-status" role="status">
-          输入预算 {format.format(inputLimit)} tokens · {over ? "超过预算，准备压缩" : "在预算内，直接请求模型"}
+          输入预算 {format.format(inputLimit)} tokens · {applied ? "检查点已生成，可以继续请求模型" : status}
         </p>
-        <BudgetBar caption="准备发出的请求" segments={before} />
+        <BudgetBar caption={applied ? "压缩前的模型输入" : "准备发出的请求"} segments={before} />
         {applied && (
           <>
             <BudgetBar caption="压缩后的模型输入" segments={after} />
