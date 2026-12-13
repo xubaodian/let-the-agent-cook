@@ -1,10 +1,25 @@
 // Smoke-test the packaged renderer against the real local Python service. No LLM call.
 import { _electron as electron, expect } from "@playwright/test"
 import {mkdtemp, rm} from "node:fs/promises"
+import {createServer} from "node:http"
 import {tmpdir} from "node:os"
 import path from "node:path"
 
 const data=await mkdtemp(path.join(tmpdir(),"cook smoke "))
+const requests=[]
+const service=createServer((req,res)=>{
+  requests.push([req.url,req.headers.authorization])
+  res.setHeader("content-type","application/json")
+  if(req.headers.authorization!=="Bearer fixture-remote"){res.writeHead(401);return res.end("{}")}
+  const payload={
+    "/v1/models":{chat:{default:"fixture/remote",available:["fixture/remote"]},image:{default:null,available:[]}},
+    "/v1/capabilities":{workspace:false},
+    "/v1/personal":{goals:[],rules:[],items:[],drafts:[],connections:{recipients:[]}},
+    "/v1/projects":[{id:"remote",name:"异地项目"}]
+  }
+  res.end(JSON.stringify(payload[req.url]||[]))
+})
+await new Promise(resolve=>service.listen(0,"127.0.0.1",resolve))
 const desktop=await electron.launch({args:["--user-data-dir="+data,".","--local"],
   env:{...process.env,OPENROUTER_API_KEY:"fixture-only",OPENROUTER_MODEL:"fixture/chat"}})
 try {
@@ -32,7 +47,27 @@ try {
   await page.locator("textarea[name=text]").fill("验证我的项目")
   await page.getByRole("button",{name:"保存目标"}).click()
   await expect(page.locator("section").getByText("验证我的项目")).toBeVisible()
+  await page.getByTitle("关闭",{exact:true}).click()
+  await page.getByRole("button",{name:"远程助理",exact:true}).click()
+  await page.getByLabel("服务器地址").fill("http://127.0.0.1:"+service.address().port)
+  await page.getByLabel("服务令牌").fill("fixture-remote")
+  await page.getByText("验证并连接").click()
+  const next=desktop.waitForEvent("window")
+  await page.getByText("打开远程工作台").click()
+  const remote=await next
+  await expect(remote.getByText("远程个人助理",{exact:true})).toBeVisible()
+  await expect(remote.locator(".tree")).toContainText("异地项目")
+  await expect(remote.locator(".tree")).not.toContainText("桌面测试")
+  expect(await remote.evaluate(()=>window.cook)).toBeUndefined()
+  await expect(page.locator(".tree")).toContainText("桌面测试")
+  await expect(page.locator(".tree")).not.toContainText("异地项目")
+  expect(requests.every(([,auth])=>auth==="Bearer fixture-remote")).toBeTruthy()
+  const closed=remote.waitForEvent("close")
+  await page.getByText("断开并移除本机凭据").click()
+  await closed
+  await expect(page.getByLabel("服务器地址")).toBeVisible()
 } finally {
+  service.close()
   await desktop.close()
   await rm(data,{recursive:true,force:true,maxRetries:3})
 }

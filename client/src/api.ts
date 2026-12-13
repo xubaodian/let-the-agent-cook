@@ -10,9 +10,10 @@ export type Log = {seq:number; type:string; parent_run_id?:string; timestamp:str
 export type Models = Record<"chat"|"image",{default:string|null; available:string[]}>
 export type Features = {workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
 
+export const remoteDesktop=location.protocol==="cook:"&&location.hostname==="remote"
 export async function request(path:string, init:RequestInit = {}) {
   const headers = new Headers(init.headers)
-  if(!window.cook)headers.set("Authorization","Bearer " + sessionStorage.getItem("cook.token"))
+  if(!window.cook&&!remoteDesktop)headers.set("Authorization","Bearer " + sessionStorage.getItem("cook.token"))
   const r = await fetch("/v1/" + path,{...init, headers, redirect:"error", cache:"no-store"})
   if (!r.ok) {
     const error = await r.json().catch(()=>({}))
