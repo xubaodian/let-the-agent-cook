@@ -9,7 +9,12 @@ const desktop=await electron.launch({args:["--user-data-dir="+data,".","--local"
   env:{...process.env,OPENROUTER_API_KEY:"fixture-only",OPENROUTER_MODEL:"fixture/chat"}})
 try {
   const page=await desktop.firstWindow()
+  page.on("pageerror",error=>console.error(error.message))
   await page.getByRole("button",{name:"新会话",exact:true}).waitFor({timeout:30000})
+  await page.getByRole("button",{name:"设置与连接"}).click()
+  await page.getByText("模型、密钥与运行环境").click()
+  await expect(page.getByLabel("对话模型").filter({visible:true}).last()).toHaveValue("fixture/chat")
+  await page.getByText("返回工作台").click()
   await page.getByTitle("新建项目").click()
   await page.getByLabel("名称",{exact:true}).fill("桌面测试")
   await page.getByRole("button",{name:"保存",exact:true}).click()

@@ -12,7 +12,7 @@ export type Features = {workspace:boolean; sandbox:string; skills?:string[]; plu
 
 export async function request(path:string, init:RequestInit = {}) {
   const headers = new Headers(init.headers)
-  headers.set("Authorization","Bearer " + sessionStorage.getItem("cook.token"))
+  if(!window.cook)headers.set("Authorization","Bearer " + sessionStorage.getItem("cook.token"))
   const r = await fetch("/v1/" + path,{...init, headers, redirect:"error", cache:"no-store"})
   if (!r.ok) {
     const error = await r.json().catch(()=>({}))

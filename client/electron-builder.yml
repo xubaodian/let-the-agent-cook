@@ -1,0 +1,31 @@
+icon: assets/icon.png
+appId: io.github.xubaodian.agentcook.desktop
+productName: Agent Cook Desktop
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+extraResources:
+  - from: engine
+    to: engine
+publish:
+  provider: github
+  owner: xubaodian
+  repo: let-the-agent-cook
+win:
+  target: nsis
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+mac:
+  category: public.app-category.productivity
+  target: [dmg, zip]
+  hardenedRuntime: true
+  notarize: true
+linux:
+  category: Office
+  target: AppImage
+  icon: assets/icon.png

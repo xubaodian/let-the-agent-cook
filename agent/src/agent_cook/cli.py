@@ -616,6 +616,15 @@ def main(argv: list[str] | None = None) -> int:
             if not stream.isatty() and (configure := getattr(stream, "reconfigure", None)):
                 configure(encoding="utf-8")
     words = list(sys.argv[1:] if argv is None else argv)
+    if revision := os.environ.pop("AGENT_COOK_DESKTOP_REVISION", ""):
+        from agent_cook.managed_launch import is_revision, version_lease
+        from agent_cook.updates import installation_directory
+        if is_revision(revision):
+            with version_lease(installation_directory(), revision):
+                return main(words)
+    if words == ["__desktop"]:
+        from agent_cook.desktop import main as desktop
+        return desktop()
     if words and words[0] in ("update", "install-global"):
         return update_command(words[0], words[1:])
     if sys.platform == "win32" and words[:1] == ["__chromium_appcontainer"]:

@@ -9,13 +9,14 @@ import {active, api, upload, versions, type Asset, type Features, type Models, t
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
 import "./style.css"
+import {Desktop,desktop} from "./Setup"
 
 function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
 function Dialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
   return <dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
     <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
 }
-function App(){
+function App({settings}:{settings?:()=>void}){
   const [models,setModels]=useState<Models>()
   const inbox=useInbox(!!models)
   const unread=inbox.items.filter(i=>!i.seen).length
@@ -76,7 +77,7 @@ function App(){
     if(key)reload(key).catch(report)
     field.current?.focus()
   }
-  useEffect(()=>{if(sessionStorage.getItem("cook.token"))connect()},[])
+  useEffect(()=>{if(desktop||sessionStorage.getItem("cook.token"))connect()},[])
   useEffect(()=>{
     const node=feed.current
     if(!node)return
@@ -144,6 +145,7 @@ function App(){
       </div>)
   }
   const notice=error&&<div role="alert">{error}<button onClick={()=>warn("")}><X/></button></div>
+  if(!models&&settings)return <div className="welcome">{error?<div>{notice}<button onClick={settings}>检查本地设置</button></div>:"正在打开工作台…"}</div>
   if(!models)return <div className="welcome"><form onSubmit={e=>{
     e.preventDefault();sessionStorage.setItem("cook.token",String(new FormData(e.currentTarget).get("token")).trim());connect()
   }}>
@@ -223,13 +225,14 @@ function App(){
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
+      {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
       {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>
         {models.image.available.map(m=><option key={m}>{m}</option>)}</select></label>}
       {(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
       <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>
       <label><input type="checkbox" checked={archive} onChange={e=>archived(e.target.checked)}/> 显示归档内容</label>
-      <button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>{notice}
+      {!settings&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>}{notice}
     </Dialog>}
     {["projects","sessions"].includes(modal)&&<Dialog title={edit?"编辑"+(modal==="projects"?"项目":"会话"):"新建项目"} close={()=>show("")}>
       <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget))}}>
@@ -241,4 +244,4 @@ function App(){
     </Dialog>}
   </div>
 }
-createRoot(document.getElementById("root")!).render(<App/>)
+createRoot(document.getElementById("root")!).render(desktop?<Desktop>{settings=><App settings={settings}/>}</Desktop>:<App/>)

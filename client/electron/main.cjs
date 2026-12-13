@@ -1,57 +1,88 @@
-const { app, BrowserWindow, dialog, session, shell } = require("electron")
-const { spawn } = require("node:child_process")
-const { randomBytes } = require("node:crypto")
-const path = require("node:path")
-
-let child
-function startService() {
-  const token = randomBytes(32).toString("hex")
-  const agent = path.resolve(__dirname, "../../agent")
-  const python = path.join(agent, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python")
-  const args = ["-m", "agent_cook", "serve", "--local", "--port", "0",
-    "--client-dir", path.resolve(__dirname, "../dist"), "--data-dir", path.join(app.getPath("userData"), "service")]
-  child = spawn(python, args, {cwd: agent, env: {...process.env, AGENT_COOK_SERVER_TOKEN: token},
-    stdio: ["ignore", "ignore", "pipe"], windowsHide: true})
-  return new Promise((resolve, reject) => {
-    let log = ""
-    child.stderr.on("data", data => {
-      log = (log + data).slice(-4000)
-      const url = log.match(/Uvicorn running on (http:\/\/127\.0\.0\.1:\d+) \(/)
-      if (url) resolve({url: url[1], token})
-    })
-    child.on("error", reject)
-    child.on("exit", () => reject(new Error("请先安装 agent 并配置模型。\n" + log.slice(-600))))
+const {app,BrowserWindow,ipcMain,net,protocol,session,shell}=require("electron")
+const path=require("node:path")
+const {pathToFileURL}=require("node:url")
+const runtime=require("./runtime.cjs")
+const page="cook://desktop/"
+const dist=path.resolve(__dirname,"../dist")
+let win,updater,update={state:"idle"}
+protocol.registerSchemesAsPrivileged([{scheme:"cook",privileges:{
+  standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true
+}}])
+function setUpdate(state,message=""){update={state,message}}
+function configureUpdates(){
+  if(!app.isPackaged)return
+  const {autoUpdater}=require("electron-updater")
+  updater=autoUpdater
+  updater.autoDownload=false
+  updater.autoInstallOnAppQuit=false
+  updater.on("checking-for-update",()=>setUpdate("checking"))
+  updater.on("update-available",info=>{
+    setUpdate("available",info.version)
+    updater.downloadUpdate().catch(()=>setUpdate("error"))
   })
+  updater.on("download-progress",p=>setUpdate("downloading",Math.round(p.percent)+"%"))
+  updater.on("update-not-available",()=>setUpdate("current"))
+  updater.on("update-downloaded",info=>setUpdate("ready",info.version))
+  updater.on("error",()=>setUpdate("error"))
+  updater.checkForUpdates().catch(()=>setUpdate("error"))
 }
-
-async function open() {
-  const target = process.argv.includes("--local") ? await startService() :
-    {url: process.env.AGENT_COOK_URL || "http://127.0.0.1:8000"}
-  const origin = new URL(target.url)
-  if (origin.protocol !== "https:" && !(origin.protocol === "http:" &&
-      ["127.0.0.1", "localhost"].includes(origin.hostname))) throw Error("远程服务需要 HTTPS")
-  const page = origin.origin + "/app/"
-  const win = new BrowserWindow({width: 1440, height: 920, minWidth: 840, minHeight: 580,
-    backgroundColor: "#fafaf9", autoHideMenuBar: true,
-    webPreferences: {nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false}})
-  session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) => {
-    done(wc === win.webContents && permission === "notifications" && details.isMainFrame && wc.getURL() === page)
-  })
-  win.webContents.on("will-navigate", (event, url) => { if (url !== page) event.preventDefault() })
-  win.webContents.setWindowOpenHandler(({url}) => {
-    if (url.startsWith("https://")) shell.openExternal(url)
-    return {action: "deny"}
-  })
-  await win.loadURL(page)
-  if (target.token) {
-    if (win.webContents.getURL() !== page) throw Error("Unexpected service redirect")
-    await win.webContents.executeJavaScript("sessionStorage.setItem('cook.token'," + JSON.stringify(target.token) + ")")
-    win.reload()
+async function serve(req){
+  const url=new URL(req.url)
+  if(url.host!=="desktop")return new Response(null,{status:403})
+  if(url.pathname.startsWith("/v1/")){
+    const target=runtime.local()
+    if(!target)return new Response(null,{status:503})
+    const headers=new Headers({Authorization:"Bearer "+target.token})
+    for(const key of ["content-type","last-event-id","idempotency-key"])
+      if(req.headers.has(key))headers.set(key,req.headers.get(key))
+    return net.fetch(target.url+url.pathname+url.search,{headers,method:req.method,redirect:"error",
+      credentials:"omit",signal:req.signal,body:req.body?await req.arrayBuffer():undefined})
+  }
+  const file=path.resolve(dist,"."+decodeURIComponent(url.pathname==="/"?"/index.html":url.pathname))
+  if(!file.startsWith(dist+path.sep))return new Response(null,{status:404})
+  return net.fetch(pathToFileURL(file).href)
+}
+async function command(event,input){
+  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
+      event.senderFrame.url!==page)throw Error("Invalid renderer")
+  switch(input.action){
+    case "officeSite":return shell.openExternal("https://www.libreoffice.org/download/")
+    case "updates":return update
+    case "check":
+      if(!updater)return {state:"dev"}
+      await updater.checkForUpdates()
+      return update
+    case "install":
+      if(updater&&update.state==="ready"){
+        await runtime.idle();await runtime.stop();updater.quitAndInstall(false,true)
+      }
+      return update
+    default:return runtime.execute(input)
   }
 }
-app.whenReady().then(open).catch(err => {
-  dialog.showErrorBox("无法打开 Agent Cook", err.message)
-  app.quit()
-})
-app.on("window-all-closed", () => app.quit())
-app.on("will-quit", () => child?.kill())
+async function open(){
+  protocol.handle("cook",serve)
+  ipcMain.handle("cook",command)
+  win=new BrowserWindow({width:1440,height:920,minWidth:840,minHeight:580,
+    backgroundColor:"#fafaf9",autoHideMenuBar:true,
+    webPreferences:{preload:path.join(__dirname,"preload.cjs"),nodeIntegration:false,
+      contextIsolation:true,sandbox:true,webviewTag:false}})
+  session.defaultSession.setPermissionRequestHandler((wc,permission,done,details)=>{
+    done(wc===win.webContents&&permission==="notifications"&&details.isMainFrame&&wc.getURL()===page)
+  })
+  win.webContents.on("will-navigate",e=>e.preventDefault())
+  win.webContents.setWindowOpenHandler(({url})=>{
+    if(url.startsWith("https://"))shell.openExternal(url)
+    return {action:"deny"}
+  })
+  await win.loadURL(page)
+  try{configureUpdates()}catch{setUpdate("error")}
+}
+app.on("cook-crash",()=>{if(!win.isDestroyed())win.webContents.send("service-lost")})
+if(!app.requestSingleInstanceLock())app.quit()
+else{
+  app.on("second-instance",()=>win?.focus())
+  app.whenReady().then(open).catch(err=>{require("electron").dialog.showErrorBox("无法打开 Agent Cook",err.message);app.quit()})
+}
+app.on("window-all-closed",()=>app.quit())
+app.on("will-quit",runtime.quit)

@@ -1,0 +1,18 @@
+.setup{position:fixed;inset:0;z-index:12;background:radial-gradient(ellipse at 75% 0%,#dfefe8,transparent 60%),#f4f6f5;display:grid;place-items:center}
+.setup section{display:grid;grid-template-columns:210px minmax(0,1fr);background:#fff;width:min(800px,94vw);max-height:92dvh;border-radius:21px;box-shadow:0 20px 85px #12362c13;border:1px solid #e0e7e4;overflow:hidden}
+.setup-side{background:#f6f9f7;border-right:1px solid var(--line);padding:32px 18px;display:flex;flex-direction:column;gap:9px}
+.setup-side small{margin-top:auto;padding:20px 8px 0}
+.setup-side h2{margin:32px 8px 4px;font-size:13px;color:var(--muted)}
+.setup-content{padding:34px 40px;min-height:min(530px,82dvh);overflow-y:auto;display:flex;flex-direction:column;gap:17px;overflow-wrap:anywhere}
+.setup-content h2{margin:0;font-size:24px;letter-spacing:-.7px}
+.setup p,.setup small{color:#6a7670;line-height:1.6}
+.setup label{display:block;font-size:13px;font-weight:550}
+.setup label small{float:right;font-weight:400}
+.setup label input:not([type=checkbox]){margin-top:7px;font-weight:400}
+.setup details{border-block:1px solid var(--line);padding:8px 0}
+.setup details label{margin:14px 4px}
+.setup .stage{display:grid;grid-template-columns:2fr 1fr auto;align-items:center;border-bottom:1px solid var(--line);padding-bottom:7px}
+.setup .stage button{background:var(--paper)}
+.health{position:fixed;bottom:60px;left:14px;background:#fff5d9;color:#705b18;font-size:12px;z-index:2}
+nav:has(~ .health){padding-bottom:45px}
+@media(max-width:670px){.setup section{grid-template-columns:1fr}.setup-side{flex-direction:row;padding:12px}.setup-side small,.setup-side h2{display:none}.setup-content{padding:18px;min-height:0}}

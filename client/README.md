@@ -4,14 +4,16 @@
 
 ## 本机桌面
 
-在 `agent/` 完成[安装和模型配置](../agent/docs/install.md)。使用 Node 24，在 `client/` 执行
+桌面安装包携带 Python 核心。启动后可直接用浏览器授权 OpenRouter 或粘贴密钥，选择对话模型，按需设置 Exa 和图像模型。首次准备文件工具需联网。运行环境页可重试下载，或在缺少系统组件时打开 LibreOffice 官方安装器。模型密钥优先写入系统凭据库，不可用时使用用户专属的 agent-cook.json。已有 CLI 用户会复用原来的配置。
+
+开发者从源码运行需在 `agent/` 完成[安装](../agent/docs/install.md)。使用 Node 24，在 `client/` 执行
 
 ```sh
 npm install
 npm run local
 ```
 
-Electron 从相邻的 `agent/.venv` 启动只监听本机的原生沙箱服务，分配临时端口和令牌。关闭桌面程序也会退出它启动的服务。数据保存在 Electron 用户数据目录下的 service 子目录。持续任务请使用独立服务。
+开发模式下 Electron 从相邻的 `agent/.venv` 启动只监听本机的原生沙箱服务，分配临时端口和令牌。关闭桌面程序也会退出它启动的服务。数据保存在 Electron 用户数据目录下的 service 子目录。持续任务请使用独立服务。
 
 ## 浏览器或连接持续运行的服务
 
@@ -21,9 +23,9 @@ Electron 从相邻的 `agent/.venv` 启动只监听本机的原生沙箱服务�
 ./cook serve --local --client-dir ../client/dist --data-dir ~/.agent-cook/service
 ```
 
-打开 http://127.0.0.1:8000/app/ 或在 client 目录执行 `npm run desktop`。手动连接时输入服务令牌，令牌只在标签页会话内保留。开发模式可用 `npm run dev` 代理本机 8000 端口。
+浏览器打开 http://127.0.0.1:8000/app/ 。手动连接时输入服务令牌，令牌只在标签页会话内保留。开发模式可用 `npm run dev` 代理本机 8000 端口。
 
-部署到服务器时将 `--local` 改为 `--sandbox docker` 或 `--sandbox e2b`。只在可信 HTTPS 域名上代理服务，转发 /app/ 和 /v1/，关闭 SSE 缓冲。Electron 通过环境变量 `AGENT_COOK_URL=https://你的服务域名` 选择服务。令牌具备单用户工作区的全部权限，勿用于多租户共享环境。请只将可信构建的 dist 作为静态目录。
+部署到服务器时将 `--local` 改为 `--sandbox docker` 或 `--sandbox e2b`。只在可信 HTTPS 域名上代理服务，转发 /app/ 和 /v1/，关闭 SSE 缓冲。桌面默认使用本机服务。令牌具备单用户工作区的全部权限，勿用于多租户共享环境。请只将可信构建的 dist 作为静态目录。
 
 ## 持续服务
 

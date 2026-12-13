@@ -162,7 +162,9 @@ def create_app(
 
     @app.get("/v1/capabilities")
     async def features():
-        return {**(capabilities or {}), "workspace": workspace}
+        with store.connection() as db:
+            busy = db.execute("SELECT 1 FROM runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
+        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy)}
 
     def get_run(run_id: str) -> dict:
         record = store.get(run_id)
