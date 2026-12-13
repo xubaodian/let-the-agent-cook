@@ -27,5 +27,21 @@ mac:
   notarize: true
 linux:
   category: Office
-  target: AppImage
+  target: [AppImage, deb]
+  executableName: agent-cook-desktop
   icon: assets/icon.png
+deb:
+  maintainer: Let the Agent Cook <22562011+xubaodian@users.noreply.github.com>
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - libatspi2.0-0
+    - libuuid1
+    - xdg-utils
+    - bubblewrap
+    - apparmor-profiles
+    - libreoffice-impress
+    - fonts-noto-cjk

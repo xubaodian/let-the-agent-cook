@@ -64,6 +64,7 @@ jobs:
             client/release/*.dmg
             client/release/*.zip
             client/release/*.AppImage
+            client/release/*.deb
             client/release/*.exe
             client/release/*.blockmap
             client/release/latest*.yml

@@ -1,11 +1,15 @@
 // Smoke-test the packaged renderer against the real local Python service. No LLM call.
 import { _electron as electron, expect } from "@playwright/test"
-import {mkdtemp, rm} from "node:fs/promises"
+import {mkdtemp, rm, mkdir, writeFile, readFile} from "node:fs/promises"
 import {createServer} from "node:http"
 import {tmpdir} from "node:os"
 import path from "node:path"
 
 const data=await mkdtemp(path.join(tmpdir(),"cook smoke "))
+// The desktop UI job runs on Ubuntu. Use a clean profile and a provider fixture.
+const config=path.join(data,"config","agent-cook")
+await mkdir(config,{recursive:true})
+await writeFile(path.join(config,"models.json"),JSON.stringify({chat:{available:["fixture/chat"]}}))
 const requests=[]
 const service=createServer((req,res)=>{
   requests.push([req.url,req.headers.authorization])
@@ -21,10 +25,18 @@ const service=createServer((req,res)=>{
 })
 await new Promise(resolve=>service.listen(0,"127.0.0.1",resolve))
 const desktop=await electron.launch({args:["--user-data-dir="+data,".","--local"],
-  env:{...process.env,OPENROUTER_API_KEY:"fixture-only",OPENROUTER_MODEL:"fixture/chat"}})
+  env:{...process.env,XDG_CONFIG_HOME:path.dirname(config),OPENROUTER_API_KEY:"fixture-only",OPENROUTER_MODEL:""}})
 try {
   const page=await desktop.firstWindow()
   page.on("pageerror",error=>console.error(error.message))
+  await page.getByText("连接 OpenRouter",{exact:true}).waitFor({timeout:30000})
+  await page.getByLabel("对话模型").fill("fixture/chat")
+  await page.getByText("进入工作台").click()
+  await page.getByRole("button",{name:"新会话",exact:true}).waitFor({timeout:30000})
+  const stored=await readFile(path.join(config,"agent-cook.json"),"utf8")
+  expect(stored).not.toContain("fixture-only")
+  expect(JSON.parse(stored).models.chat.default).toBe("fixture/chat")
+  await page.reload()
   await page.getByRole("button",{name:"新会话",exact:true}).waitFor({timeout:30000})
   await page.getByRole("button",{name:"设置与连接"}).click()
   await page.getByText("模型、密钥与运行环境").click()
