@@ -15,11 +15,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_cook.core.types import AgentRunError, RunResult
+from agent_cook.events.control import RunControl
+from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
 from agent_cook.sandbox.interface import SandboxError
 from agent_cook.sandbox.limits import MAX_FILE_BYTES
-from agent_cook.sandbox.paths import workspace_path
+from agent_cook.sandbox.paths import portable_path
 from agent_cook.server.store import TERMINAL, ConflictingRun, Job, RunStore
 
 Execute = Callable[[Job, dict[str, bytes], RunEvents, Path], Awaitable[RunResult]]
@@ -31,6 +33,7 @@ class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task: str = Field(min_length=1, max_length=100_000)
+    session_id: str | None = None
     file_ids: list[str] = Field(default_factory=list, max_length=256)
     model: str | None = None
     image_model: str | None = None
@@ -41,6 +44,7 @@ class RunQueue:
         self.store = store
         self.execute = execute
         self.ready = asyncio.Event()
+        self.controls: dict[str, RunEvents] = {}
         self.active: dict[str, asyncio.Task[RunResult]] = {}
 
     async def consume(self) -> None:
@@ -62,10 +66,14 @@ class RunQueue:
             else:
                 self.store.append(event)
 
+        events = RunEvents(record, run_id=job.id)
+        self.controls[job.id] = events
+        events.control = RunControl()
+
         async def execute() -> RunResult:
-            files = self.store.input_files(job.file_ids)
+            files = await asyncio.to_thread(restore, self.store, job, events.control)
             return await self.execute(
-                job, files, RunEvents(record, run_id=job.id), self.store.artifacts / f"{job.id}-artifacts",
+                job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
 
         task = asyncio.create_task(execute())
@@ -86,15 +94,18 @@ class RunQueue:
         except Exception as error:
             self.store.finish(job.id, "failed", error=f"Run failed ({type(error).__name__}).", event=terminal)
         else:
-            self.store.finish(job.id, "succeeded", result=result, event=terminal)
+            self.store.finish(job.id, "succeeded", result=result, event=terminal,
+                              session=save_history(job, events.control))
         finally:
             self.active.pop(job.id, None)
+            self.controls.pop(job.id, None)
 
 
 def create_app(
     directory: Path, *, token: str, execute: Execute, chat_default: str, concurrency: int = 1,
     image_default: str | None = None, chat_choices: tuple[str, ...] = (),
     image_choices: tuple[str, ...] = (), workspace: bool = False,
+    capabilities: dict | None = None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
     if not token.strip() or concurrency < 1:
@@ -132,6 +143,12 @@ def create_app(
         docs_url=None, redoc_url=None, openapi_url=None,
     )
 
+    mount_sessions(app, store, queue)
+
+    @app.get("/v1/capabilities")
+    async def features():
+        return {**(capabilities or {}), "workspace": workspace}
+
     def get_run(run_id: str) -> dict:
         record = store.get(run_id)
         if record is None:
@@ -154,10 +171,10 @@ def create_app(
         if not workspace:
             raise HTTPException(409, "This service needs a workspace backend to accept attachments.")
         try:
-            if workspace_path(name) != name or "/" in name:
+            if portable_path(name) != name:
                 raise ValueError
         except ValueError:
-            raise HTTPException(422, "Provide a single filename.") from None
+            raise HTTPException(422, "Provide a portable relative path.") from None
         contents = bytearray()
         async for chunk in request.stream():
             if len(contents) + len(chunk) > MAX_FILE_BYTES:
@@ -180,7 +197,7 @@ def create_app(
             raise HTTPException(422, "Select an image model from /v1/models.")
         job = Job(
             uuid4().hex, body.task, tuple(body.file_ids), body.model or chat_default,
-            body.image_model or (image_default if workspace else None),
+            body.image_model or (image_default if workspace else None), body.session_id,
         )
         try:
             store.input_files(job.file_ids, load=False)

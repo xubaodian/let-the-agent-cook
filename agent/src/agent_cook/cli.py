@@ -183,6 +183,7 @@ def _parser(mode: str) -> argparse.ArgumentParser:
         previous.add_argument("session_id", nargs="?", help="ID printed by the previous interactive session")
         previous.add_argument("--last", action="store_true", help="Resume the latest session in this directory")
     if mode == "serve":
+        parser.add_argument("--local", action="store_true", help="Loopback only, using the native sandbox")
         parser.add_argument("--host", help="Listening address")
         parser.add_argument("--port", type=int, help="Listening port")
         parser.add_argument("--data-dir", type=Path, help="Persistent server data")
@@ -577,10 +578,14 @@ def _serve(args, catalog: ModelCatalog) -> int:
         raise ValueError("Install agent-cook[server] or use ./cook serve.") from error
 
     async def execute(job, inputs, events, artifact_dir):
-        limits = replace(spec, model=job.model)
+        control = getattr(events, "control", None)
+        extra = control.instructions if control else ""
+        limits = replace(spec, model=job.model, instructions=(spec.instructions + "\n" + extra).strip(),
+                         require_submission=bool(job.file_ids))
         return await run_task(
             limits, job.task, api_key, factory, inputs,
             events=events, artifact_dir=artifact_dir,
+            session=control.history if control else None,
             **{**options, "image_model": job.image_model},
         )
 
@@ -588,6 +593,11 @@ def _serve(args, catalog: ModelCatalog) -> int:
         args.data_dir, token=token, execute=execute, concurrency=args.concurrency,
         chat_default=spec.model, image_default=options["image_model"] if factory is not None else None,
         chat_choices=catalog.chat.available, image_choices=catalog.image.available,
+        capabilities={
+            "sandbox": args.sandbox, "skills": options["skills"].names if options["skills"] else (),
+            "plugins": [p.name for p in options["plugins"]], "mcp": options["mcp_tools"] or (),
+            "search": bool(options["exa_api_key"]),
+        },
         workspace=factory is not None, reclaim=factory.reclaim if isinstance(factory, DockerSandboxFactory) else None,
     )
     uvicorn.run(app, host=args.host, port=args.port, workers=1)
@@ -669,6 +679,8 @@ def main(argv: list[str] | None = None) -> int:
             print("The Docker workspace is ready.")
             return 0
         if mode == "serve":
+            if args.local:
+                args.host, args.sandbox, args.sandbox_network = "127.0.0.1", "native", False
             if args.input or args.trace:
                 raise ValueError("The server accepts files and records traces per submitted run.")
             return _serve(args, catalog)

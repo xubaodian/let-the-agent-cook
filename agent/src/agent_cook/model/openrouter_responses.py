@@ -24,6 +24,7 @@ class OpenRouterResponsesModel:
         messages: Sequence[Message],
         tools: Sequence[ToolDefinition],
         web_enabled: bool = False,
+        on_text=None,
     ) -> ModelTurn:
         request: dict[str, Any] = {
             "model": model,
@@ -48,6 +49,11 @@ class OpenRouterResponsesModel:
             request["tools"] = definitions
         if extra:
             request["extra_body"] = extra
+        if on_text is not None:
+            from agent_cook.model.streams import responses_response
+
+            stream = await self._client.responses.create(**request, stream=True)
+            return _decode_response(await responses_response(stream, on_text), web_enabled=web_enabled)
         return _decode_response(await self._client.responses.create(**request), web_enabled=web_enabled)
 
 

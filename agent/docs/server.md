@@ -29,6 +29,16 @@
 
 `POST /v1/runs` 可带 `Idempotency-Key`。相同请求可重试并读到同一 Run ID。断开 SSE 后任务继续执行。服务重启会恢复排队任务，之前执行中的任务会标记为 `interrupted`。
 
+## 连续对话
+
+个人电脑上可以运行 `./cook serve --local --data-dir ~/.agent-cook/service`。该模式将主机强制设为 127.0.0.1，使用本地原生沙箱。服务仍要求独立 token。只有可信任的单人客户端可以连接。模型记录、上传的文件和结果保存在服务端，注意保护和备份数据目录。
+
+1. 可选地 POST `/v1/projects`，正文包含 `name` 和 `instructions`。POST `/v1/sessions`，传入 `name` 和可选的 `project_id`。两个集合都可 GET 列表，PATCH 对应 ID 可以改名和归档。
+2. POST `/v1/runs` 时带上 `session_id`。同一会话只允许一个活动任务。上传的文件支持相对目录，重名路径由新附件覆盖。后续轮次会恢复成功任务的对话、检查点和可容纳的附件及交付文件，超出传输预算时告知模型。失败或取消的任务仍可查阅，历史不会写进下一轮提示。
+3. GET `/v1/sessions/{id}` 获取会话中的任务。订阅每次运行的 SSE，按序号去重。每次 `model.started` 后累积 `message.delta`，以最终运行记录为准。中途退出客户端不影响服务。
+4. POST `/v1/runs/{id}/steer` 提交 `{"text":"请改用中文"}`，在完整的工具调用与结果之后注入。POST 同路径下的 `pause` 和 `resume` 可在模型或工具边界等待和恢复。正在运行的工具会先完成，暂停期间占用一个运行名额。要立即结束请用 `cancel`。
+5. GET `/v1/capabilities` 查看服务启用的工作区、扩展和搜索能力。客户端无法提交任意插件路径。
+
 ## 容器部署
 
 在仓库的 `agent/` 目录构建服务镜像。使用命名卷保留数据。可将配置文件提供给容器用户，并在镜像名之后添加 `--config /data/agent-cook.json`。也可以复制 `.env.example` 为 `.env`、填入配置，再用下面的 `--env-file` 启动。

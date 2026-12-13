@@ -43,11 +43,11 @@ class _OpenRouterModels:
         self._apis = apis or {}
 
     async def next_turn(
-        self, *, model: str, messages: Sequence[Message], tools: Sequence[ToolDefinition], web_enabled: bool = False,
+        self, *, model: str, messages: Sequence[Message], tools: Sequence[ToolDefinition], web_enabled: bool = False, on_text=None,
     ) -> ModelTurn:
         api = self._override or self._apis.get(model, "chat_completions")
         adapter = self._responses if api == "responses" else self._chat
-        return await adapter.next_turn(model=model, messages=messages, tools=tools, web_enabled=web_enabled)
+        return await adapter.next_turn(model=model, messages=messages, tools=tools, web_enabled=web_enabled, **({'on_text': on_text} if on_text else {}))
 
 
 async def run_task(

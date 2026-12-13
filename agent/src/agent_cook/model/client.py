@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -43,4 +43,5 @@ class ModelClient(Protocol):
         messages: Sequence[Message],
         tools: Sequence[ToolDefinition],
         web_enabled: bool = False,
+        on_text: Callable[[str], None] | None = None,
     ) -> ModelTurn: ...

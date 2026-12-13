@@ -24,6 +24,7 @@ class OpenRouterModel:
         messages: Sequence[Message],
         tools: Sequence[ToolDefinition],
         web_enabled: bool = False,
+        on_text=None,
     ) -> ModelTurn:
         request: dict[str, Any] = {
             "model": model,
@@ -49,7 +50,14 @@ class OpenRouterModel:
                 *request.pop("tools", []), *_hosted_web_tools(),
             ]
 
-        response = await self._client.chat.completions.create(**request)
+        create = self._client.chat.completions.create
+        if on_text is not None:
+            from agent_cook.model.streams import chat_response
+
+            stream = await create(**request, stream=True, stream_options={"include_usage": True})
+            response = await chat_response(stream, on_text)
+        else:
+            response = await create(**request)
         if not response.choices:
             raise ValueError("OpenRouter returned no model choices.")
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from agent_cook.core.types import RunResult
+from agent_cook.local_files import PortablePaths
 from agent_cook.protocol.events import RunEvent
 from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES
 
@@ -24,6 +25,7 @@ class Job:
     file_ids: tuple[str, ...]
     model: str
     image_model: str | None
+    session_id: str | None = None
 
 
 def _now() -> str:
@@ -52,6 +54,14 @@ class RunStore:
                     started_at TEXT, finished_at TEXT,
                     text TEXT, artifacts TEXT NOT NULL DEFAULT '[]', error TEXT
                 );
+                CREATE TABLE IF NOT EXISTS projects (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL, archived INTEGER DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY, project_id TEXT, name TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    model TEXT, history TEXT, archived INTEGER DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS by_session ON runs(json_extract(request, '$.session_id'), position);
                 CREATE TABLE IF NOT EXISTS events (
                     run_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL,
                     PRIMARY KEY (run_id, seq)
@@ -85,6 +95,7 @@ class RunStore:
     def input_files(self, ids: tuple[str, ...], *, load: bool = True) -> dict[str, bytes]:
         files: dict[str, bytes] = {}
         total = 0
+        paths = PortablePaths()
         with self.connection() as db:
             for file_id in ids:
                 row = db.execute(
@@ -93,6 +104,7 @@ class RunStore:
                 if row is None:
                     raise ValueError("An attached file ID was not found.")
                 name = row["name"]
+                paths.add(name)
                 if name in files:
                     raise ValueError(f"Multiple input files have the name '{name}'.")
                 total += row["size"]
@@ -107,6 +119,8 @@ class RunStore:
     def enqueue(self, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
+        if job.session_id is None:
+            request.pop("session_id")
         payload = _json(request)
         with self.connection(write=True) as db:
             if key is not None:
@@ -115,6 +129,17 @@ class RunStore:
                     if saved["request"] != payload:
                         raise ConflictingRun("The idempotency key belongs to a different submission.")
                     return saved["id"]
+            if job.session_id is not None:
+                if not db.execute(
+                    "UPDATE sessions SET updated_at=? WHERE id=? AND archived=0 AND NOT EXISTS "
+                    "(SELECT 1 FROM projects WHERE id=sessions.project_id AND archived=1)", (_now(), job.session_id)
+                ).rowcount:
+                    raise ValueError("Unknown or archived session.")
+                if db.execute(
+                    "SELECT 1 FROM runs WHERE json_extract(request,'$.session_id')=? "
+                    "AND status IN ('queued','running')", (job.session_id,)
+                ).fetchone():
+                    raise ConflictingRun("A turn is already active in this session.")
             db.execute(
                 "INSERT INTO runs (id, request, idempotency_key, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
                 (job.id, payload, key, _now()),
@@ -158,10 +183,12 @@ class RunStore:
         db.execute("INSERT INTO events VALUES (?, ?, ?)", (event.root_run_id, event.seq, _json(asdict(event))))
 
     def finish(
-        self, run_id: str, status: str, *, result: RunResult | None = None,
+        self, run_id: str, status: str, *, session=None, result: RunResult | None = None,
         error: str | None = None, event: RunEvent | None = None, expected: str = "running",
     ) -> None:
         with self.connection(write=True) as db:
+            if session:
+                db.execute("UPDATE sessions SET history=?,model=?,updated_at=? WHERE id=?", session)
             self._finish(db, run_id, status, result=result, error=error, event=event, expected=expected)
 
     def recover(self) -> tuple[str, ...]:

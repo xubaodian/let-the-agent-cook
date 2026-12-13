@@ -1,0 +1,201 @@
+"""Workspace continuity for the single-owner service."""
+import json
+from dataclasses import asdict
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, StringConstraints
+from typing import Annotated
+
+from agent_cook.local_files import LocalTree, PortablePaths
+from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_TRANSFER_BYTES
+from agent_cook.state.local import LocalSession
+from agent_cook.state.session import Checkpoint, Message, Session
+from agent_cook.tools.spec import ToolCall
+from agent_cook.server.store import _json, _now
+
+
+def save_history(job, control):
+    if job.session_id is None:
+        return None
+    data = asdict(control.history)
+    data["failed_tool_calls"] = sorted(data["failed_tool_calls"])
+    return _json(data), job.model, _now(), job.session_id
+
+
+def restore(store, job, control):
+    files = store.input_files(job.file_ids)
+    if job.session_id is None:
+        return files
+    with store.connection() as db:
+        row = db.execute(
+            "SELECT history,model,instructions FROM sessions s LEFT JOIN projects p ON p.id=s.project_id WHERE s.id=?",
+            (job.session_id,),
+        ).fetchone()
+        if row["history"]:
+            data = json.loads(row["history"])
+            for message in data["messages"]:
+                message["tool_calls"] = tuple(ToolCall(**call) for call in message["tool_calls"])
+            history = Session(
+                [Message(**m) for m in data["messages"]],
+                Checkpoint(**data["checkpoint"]) if data["checkpoint"] else None,
+                set(data["failed_tool_calls"]),
+            )
+            control.history = LocalSession(history=history, model=row["model"]).continue_history(job.model)
+        control.instructions = row["instructions"] or ""
+        # Resolve latest versions before loading bytes. Never trust paths from the client.
+        sources = {}
+        for run in db.execute(
+            "SELECT id,request,artifacts FROM runs WHERE json_extract(request,'$.session_id')=? "
+            "AND status='succeeded' ORDER BY position", (job.session_id,),
+        ):
+            for key in json.loads(run["request"])["file_ids"]:
+                name = db.execute("SELECT name FROM files WHERE id=?", (key,)).fetchone()[0]
+                sources[name] = (key, None)
+            for item in json.loads(run["artifacts"]):
+                parts = item["path"].split("/", 2)
+                if len(parts) == 3 and parts[0] == run["id"] + "-artifacts":
+                    sources[parts[2]] = (None, item["path"])
+    size = sum(map(len, files.values()))
+    paths = PortablePaths()
+    for name in files:
+        paths.add(name)
+    skipped = []
+    for name, (key, path) in reversed(sources.items()):
+        if name in files:
+            continue
+        try:
+            paths.add(name)
+            if path:
+                with LocalTree(store.artifacts).open_file(path) as f:
+                    content = f.read(MAX_FILE_BYTES + 1)
+            else:
+                content = store.input_files((key,))[name]
+        except (OSError, ValueError):
+            skipped.append(name)
+            continue
+        if len(content) > MAX_FILE_BYTES or size + len(content) > MAX_TRANSFER_BYTES:
+            skipped.append(name)
+            continue
+        size += len(content)
+        files[name] = content
+    if skipped:
+        control.history.messages.append(Message("user", "Workspace files unavailable this turn: " + _json(skipped)))
+    return files
+
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+
+
+class Project(BaseModel):
+    name: Name
+    instructions: str = Field("", max_length=12000)
+
+
+class Thread(BaseModel):
+    name: Name
+    project_id: str | None = None
+
+
+class Edit(BaseModel):
+    name: Name | None = None
+    archived: bool | None = None
+    instructions: str | None = Field(None, max_length=12000)
+
+
+class Note(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+
+
+def mount_sessions(app, store, queue):
+    @app.get("/v1/projects")
+    async def projects():
+        with store.connection() as db:
+            return [dict(r) for r in db.execute("SELECT * FROM projects ORDER BY rowid DESC")]
+
+    @app.post("/v1/projects", status_code=201)
+    async def create_project(body: Project):
+        key = uuid4().hex
+        with store.connection() as db:
+            db.execute("INSERT INTO projects(id,name,instructions) VALUES (?,?,?)", (key, body.name, body.instructions))
+        return {"id": key}
+
+    @app.get("/v1/sessions")
+    async def sessions():
+        with store.connection() as db:
+            return [dict(r) for r in db.execute(
+                "SELECT id,name,project_id,updated_at,archived,model FROM sessions ORDER BY updated_at DESC"
+            )]
+
+    @app.post("/v1/sessions", status_code=201)
+    async def create_session(body: Thread):
+        key = uuid4().hex
+        with store.connection(write=True) as db:
+            if body.project_id is not None and not db.execute(
+                "SELECT 1 FROM projects WHERE id=? AND archived=0", (body.project_id,),
+            ).fetchone():
+                raise HTTPException(404, "Project not found.")
+            db.execute("INSERT INTO sessions(id,name,project_id,updated_at) VALUES (?,?,?,?)",
+                       (key, body.name, body.project_id, _now()))
+        return {"id": key}
+
+    @app.patch("/v1/projects/{key}")
+    async def edit_project(key: str, body: Edit):
+        return edit("projects", key, body)
+
+    @app.patch("/v1/sessions/{key}")
+    async def edit_session(key: str, body: Edit):
+        return edit("sessions", key, body)
+
+    def edit(collection, key, body):
+        if collection not in ("projects", "sessions"):
+            raise HTTPException(404)
+        fields = body.model_dump(exclude_none=True)
+        if not fields or ("instructions" in fields and collection != "projects"):
+            raise HTTPException(422, "Invalid changes.")
+        assignments = ",".join(f"{name}=?" for name in fields)
+        with store.connection() as db:
+            if not db.execute(f"UPDATE {collection} SET {assignments} WHERE id=?", (*fields.values(), key)).rowcount:
+                raise HTTPException(404)
+        return {"id": key}
+
+    @app.get("/v1/sessions/{key}")
+    async def history(key: str):
+        with store.connection() as db:
+            if not db.execute("SELECT 1 FROM sessions WHERE id=?", (key,)).fetchone():
+                raise HTTPException(404)
+            rows = db.execute(
+                "SELECT id AS run_id,status,created_at,request,text,artifacts,error FROM runs "
+                "WHERE json_extract(request,'$.session_id')=? ORDER BY position", (key,),
+            ).fetchall()
+        return [{**{k: r[k] for k in r.keys() if k != "request"}, **json.loads(r["request"]), "artifacts": json.loads(r["artifacts"])}
+                for r in rows]
+
+    def active(key):
+        events = queue.controls.get(key)
+        if not events or events.control.closed or queue.active[key].done():
+            raise HTTPException(409, "The run is not active.")
+        return events
+
+    @app.post("/v1/runs/{key}/steer", status_code=202)
+    async def steer(key: str, note: Note):
+        events = active(key)
+        if not note.text.strip() or len(events.control.pending) >= 20:
+            raise HTTPException(422, "Provide a message or wait for the next turn.")
+        events.control.pending.append(note.text)
+        events.emit("run.steering", text=note.text)
+        return {"accepted": True}
+
+    @app.post("/v1/runs/{key}/pause", status_code=202)
+    async def pause(key: str):
+        events = active(key)
+        events.control.ready.clear()
+        events.emit("run.pausing")
+        return {"status": "pausing"}
+
+    @app.post("/v1/runs/{key}/resume")
+    async def resume(key: str):
+        events = active(key)
+        events.control.ready.set()
+        events.emit("run.resumed")
+        return {"status": "running"}
