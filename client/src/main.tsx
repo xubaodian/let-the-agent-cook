@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type ReactNode} from "react"
+import {Personal} from "./Personal"
 import {Automations, Inbox, useInbox} from "./Automations"
 import {Inbox as InboxIcon, CalendarClock} from "lucide-react"
 import {createRoot} from "react-dom/client"
@@ -156,6 +157,7 @@ function App(){
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
       <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
+      <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
         {projects.filter(p=>archive||!p.archived).map(p=><div key={p.id} className="tree">
@@ -217,7 +219,8 @@ function App(){
       if(innerWidth<980)open(null)
       field.current?.focus()
     }}/>}
-    {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump}/></Dialog>}
+    {modal==="personal"&&<Dialog title="个人助理" close={()=>show("")}><Personal projects={projects} visit={jump}/></Dialog>}
+    {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>

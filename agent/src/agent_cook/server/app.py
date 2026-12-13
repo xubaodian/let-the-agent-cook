@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_cook.core.types import AgentRunError, RunResult
 from agent_cook.events.control import RunControl
 from agent_cook.server.automations import Scheduler
+from agent_cook.server.personal import Personal
 from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
@@ -118,12 +119,14 @@ def create_app(
     store = RunStore(directory)
     queue = RunQueue(store, execute)
     scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
+    personal = Personal(store, queue, chat_default)
     bearer = HTTPBearer(auto_error=False)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         with store.serve():
             interrupted = store.recover()
+            personal.recover()
             if reclaim is not None:
                 for run_id in interrupted:
                     try:
@@ -131,7 +134,8 @@ def create_app(
                     except SandboxError:
                         log.warning("Could not reclaim the Docker sandbox for interrupted run %s.", run_id)
             workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
-            workers.append(asyncio.create_task(scheduler.serve()))
+            workers.append(asyncio.create_task(scheduler.serve(personal.tick)))
+            workers.append(asyncio.create_task(personal.serve()))
             try:
                 yield
             finally:
@@ -154,6 +158,7 @@ def create_app(
         app.mount("/app", StaticFiles(directory=client_dir, html=True))
     mount_sessions(app, store, queue)
     scheduler.mount(app)
+    personal.mount(app)
 
     @app.get("/v1/capabilities")
     async def features():

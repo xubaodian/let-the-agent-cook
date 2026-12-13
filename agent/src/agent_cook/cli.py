@@ -604,7 +604,9 @@ def _serve(args, catalog: ModelCatalog) -> int:
         },
         workspace=factory is not None, reclaim=factory.reclaim if isinstance(factory, DockerSandboxFactory) else None,
     )
-    uvicorn.run(app, host=args.host, port=args.port, workers=1)
+    # Authorization codes and OAuth state travel through the callback query string.
+    logging_options = {"access_log": False} if os.getenv("AGENT_COOK_GOOGLE_REDIRECT_URI") else {}
+    uvicorn.run(app, host=args.host, port=args.port, workers=1, **logging_options)
     return 0
 
 
