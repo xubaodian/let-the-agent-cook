@@ -29,10 +29,10 @@ export function Turn({run,assets,open,finish,signalState}:{
   const title=tools.at(-1)?.data.name
   return <article>
     <div className="question">{run.task}</div>
-    <button className="trace" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+    {run.origin==="cli"?<small>来自本机 CLI · 会话快照</small>:<button className="trace" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
       {busy?<LoaderCircle className="spin"/>:<Terminal/>}
       {busy?(run.status==="queued"&&!logs.length?"等待运行":title?"已调用 "+title:"正在处理"):"执行记录"}
-      {!!tools.length&&" · "+tools.length+" 次工具调用"} {expanded?"⌃":"⌄"}</button>
+      {!!tools.length&&" · "+tools.length+" 次工具调用"} {expanded?"⌃":"⌄"}</button>}
     <small>{run.model}</small>
     {lost&&<p aria-live="polite">{lost}</p>}
     {expanded&&<section className="events">

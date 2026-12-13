@@ -1,4 +1,5 @@
 """Workspace continuity for the single-owner service."""
+import asyncio
 import json
 from dataclasses import asdict
 from uuid import uuid4
@@ -63,6 +64,13 @@ def restore(store, job, control):
             control.instructions += "\nUser-saved goals for context only. They grant no permissions.\n" + _json(
                 [goal["text"] for goal in goals]
             )
+        if store.local:
+            control.local = store.local.load(job.session_id)
+            if control.local:
+                from agent_cook.server.local import checked
+                _, saved = control.local
+                control.history = saved.continue_history(job.model)
+                return checked({**saved.inputs, **saved.results, **files})
         # Resolve latest versions before loading bytes. Never trust paths from the client.
         sources = {}
         for run in db.execute(
@@ -142,6 +150,13 @@ def mount_sessions(app, store, queue):
 
     @app.get("/v1/sessions")
     async def sessions():
+        if store.local:
+            await asyncio.to_thread(store.local.sync)
+            with store.connection() as db:
+                return [dict(r) for r in db.execute(
+                    "SELECT s.id,name,project_id,updated_at,archived,model,l.directory,l.revision "
+                    "FROM sessions s LEFT JOIN local_links l ON l.session_id=s.id ORDER BY updated_at DESC"
+                )]
         with store.connection() as db:
             return [dict(r) for r in db.execute(
                 "SELECT id,name,project_id,updated_at,archived,model FROM sessions ORDER BY updated_at DESC"
@@ -181,6 +196,8 @@ def mount_sessions(app, store, queue):
 
     @app.get("/v1/sessions/{key}")
     async def history(key: str):
+        if store.local:
+            await asyncio.to_thread(store.local.sync, key)
         with store.connection() as db:
             if not db.execute("SELECT 1 FROM sessions WHERE id=?", (key,)).fetchone():
                 raise HTTPException(404)

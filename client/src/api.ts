@@ -1,8 +1,8 @@
 export type Project = {id:string; name:string; instructions:string; archived:number}
-export type Thread = {id:string; name:string; project_id:string|null; archived:number}
+export type Thread = {directory?:string; revision?:number; id:string; name:string; project_id:string|null; archived:number}
 export type Artifact = {id:string; path:string; media_type:string}
 export type Asset = Artifact & {run:string; name:string; version:number}
-export type Run = {run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
+export type Run = {origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
 export type Log = {seq:number; type:string; parent_run_id?:string; timestamp:string; data:{
   name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
   attachment?:{kind:string; data:unknown}

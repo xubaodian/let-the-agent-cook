@@ -79,6 +79,12 @@ function App({settings}:{settings?:()=>void}){
   }
   useEffect(()=>{if(desktop||sessionStorage.getItem("cook.token"))connect()},[])
   useEffect(()=>{
+    if(!desktop||!models)return
+    const refresh=()=>{index().then(()=>{if(current.current)return reload(current.current)}).catch(report)}
+    window.addEventListener("focus",refresh)
+    return ()=>window.removeEventListener("focus",refresh)
+  },[models,desktop])
+  useEffect(()=>{
     const node=feed.current
     if(!node)return
     const observer=new ResizeObserver(()=>{if(pinned.current)node.scrollTop=node.scrollHeight})
@@ -140,7 +146,7 @@ function App({settings}:{settings?:()=>void}){
   function children(id:string){
     return threads.filter(t=>(t.project_id||"")===id&&(archive||!t.archived)).map(t=>
       <div className={"navitem "+(t.id===session?"chosen":"")} key={t.id}>
-        <button disabled={sending} onClick={()=>visit(t.id,id)}>{t.archived?"已归档 · ":""}{t.name}</button>
+        <button title={t.directory} disabled={sending} onClick={()=>visit(t.id,id)}>{t.directory?"CLI · ":""}{t.archived?"已归档 · ":""}{t.name}</button>
         <button aria-label={"管理 "+t.name} onClick={()=>editor("sessions",t)}><MoreHorizontal/></button>
       </div>)
   }
@@ -175,6 +181,9 @@ function App({settings}:{settings?:()=>void}){
     <main>
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
         {folder&&<small>{folder.name} / </small>}<b>{selected?.name||"新会话"}</b>
+        {desktop&&selected?.revision&&<button title={"agent-cook resume "+session} onClick={()=>
+          navigator.clipboard.writeText("agent-cook resume "+session).then(()=>warn("已复制终端续接命令")).catch(report)
+        }>复制续接命令</button>}
         {assets.length>0&&<button onClick={()=>open(preview?null:assets.at(-1)!)}><Folder/>产物 {assets.length}</button>}
       </header>
       {!modal&&notice}
