@@ -61,7 +61,7 @@ async function inspect(){
   for(const candidate of candidates()){
     try{
       const data=await bridge(candidate,{action:"status"})
-      if(data.protocol!==1)continue
+      if(data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}
@@ -78,10 +78,10 @@ async function start(){
   if(endpoint)return
   const token=randomBytes(32).toString("hex")
   const args=["serve","--local","--port","0","--data-dir",path.join(app.getPath("userData"),"service")]
-  const job=spawnEngine(engine,args,{AGENT_COOK_SERVER_TOKEN:token})
+  const job=spawnEngine(engine,args,{AGENT_COOK_SERVER_TOKEN:token,AGENT_COOK_DESKTOP_READY:"port-v1"})
   child=job
   job.stdin.end()
-  job.stdout.resume()
+  job.stderr.resume()
   await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>job.kill(),45000)
     let log=""
@@ -96,12 +96,13 @@ async function start(){
     }
     job.once("error",failed)
     job.once("close",failed)
-    job.stderr.on("data",data=>{
+    job.stdout.on("data",data=>{
+      if(job!==child||endpoint)return
       log=(log+data).slice(-2000)
-      const match=log.match(/Uvicorn running on (http:\/\/127\.0\.0\.1:\d+) \(/)
-      if(match && job===child && !endpoint){
+      const match=log.match(/(?:^|\n)COOK_READY ([1-9]\d{0,4})\r?\n/)
+      if(match&&Number(match[1])<=65535){
         clearTimeout(timer)
-        endpoint={url:match[1],token}
+        endpoint={url:"http://127.0.0.1:"+match[1],token}
         resolve()
       }
     })

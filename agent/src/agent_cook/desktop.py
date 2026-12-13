@@ -21,7 +21,7 @@ def status(config):
     chat = os.environ.get("OPENROUTER_MODEL", "").strip() or catalog.chat.default or saved_model()
     image = os.environ.get("OPENROUTER_IMAGE_MODEL", "").strip() or catalog.image.default
     return {
-        "protocol": DESKTOP_API, "path": str(config.path), "workspace": str(config.workspace()),
+        "protocol": DESKTOP_API, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
         "sources": {p: config.key_with_source(p)[1] for p in ("openrouter", "exa")},
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
