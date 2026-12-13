@@ -28,6 +28,9 @@ def restore(store, job, control):
     if job.session_id is None:
         return files
     with store.connection() as db:
+        budget = db.execute("SELECT budget FROM firings WHERE run_id=?", (job.id,)).fetchone()
+        if budget:
+            control.budget = budget[0]
         row = db.execute(
             "SELECT history,model,instructions FROM sessions s LEFT JOIN projects p ON p.id=s.project_id WHERE s.id=?",
             (job.session_id,),

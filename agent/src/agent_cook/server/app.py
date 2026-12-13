@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_cook.core.types import AgentRunError, RunResult
 from agent_cook.events.control import RunControl
+from agent_cook.server.automations import Scheduler
 from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
@@ -116,6 +117,7 @@ def create_app(
     image_models = tuple(dict.fromkeys(model for model in (image_default, *image_choices) if model and workspace))
     store = RunStore(directory)
     queue = RunQueue(store, execute)
+    scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
     bearer = HTTPBearer(auto_error=False)
 
     @asynccontextmanager
@@ -129,6 +131,7 @@ def create_app(
                     except SandboxError:
                         log.warning("Could not reclaim the Docker sandbox for interrupted run %s.", run_id)
             workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
+            workers.append(asyncio.create_task(scheduler.serve()))
             try:
                 yield
             finally:
@@ -150,6 +153,7 @@ def create_app(
             raise ValueError("Provide a built client directory separate from server data.")
         app.mount("/app", StaticFiles(directory=client_dir, html=True))
     mount_sessions(app, store, queue)
+    scheduler.mount(app)
 
     @app.get("/v1/capabilities")
     async def features():

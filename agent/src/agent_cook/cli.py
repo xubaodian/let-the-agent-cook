@@ -583,6 +583,8 @@ def _serve(args, catalog: ModelCatalog) -> int:
         extra = control.instructions if control else ""
         limits = replace(spec, model=job.model, instructions=(spec.instructions + "\n" + extra).strip(),
                          require_submission=bool(job.file_ids))
+        if control and control.budget:
+            limits = replace(limits, max_model_turns=min(spec.max_model_turns or control.budget, control.budget))
         return await run_task(
             limits, job.task, api_key, factory, inputs,
             events=events, artifact_dir=artifact_dir,

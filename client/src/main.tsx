@@ -1,4 +1,6 @@
 import {useEffect, useRef, useState, type ReactNode} from "react"
+import {Automations, Inbox, useInbox} from "./Automations"
+import {Inbox as InboxIcon, CalendarClock} from "lucide-react"
 import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
@@ -14,6 +16,8 @@ function Dialog({title,close,children}:{title:string;close:()=>void;children:Rea
 }
 function App(){
   const [models,setModels]=useState<Models>()
+  const inbox=useInbox(!!models)
+  const unread=inbox.items.filter(i=>!i.seen).length
   const [features,configure]=useState<Features>()
   const [model,choose]=useState("")
   const [image,pickImage]=useState("")
@@ -53,10 +57,15 @@ function App(){
   async function index(){
     const [p,s]=await Promise.all([api<Project[]>("projects"),api<Thread[]>("sessions")])
     listProjects(p);listThreads(s)
+    return s
   }
   async function reload(key:string){
     const rows=await api<Run[]>("sessions/"+key)
     if(current.current===key)load(rows)
+  }
+  async function jump(id:string){
+    const list=await index()
+    visit(id,list.find(s=>s.id===id)?.project_id||"")
   }
   function visit(key="",parent=""){
     current.current=key
@@ -145,6 +154,8 @@ function App(){
     {side&&<nav>
       <Brand/>
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
+      <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
+      <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
         {projects.filter(p=>archive||!p.archived).map(p=><div key={p.id} className="tree">
@@ -206,6 +217,8 @@ function App(){
       if(innerWidth<980)open(null)
       field.current?.focus()
     }}/>}
+    {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump}/></Dialog>}
+    {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
       {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>

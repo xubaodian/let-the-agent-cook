@@ -11,6 +11,7 @@ class RunControl:
 
         self.history = Session()
         self.instructions = ""
+        self.budget: int | None = None
         self.pending: list[str] = []
         self.ready = asyncio.Event()
         self.ready.set()

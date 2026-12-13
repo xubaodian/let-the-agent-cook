@@ -117,34 +117,38 @@ class RunStore:
         return files
 
     def enqueue(self, job: Job, key: str | None) -> str:
+        with self.connection(write=True) as db:
+            return self.enqueue_in(db, job, key)
+
+    @staticmethod
+    def enqueue_in(db, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
         if job.session_id is None:
             request.pop("session_id")
         payload = _json(request)
-        with self.connection(write=True) as db:
-            if key is not None:
-                saved = db.execute("SELECT id, request FROM runs WHERE idempotency_key = ?", (key,)).fetchone()
-                if saved is not None:
-                    if saved["request"] != payload:
-                        raise ConflictingRun("The idempotency key belongs to a different submission.")
-                    return saved["id"]
-            if job.session_id is not None:
-                if not db.execute(
-                    "UPDATE sessions SET updated_at=? WHERE id=? AND archived=0 AND NOT EXISTS "
-                    "(SELECT 1 FROM projects WHERE id=sessions.project_id AND archived=1)", (_now(), job.session_id)
-                ).rowcount:
-                    raise ValueError("Unknown or archived session.")
-                if db.execute(
-                    "SELECT 1 FROM runs WHERE json_extract(request,'$.session_id')=? "
-                    "AND status IN ('queued','running')", (job.session_id,)
-                ).fetchone():
-                    raise ConflictingRun("A turn is already active in this session.")
-            db.execute(
-                "INSERT INTO runs (id, request, idempotency_key, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
-                (job.id, payload, key, _now()),
-            )
-            return job.id
+        if key is not None:
+            saved = db.execute("SELECT id, request FROM runs WHERE idempotency_key = ?", (key,)).fetchone()
+            if saved is not None:
+                if saved["request"] != payload:
+                    raise ConflictingRun("The idempotency key belongs to a different submission.")
+                return saved["id"]
+        if job.session_id is not None:
+            if not db.execute(
+                "UPDATE sessions SET updated_at=? WHERE id=? AND archived=0 AND NOT EXISTS "
+                "(SELECT 1 FROM projects WHERE id=sessions.project_id AND archived=1)", (_now(), job.session_id)
+            ).rowcount:
+                raise ValueError("Unknown or archived session.")
+            if db.execute(
+                "SELECT 1 FROM runs WHERE json_extract(request,'$.session_id')=? "
+                "AND status IN ('queued','running')", (job.session_id,)
+            ).fetchone():
+                raise ConflictingRun("A turn is already active in this session.")
+        db.execute(
+            "INSERT INTO runs (id, request, idempotency_key, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
+            (job.id, payload, key, _now()),
+        )
+        return job.id
 
     def claim(self) -> Job | None:
         with self.connection(write=True) as db:
