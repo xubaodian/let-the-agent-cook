@@ -1,0 +1,228 @@
+import {useEffect, useRef, useState, type ReactNode} from "react"
+import {createRoot} from "react-dom/client"
+import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
+  MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
+import {active, api, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
+import {Preview} from "./Preview"
+import {Turn} from "./Turn"
+import "./style.css"
+
+function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
+function Dialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
+  return <dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
+    <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
+}
+function App(){
+  const [models,setModels]=useState<Models>()
+  const [features,configure]=useState<Features>()
+  const [model,choose]=useState("")
+  const [image,pickImage]=useState("")
+  const [projects,listProjects]=useState<Project[]>([])
+  const [threads,listThreads]=useState<Thread[]>([])
+  const [project,group]=useState("")
+  const [session,select]=useState("")
+  const [runs,load]=useState<Run[]>([])
+  const [status,signal]=useState("")
+  const [draft,type]=useState("")
+  const [files,attach]=useState<File[]>([])
+  const [preview,open]=useState<Asset|null>(null)
+  const [error,warn]=useState("")
+  const [sending,lock]=useState(false)
+  const [side,toggle]=useState(innerWidth>760)
+  const [modal,show]=useState("")
+  const [edit,change]=useState<Project|Thread>()
+  const [archive,archived]=useState(false)
+  const field=useRef<HTMLTextAreaElement>(null)
+  const feed=useRef<HTMLDivElement>(null)
+  const pinned=useRef(true)
+  const current=useRef("")
+  const selected=threads.find(s=>s.id===session)
+  const folder=projects.find(p=>p.id===project)
+  const assets=versions(runs)
+  const running=runs.find(active)
+  const paused=["run.paused","run.pausing"].includes(status)
+  const report=(e:unknown)=>warn(e instanceof Error?e.message:String(e))
+
+  async function connect(){
+    try{
+      const [m,f]=await Promise.all([api<Models>("models"),api<Features>("capabilities")])
+      setModels(m);choose(m.chat.default||"");pickImage(m.image.default||"");configure(f)
+      warn("");await index()
+    }catch(e){report(e)}
+  }
+  async function index(){
+    const [p,s]=await Promise.all([api<Project[]>("projects"),api<Thread[]>("sessions")])
+    listProjects(p);listThreads(s)
+  }
+  async function reload(key:string){
+    const rows=await api<Run[]>("sessions/"+key)
+    if(current.current===key)load(rows)
+  }
+  function visit(key="",parent=""){
+    current.current=key
+    group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
+    if(innerWidth<=760)toggle(false)
+    pinned.current=true
+    if(key)reload(key).catch(report)
+    field.current?.focus()
+  }
+  useEffect(()=>{if(sessionStorage.getItem("cook.token"))connect()},[])
+  useEffect(()=>{
+    const node=feed.current
+    if(!node)return
+    const observer=new ResizeObserver(()=>{if(pinned.current)node.scrollTop=node.scrollHeight})
+    observer.observe(node.firstElementChild!)
+    return ()=>observer.disconnect()
+  },[models,session])
+  function add(incoming:File[]){
+    const next=[...files,...incoming]
+    const names=next.map(f=>f.webkitRelativePath||f.name)
+    if(new Set(names).size!==next.length)return warn("存在同名文件，请先移除旧附件。")
+    if(next.length>256||next.some(f=>f.size>16*1024**2)||next.reduce((n,f)=>n+f.size,0)>32*1024**2)
+      return warn("每个文件最多 16 MiB，每次最多 256 个文件，共 32 MiB。")
+    warn("");attach(next)
+  }
+  async function send(){
+    const message=draft.trim()
+    if(!message||sending)return
+    warn("");lock(true);pinned.current=true
+    try{
+      if(running){
+        if(files.length)throw Error("当前任务只接受文字补充。")
+        await api("runs/"+running.run_id+"/steer",{text:message})
+      }else{
+        const file_ids=await upload(files)
+        let key=session
+        if(!key){
+          const created=await api<{id:string}>("sessions",{name:Array.from(message).slice(0,38).join(""),project_id:project||null})
+          key=created.id;current.current=key;select(key)
+        }
+        const turn={session_id:key,task:message,file_ids,model,image_model:image||null}
+        const id=crypto.randomUUID()
+        await api("runs",turn,"POST",id).catch(e=>{
+          if(e instanceof TypeError)return api("runs",turn,"POST",id)
+          throw e
+        })
+        signal("");await Promise.all([index(),reload(key)])
+      }
+      type("");attach([])
+    }catch(e){report(e)}finally{lock(false)}
+  }
+  async function action(op:string){
+    if(!running)return
+    try{await api("runs/"+running.run_id+"/"+op,{});await reload(session)}catch(e){report(e)}
+  }
+  function editor(kind:string,item?:Project|Thread){change(item);show(kind)}
+  async function save(data:FormData){
+    try{
+      const patch={name:data.get("name"),...(modal==="projects"?{instructions:data.get("instructions")}:{})}
+      const result=await api<{id:string}>(modal+(edit?"/"+edit.id:""),patch,edit?"PATCH":"POST")
+      await index()
+      if(!edit)visit("",result.id)
+      show("")
+    }catch(e){report(e)}
+  }
+  async function archiveItem(){
+    if(!edit)return
+    try{await api(modal+"/"+edit.id,{archived:!edit.archived},"PATCH");await index();visit()}catch(e){report(e)}
+  }
+  function children(id:string){
+    return threads.filter(t=>(t.project_id||"")===id&&(archive||!t.archived)).map(t=>
+      <div className={"navitem "+(t.id===session?"chosen":"")} key={t.id}>
+        <button disabled={sending} onClick={()=>visit(t.id,id)}>{t.archived?"已归档 · ":""}{t.name}</button>
+        <button aria-label={"管理 "+t.name} onClick={()=>editor("sessions",t)}><MoreHorizontal/></button>
+      </div>)
+  }
+  const notice=error&&<div role="alert">{error}<button onClick={()=>warn("")}><X/></button></div>
+  if(!models)return <div className="welcome"><form onSubmit={e=>{
+    e.preventDefault();sessionStorage.setItem("cook.token",String(new FormData(e.currentTarget).get("token")).trim());connect()
+  }}>
+    <Brand/><h1>连接你的工作区</h1><p>使用 Agent Cook 服务令牌连接 {location.host}。<br/>模型密钥由服务端保管。</p>
+    <input name="token" type="password" placeholder="服务令牌 · server.token" aria-label="服务令牌" required/>
+    <button className="solid">连接工作区 <ChevronRight/></button>{notice}
+  </form></div>
+  return <div className={"shell"+(side?" sidebar":"")+(preview?" opened":"")}>
+    {side&&<nav>
+      <Brand/>
+      <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
+      <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
+      <div className="navigation">
+        {projects.filter(p=>archive||!p.archived).map(p=><div key={p.id} className="tree">
+          <div className="row"><button className="project" disabled={sending} onClick={()=>visit("",p.id)}><Folder/>{p.archived?"已归档 · ":""}{p.name}</button>
+          <button aria-label={"管理 "+p.name} onClick={()=>editor("projects",p)}><MoreHorizontal/></button></div>
+          {children(p.id)}
+        </div>)}
+        {!projects.length&&<button className="hint" onClick={()=>editor("projects")}>按项目整理会话</button>}
+        <div className="label">独立会话</div>{children("")}
+      </div>
+      <button onClick={()=>show("settings")}><Settings2/>设置与连接<i/></button>
+    </nav>}
+    <main>
+      <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
+        {folder&&<small>{folder.name} / </small>}<b>{selected?.name||"新会话"}</b>
+        {assets.length>0&&<button onClick={()=>open(preview?null:assets.at(-1)!)}><Folder/>产物 {assets.length}</button>}
+      </header>
+      {!modal&&notice}
+      <div className="feed" ref={feed} onScroll={e=>{
+        const el=e.currentTarget;pinned.current=el.scrollHeight-el.clientHeight-el.scrollTop<90
+      }}>
+        <div className="column">
+          {runs.length===0&&!session&&<div className="intro">
+            <div className="mark"><Sparkles/></div>
+            <h1>{folder?"在「"+folder.name+"」里开始":"今天，想完成什么？"}</h1>
+            <p>给我一个目标，或带上你的资料。</p>
+          </div>}
+          {runs.map(r=><Turn key={r.run_id} run={r} assets={assets.filter(a=>a.run===r.run_id)}
+            open={open} signalState={signal} finish={()=>reload(session).catch(report)}/>)}
+        </div>
+      </div>
+      <div className="composer column">
+        {running&&<div className="row"><i/>{paused?(status==="run.paused"?"已暂停":"将在当前操作完成后暂停"):"任务进行中"}
+          <button onClick={()=>action(paused?"resume":"pause")}>{paused?<Play/>:<Pause/>}{paused?"继续":"暂停"}</button>
+          <button onClick={()=>action("cancel")}><Square/>停止</button></div>}
+        <div className="input" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(features?.workspace&&!running)add(Array.from(e.dataTransfer.files))}}>
+          <div className="chips">{files.map((f,i)=><button key={i} onClick={()=>attach(files.filter(x=>x!==f))}>{f.name}<X/></button>)}</div>
+          <textarea ref={field} placeholder={running?"补充要求，在下轮生效…":"描述任务，输入 @ 引用产物…"} value={draft}
+            onChange={e=>type(e.target.value)} onKeyDown={e=>{
+              if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}
+            }}/>
+          {draft.endsWith("@")&&assets.length>0&&<div className="mentions">{assets.slice(-8).map(a=>
+            <button key={a.id} onClick={()=>{open(a);type(draft.slice(0,-1))}}><AtSign/>{a.name} · v{a.version}</button>)}</div>}
+          <div className="row controls">
+            {features?.workspace&&!running&&[false,true].map(dir=><label key={String(dir)} title={dir?"添加文件夹":"添加文件"}>
+              {dir?<Folder/>:<Paperclip/>}
+              <input type="file" multiple hidden ref={el=>{if(dir)el?.setAttribute("webkitdirectory","")}}
+                onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
+            <select aria-label="对话模型" disabled={!!running} value={model} onChange={e=>choose(e.target.value)}>
+              {models.chat.available.map(m=><option key={m}>{m}</option>)}</select>
+            <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>
+          </div>
+        </div>
+        <small>{features?.sandbox||"对话"} · {location.host}　 Shift + Enter 换行</small>
+      </div>
+    </main>
+    {preview&&<Preview key={preview.run+preview.id} file={preview} files={assets} change={open} attach={(a,f,page)=>{
+      add([f]);type(t=>t+" @"+a.name+"（v"+a.version+(page?" 第 "+page+" 页":"")+"） ")
+      if(innerWidth<980)open(null)
+      field.current?.focus()
+    }}/>}
+    {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
+      <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
+      {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>
+        {models.image.available.map(m=><option key={m}>{m}</option>)}</select></label>}
+      {(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
+      <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>
+      <label><input type="checkbox" checked={archive} onChange={e=>archived(e.target.checked)}/> 显示归档内容</label>
+      <button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>{notice}
+    </Dialog>}
+    {["projects","sessions"].includes(modal)&&<Dialog title={edit?"编辑"+(modal==="projects"?"项目":"会话"):"新建项目"} close={()=>show("")}>
+      <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget))}}>
+        <label>名称<input name="name" defaultValue={edit?.name} maxLength={160} required autoFocus/></label>
+        {modal==="projects"&&<label>项目指令<textarea name="instructions" maxLength={12000} defaultValue={(edit as Project)?.instructions} placeholder="例如，所有分析都附上数据来源"/></label>}
+        {notice}<div className="row">{edit&&<button type="button" onClick={archiveItem}>{edit.archived?"恢复":"归档"}</button>}
+          <button className="solid">保存</button></div>
+      </form>
+    </Dialog>}
+  </div>
+}
+createRoot(document.getElementById("root")!).render(<App/>)

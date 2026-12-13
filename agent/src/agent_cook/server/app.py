@@ -10,7 +10,8 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,7 +20,7 @@ from agent_cook.events.control import RunControl
 from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
-from agent_cook.sandbox.interface import SandboxError
+from agent_cook.sandbox.interface import SandboxError, SandboxFactory
 from agent_cook.sandbox.limits import MAX_FILE_BYTES
 from agent_cook.sandbox.paths import portable_path
 from agent_cook.server.store import TERMINAL, ConflictingRun, Job, RunStore
@@ -105,6 +106,7 @@ def create_app(
     directory: Path, *, token: str, execute: Execute, chat_default: str, concurrency: int = 1,
     image_default: str | None = None, chat_choices: tuple[str, ...] = (),
     image_choices: tuple[str, ...] = (), workspace: bool = False,
+    client_dir: Path | None = None, preview_factory: SandboxFactory | None = None,
     capabilities: dict | None = None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
@@ -143,6 +145,10 @@ def create_app(
         docs_url=None, redoc_url=None, openapi_url=None,
     )
 
+    if client_dir:
+        if not (client_dir / "index.html").is_file() or store.database.resolve().is_relative_to(client_dir.resolve()):
+            raise ValueError("Provide a built client directory separate from server data.")
+        app.mount("/app", StaticFiles(directory=client_dir, html=True))
     mount_sessions(app, store, queue)
 
     @app.get("/v1/capabilities")
@@ -253,8 +259,7 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}")
-    async def artifact(run_id: str, artifact_id: str):
+    def artifact_file(run_id: str, artifact_id: str):
         files = get_run(run_id)["artifacts"]
         selected = next((file for file in files if file["id"] == artifact_id), None)
         if selected is None:
@@ -263,6 +268,37 @@ def create_app(
         target = (store.artifacts / selected["path"]).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "Artifact file not found.")
-        return FileResponse(target, media_type=selected["media_type"], filename=target.name)
+        return target, selected["media_type"]
+
+    @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}")
+    async def artifact(run_id: str, artifact_id: str):
+        target, media = artifact_file(run_id, artifact_id)
+        return FileResponse(target, media_type=media, filename=target.name,
+                            headers={"X-Content-Type-Options": "nosniff"})
+
+    previews = asyncio.Semaphore(1)
+
+    @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}/preview")
+    async def preview(run_id: str, artifact_id: str):
+        target, _ = artifact_file(run_id, artifact_id)
+        suffix = target.suffix.lower()
+        if not preview_factory or suffix not in (".docx", ".pptx", ".xlsx", ".odt", ".odp", ".ods"):
+            raise HTTPException(415, "需要隔离且关闭网络的 Office 转换环境，请下载原件。")
+        if target.stat().st_size > MAX_FILE_BYTES:
+            raise HTTPException(413, "文件太大，请下载原件。")
+        name = "preview" + suffix
+        try:
+            async with previews, preview_factory.open(uuid4().hex) as box:
+                await box.put_file(name, target.read_bytes())
+                result = await box.exec(["soffice", "--headless", "--convert-to", "pdf", "--outdir", ".", name],
+                                        cwd=".", timeout_seconds=90)
+                if result.exit_code or result.timed_out:
+                    raise SandboxError("Conversion failed.")
+                pdf = await box.get_file("preview.pdf")
+                if not pdf.startswith(b"%PDF"):
+                    raise SandboxError("Invalid PDF.")
+        except (SandboxError, OSError, TimeoutError):
+            raise HTTPException(503, "工作区未能转换文件，请检查 LibreOffice 或下载原件。") from None
+        return Response(pdf, media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
     return app

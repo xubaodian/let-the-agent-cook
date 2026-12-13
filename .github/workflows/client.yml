@@ -1,0 +1,26 @@
+name: Agent Cook client
+on:
+  pull_request:
+    paths: ['client/**', '.github/workflows/client.yml']
+  push:
+    branches: [main]
+    paths: ['client/**', '.github/workflows/client.yml']
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: node --check electron/main.cjs && npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

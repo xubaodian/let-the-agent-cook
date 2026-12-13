@@ -183,6 +183,7 @@ def _parser(mode: str) -> argparse.ArgumentParser:
         previous.add_argument("session_id", nargs="?", help="ID printed by the previous interactive session")
         previous.add_argument("--last", action="store_true", help="Resume the latest session in this directory")
     if mode == "serve":
+        parser.add_argument("--client-dir", type=Path, help="Built Agent Cook web client")
         parser.add_argument("--local", action="store_true", help="Loopback only, using the native sandbox")
         parser.add_argument("--host", help="Listening address")
         parser.add_argument("--port", type=int, help="Listening port")
@@ -591,6 +592,7 @@ def _serve(args, catalog: ModelCatalog) -> int:
 
     app = create_app(
         args.data_dir, token=token, execute=execute, concurrency=args.concurrency,
+        client_dir=args.client_dir, preview_factory=factory if not args.sandbox_network else None,
         chat_default=spec.model, image_default=options["image_model"] if factory is not None else None,
         chat_choices=catalog.chat.available, image_choices=catalog.image.available,
         capabilities={
