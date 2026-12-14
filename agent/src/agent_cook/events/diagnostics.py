@@ -73,6 +73,8 @@ def model_http_hooks(events: RunEvents) -> dict:
         )
 
     async def response_received(response: Response) -> None:
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            return
         await response.aread()
         events.emit(
             "model.response",

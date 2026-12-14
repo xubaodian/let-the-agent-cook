@@ -26,6 +26,12 @@ jobs:
     with:
       signed: true
     secrets: inherit
+  desktop:
+    needs: version
+    uses: ./.github/workflows/desktop.yml
+    with:
+      signed: true
+    secrets: inherit
   image:
     needs: [version, installers]
     permissions:
@@ -52,7 +58,7 @@ jobs:
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           push: true
   publish:
-    needs: [version, image]
+    needs: [version, image, desktop]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -69,9 +75,14 @@ jobs:
           pattern: AgentCook-*
           path: installers
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Desktop-*
+          path: desktop
+          merge-multiple: true
       - name: Publish the versioned installers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            installers/AgentCook-windows-x64.msi installers/AgentCook-macos-arm64.pkg installers/AgentCook-ubuntu-amd64.deb
+            installers/AgentCook-windows-x64.msi installers/AgentCook-macos-arm64.pkg installers/AgentCook-ubuntu-amd64.deb desktop/*

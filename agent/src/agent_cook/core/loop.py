@@ -6,6 +6,7 @@ from agent_cook.context.budget import PromptBudget
 from agent_cook.context.compaction import ContextLimitError, prepare_context
 from agent_cook.context.prompts import execution_instructions
 from agent_cook.core.types import AgentRunError, AgentSpec, RunResult
+from agent_cook.events.control import TextBuffer
 from agent_cook.events.journal import RunEvents
 from agent_cook.model.client import ModelCallTimeout, ModelClient, model_call_deadline
 from agent_cook.protocol.artifacts import ArtifactRef
@@ -42,6 +43,13 @@ async def run_loop(
 
     turn_number = 0
     while True:
+        control = events.control
+        if control:
+            await control.boundary(events)
+            for note in control.pending:
+                session.messages.append(Message("user", note))
+                events.emit("run.steered", text=note)
+            control.pending.clear()
         turn_number += 1
         try:
             messages = await prepare_context(
@@ -52,11 +60,18 @@ async def run_loop(
             raise AgentRunError(str(error)) from error
         events.emit("model.started", turn=turn_number)
         options = {"web_enabled": True} if spec.web_enabled else {}
+        buffer = TextBuffer(events, turn_number)
+        if control:
+            options["on_text"] = buffer.write
         try:
             async with model_call_deadline():
                 turn = await model.next_turn(model=spec.model, messages=messages, tools=definitions, **options)
         except ModelCallTimeout as error:
             raise AgentRunError(str(error)) from error
+        finally:
+            buffer.flush()
+        if control:
+            await control.boundary(events)
         # The hosted tool transcript contributes to usage but is not sent back by this runtime.
         hosted_context = bool(turn.web_sources) or any(turn.web_usage.values())
         budget.observe(messages, None if hosted_context else turn.prompt_tokens)
@@ -87,12 +102,16 @@ async def run_loop(
                         f"These submissions changed or are missing in the workspace: {', '.join(stale)}. "
                         "Verify the current deliverables and call submit_results before answering."
                     )
+            if control and control.pending and turn_number != spec.max_model_turns:
+                continue
             if feedback:
                 if turn_number == spec.max_model_turns:
                     raise AgentRunError(feedback)
                 session.messages.append(Message("user", f"Runtime completion check. {feedback}"))
                 events.emit("run.submission_required", turn=turn_number)
                 continue
+            if control:
+                control.closed = True
             final_artifacts = tuple(file.artifact for file in submitted.values())
             if not require_submission:
                 final_artifacts += tuple(artifact for key, artifact in artifacts.items() if key not in delivery_artifacts)
@@ -109,6 +128,8 @@ async def run_loop(
         session.messages.append(message)
         seen_calls.update(call_ids)
         for call in message.tool_calls:
+            if control:
+                await control.boundary(events)
             events.emit("tool.started", tool_call_id=call.id, name=call.name)
             if events.diagnostics is not None:
                 events.diagnostics.emit(

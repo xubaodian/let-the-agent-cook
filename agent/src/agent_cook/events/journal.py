@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import TextIO
 from uuid import uuid4
 
+from agent_cook.events.control import RunControl
 from agent_cook.protocol.events import RunEvent
 
 
@@ -23,6 +24,7 @@ class RunEvents:
         self.parent_run_id = parent.run_id if parent is not None else None
         self._root = parent._root if parent is not None else self
         self.diagnostics = diagnostics
+        self.control: RunControl | None = None
 
     def child(self) -> "RunEvents":
         return RunEvents(self._sink, parent=self, diagnostics=self.diagnostics)
