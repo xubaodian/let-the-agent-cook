@@ -4,7 +4,7 @@
 
 ## 本机桌面
 
-桌面安装包携带 Python 核心。启动后可直接用浏览器授权 OpenRouter 或粘贴密钥，选择对话模型，按需设置 Exa 和图像模型。首次准备文件工具需联网。运行环境页可重试下载，或在缺少系统组件时打开 LibreOffice 官方安装器。模型密钥优先写入系统凭据库，不可用时使用用户专属的 agent-cook.json。已有 CLI 用户会复用原来的配置。
+桌面安装包携带 Python 核心。macOS 选择 DMG，Windows 选择 EXE，Ubuntu 优先使用 DEB 自动安装 Bubblewrap 和 LibreOffice 等系统依赖。AppImage 适合已配好系统环境的机器。启动后可直接用浏览器授权 OpenRouter 或粘贴密钥，选择对话模型，按需设置 Exa 和图像模型。首次准备文件工具需联网。运行环境页可重试下载，或在缺少系统组件时打开 LibreOffice 官方安装器。模型密钥优先写入系统凭据库，不可用时使用用户专属的 agent-cook.json。已有 CLI 用户会复用原来的配置。
 
 开发者从源码运行需在 `agent/` 完成[安装](../agent/docs/install.md)。使用 Node 24，在 `client/` 执行
 

@@ -17,7 +17,7 @@ export async function call<T>(action:string,params:object={}):Promise<T>{
   try{return await desktop!.call({action,...params}) as T}
   catch(e){throw Error(String(e).split("Error: ").pop())}
 }
-const stages={python:"Python 和办公依赖",node:"Node.js 和 npm",chromium:"Chromium",office:"LibreOffice"}
+const stages={sandbox:"本机执行隔离",python:"Python 和办公依赖",node:"Node.js 和 npm",chromium:"Chromium",office:"LibreOffice"}
 const updater:Record<string,string>={dev:"开发版使用源码更新",idle:"尚未检查",checking:"检查中",available:"发现新版本",downloading:"正在下载",ready:"重启后更新",current:"已是最新版本",error:"暂时无法获取更新"}
 type Stage=keyof typeof stages
 const components=Object.keys(stages) as Stage[]
@@ -53,7 +53,7 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
     catch{tick(old=>({...old,[step]:"需修复"}))}
   }
   async function background(){
-    for(const step of ["python","node","chromium"] as const)await install(step)
+    for(const step of ["sandbox","python","node","chromium"] as const)await install(step)
   }
   async function discover(){
     searching(true)
@@ -91,7 +91,7 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
       const value=await call<Settings>("save",{openrouter:key,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns})
       config(value);input("");setExa("");reset(false)
       if(started){location.reload();return}
-      ready(true);show(false);void background()
+      ready(true);show(false);if(value.runtime!=="开发环境")void background()
     }else version(await call(name))
   })
   return <>
@@ -133,6 +133,7 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
             {components.map(k=><div key={k} className="stage">
               <b>{stages[k]}</b><small>{progress[k]||"待准备"}</small>
               <button disabled={progress[k]==="准备中"} onClick={()=>install(k)}>{progress[k]==="就绪"?<Check/>:null}{progress[k]?"重新检查":"准备"}</button></div>)}
+            {progress.sandbox==="需修复"&&<p>请检查系统是否允许本机执行隔离。Ubuntu 建议使用 DEB 安装包，以便自动安装 Bubblewrap 依赖。</p>}
             <button onClick={()=>call("officeSite")}>打开 LibreOffice 安装页面 <ArrowUpRight/></button>
             <p>工作区 · {s.workspace}<br/>配置 · {s.path}</p>
             <div className="row"><span>{updater[update.state]} {update.message}</span>

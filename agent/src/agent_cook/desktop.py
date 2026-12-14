@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS
 from agent_cook.onboarding import _openrouter, connect_browser
 from agent_cook.sandbox.interface import SandboxError
+from agent_cook.sandbox.native.factory import NativeSandboxFactory
 from agent_cook.sandbox.native.office import office_executable, prepare_office
 from agent_cook.sandbox.native.runtime import chromium_runtime, node_runtime, python_runtime
 from agent_cook.settings import AgentConfig, model_catalog, saved_model
@@ -20,7 +21,7 @@ def status(config):
     chat = os.environ.get("OPENROUTER_MODEL", "").strip() or catalog.chat.default or saved_model()
     image = os.environ.get("OPENROUTER_IMAGE_MODEL", "").strip() or catalog.image.default
     return {
-        "protocol": DESKTOP_API, "path": str(config.path), "workspace": str(config.workspace()),
+        "protocol": DESKTOP_API, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
         "sources": {p: config.key_with_source(p)[1] for p in ("openrouter", "exa")},
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
@@ -43,7 +44,9 @@ def dispatch(body):
         return {"chats": sorted(chats), "images": sorted(images)}
     if action == "prepare":
         stage = body["component"]
-        if stage == "python":
+        if stage == "sandbox":
+            asyncio.run(NativeSandboxFactory().probe())
+        elif stage == "python":
             asyncio.run(python_runtime())
         elif stage == "node":
             node_runtime()
@@ -51,7 +54,7 @@ def dispatch(body):
             python, _ = asyncio.run(python_runtime())
             asyncio.run(chromium_runtime(python))
         elif stage == "office":
-            prepare_office()
+            prepare_office(desktop=True)
         else:
             raise ValueError("Unknown component")
         return {"ready": True}
