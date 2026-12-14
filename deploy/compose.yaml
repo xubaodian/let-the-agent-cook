@@ -1,0 +1,50 @@
+name: agent-cook
+services:
+  service:
+    build:
+      context: ../agent
+      dockerfile: Dockerfile.server
+    restart: unless-stopped
+    command: ["--sandbox", "${SANDBOX:-none}"]
+    environment:
+      AGENT_COOK_SERVER_TOKEN: ${AGENT_COOK_SERVER_TOKEN:?Set a random service token}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set a server-side model key}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:?Set a chat model}
+      OPENROUTER_IMAGE_MODEL: ${OPENROUTER_IMAGE_MODEL:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+      E2B_TEMPLATE: ${E2B_TEMPLATE:-}
+      AGENT_COOK_GOOGLE_CLIENT_ID: ${AGENT_COOK_GOOGLE_CLIENT_ID:-}
+      AGENT_COOK_GOOGLE_CLIENT_SECRET: ${AGENT_COOK_GOOGLE_CLIENT_SECRET:-}
+      AGENT_COOK_GOOGLE_REDIRECT_URI: ${AGENT_COOK_GOOGLE_REDIRECT_URI:-}
+      AGENT_COOK_MAIL_TO: ${AGENT_COOK_MAIL_TO:-}
+      AGENT_COOK_GITHUB_TOKEN: ${AGENT_COOK_GITHUB_TOKEN:-}
+    volumes:
+      - service-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as h; h.urlopen(h.Request('http://127.0.0.1:8000/healthz',headers={'Authorization':'Bearer '+os.environ['AGENT_COOK_SERVER_TOKEN']}),timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 4
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  gateway:
+    build:
+      context: ../client
+      dockerfile: ../deploy/Gateway.Dockerfile
+    depends_on:
+      service:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      COOK_SITE: ${COOK_SITE:-http://127.0.0.1}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - gateway-data:/data
+volumes:
+  service-data:
+  gateway-data:

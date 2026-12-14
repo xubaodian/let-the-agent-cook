@@ -37,6 +37,7 @@ from agent_cook.sandbox.native.factory import NativeSandboxFactory
 from agent_cook.sandbox.native.runtime import prepare_runtime
 from agent_cook.settings import DATA, AgentConfig, model_catalog, release_image, saved_model
 from agent_cook.state.local import LocalSession, LocalSessions
+from agent_cook.state.session import Session
 from agent_cook.terminal import file_mentions, prompt_reader, show_progress
 from agent_cook.updates import manage_source_install, update_command
 
@@ -366,7 +367,7 @@ def _show_key(config: AgentConfig, provider: str) -> None:
 
 
 def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalog, resume: bool) -> int:
-    store = LocalSessions.for_directory(args.workspace, directory)
+    store = LocalSessions.resume_store(args.workspace, directory, args.session_id if resume else None)
     saved = store.load(args.session_id) if resume else LocalSession()
     selected = args.sandbox or ("native" if saved.sandbox in ("docker", "e2b") else saved.sandbox)
     _set_sandbox(args, selected)
@@ -422,6 +423,7 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
             if command == "/exit":
                 return 0
             if command == "/new":
+                store = LocalSessions.for_directory(args.workspace, directory)
                 saved = LocalSession()
                 args.session_model = None
                 args.session_image_model = None
@@ -594,6 +596,7 @@ def _serve(args, catalog: ModelCatalog) -> int:
 
     app = create_app(
         args.data_dir, token=token, execute=execute, concurrency=args.concurrency,
+        local_workspace=args.workspace if args.local else None,
         client_dir=args.client_dir, preview_factory=factory if not args.sandbox_network else None,
         chat_default=spec.model, image_default=options["image_model"] if factory is not None else None,
         chat_choices=catalog.chat.available, image_choices=catalog.image.available,
@@ -606,7 +609,19 @@ def _serve(args, catalog: ModelCatalog) -> int:
     )
     # Authorization codes and OAuth state travel through the callback query string.
     logging_options = {"access_log": False} if os.getenv("AGENT_COOK_GOOGLE_REDIRECT_URI") else {}
-    uvicorn.run(app, host=args.host, port=args.port, workers=1, **logging_options)
+    if args.local and args.port == 0 and os.environ.pop("AGENT_COOK_DESKTOP_READY", "") == "port-v1":
+        # Emit only the OS-assigned port after the listener and lifespan are ready.
+        # Never infer readiness from a localized or colorized Uvicorn log message.
+        class DesktopServer(uvicorn.Server):
+            async def startup(self, sockets=None):
+                await super().startup(sockets=sockets)
+                if self.started:
+                    port = self.servers[0].sockets[0].getsockname()[1]
+                    print(f"COOK_READY {port}", flush=True)
+
+        DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=0, access_log=False)).run()
+    else:
+        uvicorn.run(app, host=args.host, port=args.port, workers=1, **logging_options)
     return 0
 
 
@@ -616,6 +631,15 @@ def main(argv: list[str] | None = None) -> int:
             if not stream.isatty() and (configure := getattr(stream, "reconfigure", None)):
                 configure(encoding="utf-8")
     words = list(sys.argv[1:] if argv is None else argv)
+    if revision := os.environ.pop("AGENT_COOK_DESKTOP_REVISION", ""):
+        from agent_cook.managed_launch import is_revision, version_lease
+        from agent_cook.updates import installation_directory
+        if is_revision(revision):
+            with version_lease(installation_directory(), revision):
+                return main(words)
+    if words == ["__desktop"]:
+        from agent_cook.desktop import main as desktop
+        return desktop()
     if words and words[0] in ("update", "install-global"):
         return update_command(words[0], words[1:])
     if sys.platform == "win32" and words[:1] == ["__chromium_appcontainer"]:
@@ -702,7 +726,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         observer = partial(write_jsonl, sys.stdout) if args.json else None
-        _execute(args, prepared, request.task, api_key, inputs, observer=observer)
+        history = Session()
+        result, trace, delivered = _execute(args, prepared, request.task, api_key, inputs, observer=observer, session=history)
+        try:
+            snapshots = result_snapshots(trace, result) if delivered else {}
+            _stage({**inputs, **snapshots})
+            LocalSessions.for_directory(args.workspace, directory).save(LocalSession(
+                id=result.run_id, history=history, model=prepared[0].model, image_model=prepared[2]["image_model"],
+                sandbox=args.sandbox, inputs=inputs, results=snapshots, result_dir=str(delivered) if delivered else None,
+            ))
+        except (ValueError, OSError, sqlite3.Error):
+            print("Unable to index this run for local resume. Original results are unchanged.", file=sys.stderr)
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("Run cancelled.", file=sys.stderr)
         return 130

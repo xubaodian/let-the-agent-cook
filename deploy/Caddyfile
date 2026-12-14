@@ -1,0 +1,17 @@
+{$COOK_SITE} {
+    @api path /v1/* /oauth/* /healthz
+    handle @api {
+        reverse_proxy service:8000 {
+            flush_interval -1
+        }
+    }
+    handle {
+        root * /srv
+        file_server
+    }
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+}

@@ -39,6 +39,7 @@ def _json(data) -> str:
 class RunStore:
     def __init__(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.local = None
         self.database = directory / "runs.sqlite3"
         self.artifacts = directory / "artifacts"
         with self.connection() as db:
