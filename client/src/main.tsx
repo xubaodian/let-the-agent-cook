@@ -1,4 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from "react"
+import {Personal} from "./Personal"
+import {Automations, Inbox, useInbox} from "./Automations"
+import {Inbox as InboxIcon, CalendarClock} from "lucide-react"
 import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
@@ -6,14 +9,19 @@ import {active, api, upload, versions, type Asset, type Features, type Models, t
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
 import "./style.css"
+import {RemoteButton,RemoteSettings} from "./Remote"
+import {remoteDesktop} from "./api"
+import {Desktop,desktop} from "./Setup"
 
 function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
 function Dialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
   return <dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
     <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
 }
-function App(){
+function App({settings}:{settings?:()=>void}){
   const [models,setModels]=useState<Models>()
+  const inbox=useInbox(!!models)
+  const unread=inbox.items.filter(i=>!i.seen).length
   const [features,configure]=useState<Features>()
   const [model,choose]=useState("")
   const [image,pickImage]=useState("")
@@ -29,7 +37,7 @@ function App(){
   const [error,warn]=useState("")
   const [sending,lock]=useState(false)
   const [side,toggle]=useState(innerWidth>760)
-  const [modal,show]=useState("")
+  const [modal,show]=useState(remoteDesktop?"personal":"")
   const [edit,change]=useState<Project|Thread>()
   const [archive,archived]=useState(false)
   const field=useRef<HTMLTextAreaElement>(null)
@@ -53,10 +61,15 @@ function App(){
   async function index(){
     const [p,s]=await Promise.all([api<Project[]>("projects"),api<Thread[]>("sessions")])
     listProjects(p);listThreads(s)
+    return s
   }
   async function reload(key:string){
     const rows=await api<Run[]>("sessions/"+key)
     if(current.current===key)load(rows)
+  }
+  async function jump(id:string){
+    const list=await index()
+    visit(id,list.find(s=>s.id===id)?.project_id||"")
   }
   function visit(key="",parent=""){
     current.current=key
@@ -66,7 +79,13 @@ function App(){
     if(key)reload(key).catch(report)
     field.current?.focus()
   }
-  useEffect(()=>{if(sessionStorage.getItem("cook.token"))connect()},[])
+  useEffect(()=>{if(desktop||remoteDesktop||sessionStorage.getItem("cook.token"))connect()},[])
+  useEffect(()=>{
+    if(!desktop||!models)return
+    const refresh=()=>{index().then(()=>{if(current.current)return reload(current.current)}).catch(report)}
+    window.addEventListener("focus",refresh)
+    return ()=>window.removeEventListener("focus",refresh)
+  },[models,desktop])
   useEffect(()=>{
     const node=feed.current
     if(!node)return
@@ -129,11 +148,13 @@ function App(){
   function children(id:string){
     return threads.filter(t=>(t.project_id||"")===id&&(archive||!t.archived)).map(t=>
       <div className={"navitem "+(t.id===session?"chosen":"")} key={t.id}>
-        <button disabled={sending} onClick={()=>visit(t.id,id)}>{t.archived?"已归档 · ":""}{t.name}</button>
+        <button title={t.directory} disabled={sending} onClick={()=>visit(t.id,id)}>{t.directory?"CLI · ":""}{t.archived?"已归档 · ":""}{t.name}</button>
         <button aria-label={"管理 "+t.name} onClick={()=>editor("sessions",t)}><MoreHorizontal/></button>
       </div>)
   }
   const notice=error&&<div role="alert">{error}<button onClick={()=>warn("")}><X/></button></div>
+  if(!models&&remoteDesktop)return <div className="welcome">{error?<div>{notice}<button onClick={connect}>重试连接</button></div>:"正在连接远程助理…"}</div>
+  if(!models&&settings)return <div className="welcome">{error?<div>{notice}<button onClick={settings}>检查本地设置</button></div>:"正在打开工作台…"}</div>
   if(!models)return <div className="welcome"><form onSubmit={e=>{
     e.preventDefault();sessionStorage.setItem("cook.token",String(new FormData(e.currentTarget).get("token")).trim());connect()
   }}>
@@ -144,7 +165,12 @@ function App(){
   return <div className={"shell"+(side?" sidebar":"")+(preview?" opened":"")}>
     {side&&<nav>
       <Brand/>
+      {remoteDesktop&&<div className="server-label">远程工作台</div>}
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
+      <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
+      <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
+      <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
+      {desktop&&<RemoteButton configure={()=>show("remote")}/>}
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
         {projects.filter(p=>archive||!p.archived).map(p=><div key={p.id} className="tree">
@@ -159,7 +185,11 @@ function App(){
     </nav>}
     <main>
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
+        {remoteDesktop&&<small>远程 / </small>}
         {folder&&<small>{folder.name} / </small>}<b>{selected?.name||"新会话"}</b>
+        {desktop&&selected?.revision&&<button title={"agent-cook resume "+session} onClick={()=>
+          navigator.clipboard.writeText("agent-cook resume "+session).then(()=>warn("已复制终端续接命令")).catch(report)
+        }>复制续接命令</button>}
         {assets.length>0&&<button onClick={()=>open(preview?null:assets.at(-1)!)}><Folder/>产物 {assets.length}</button>}
       </header>
       {!modal&&notice}
@@ -206,14 +236,22 @@ function App(){
       if(innerWidth<980)open(null)
       field.current?.focus()
     }}/>}
+    {modal==="remote"&&<Dialog title="远程助理" close={()=>show("")}><RemoteSettings/></Dialog>}
+    {modal==="personal"&&<Dialog title={remoteDesktop?"远程个人助理":"个人助理"} close={()=>show("")}>
+      {desktop&&<p>本机仅在应用打开时检查。<button className="accent" onClick={()=>show("remote")}>连接常驻服务</button></p>}
+      <Personal projects={projects} visit={jump}/></Dialog>}
+    {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
+    {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
+      {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
+      {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
       {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>
         {models.image.available.map(m=><option key={m}>{m}</option>)}</select></label>}
       {(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
       <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>
       <label><input type="checkbox" checked={archive} onChange={e=>archived(e.target.checked)}/> 显示归档内容</label>
-      <button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>{notice}
+      {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>}{notice}
     </Dialog>}
     {["projects","sessions"].includes(modal)&&<Dialog title={edit?"编辑"+(modal==="projects"?"项目":"会话"):"新建项目"} close={()=>show("")}>
       <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget))}}>
@@ -225,4 +263,4 @@ function App(){
     </Dialog>}
   </div>
 }
-createRoot(document.getElementById("root")!).render(<App/>)
+createRoot(document.getElementById("root")!).render(desktop?<Desktop>{settings=><App settings={settings}/>}</Desktop>:<App/>)

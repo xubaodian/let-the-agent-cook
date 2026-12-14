@@ -18,9 +18,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - run: uv sync --project ../agent --locked --extra server
       - run: npm install
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: node --check electron/main.cjs && npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - run: xvfb-run -a node test/desktop.mjs

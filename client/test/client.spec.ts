@@ -21,6 +21,7 @@ test("create session, reconnect to service and reference submitted content", asy
     }
     if(path==="runs/r/artifacts/a")return route.fulfill({contentType:"text/markdown",body:"# 这是预览"})
     const response:Record<string,unknown>={
+      personal:{goals:[],rules:[],items:[],drafts:[],connections:{google:false,github:false,recipients:[],oauth:false}},
       models:{chat:{default:"test",available:["test"]},image:{available:[]}},
       capabilities:{workspace:true,sandbox:"native"},projects:[],
       sessions:created?[{id:"s",name:"摘要",project_id:null}]:[],
@@ -32,6 +33,15 @@ test("create session, reconnect to service and reference submitted content", asy
   await page.goto("/")
   await page.getByLabel("服务令牌").fill("demo")
   await page.getByText("连接工作区").click()
+  await page.getByText("定时任务",{exact:true}).click()
+  await page.getByText("新建定时任务").click()
+  await expect(page.getByLabel("频率")).toHaveValue("weekdays")
+  await page.getByTitle("关闭",{exact:true}).click()
+  await page.getByText("个人助理",{exact:true}).click()
+  await page.getByRole("button",{name:"关注规则",exact:true}).click()
+  await page.getByText("连接应用",{exact:true}).click()
+  await expect(page.getByText("GitHub · 未连接")).toBeVisible()
+  await page.getByTitle("关闭",{exact:true}).click()
   await page.locator(".input textarea").fill("写一份摘要")
   await page.getByLabel("发送").click()
   await expect(page.locator("strong")).toHaveText("已交付")

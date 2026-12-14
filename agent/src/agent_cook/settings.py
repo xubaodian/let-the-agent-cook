@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 import sys
+from uuid import uuid4
 from contextlib import closing, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -27,6 +28,7 @@ def _section(**properties: dict) -> dict:
 
 
 _CONFIG = Draft202012Validator(_section(
+    credential_ids=_section(openrouter=_TEXT, exa=_TEXT),
     api_keys=_section(openrouter=_TEXT, exa=_TEXT, e2b=_TEXT),
     models={"type": "object"},
     model_api={"enum": [*MODEL_APIS, None]},
@@ -66,6 +68,7 @@ class AgentConfig:
     path: Path
     models: ModelCatalog | None = None
     model_api: str | None = None
+    credential_ids: dict = field(default_factory=dict, repr=False)
     api_keys: dict = field(default_factory=dict, repr=False)
     sandbox: dict = field(default_factory=dict)
     server: dict = field(default_factory=dict, repr=False)
@@ -96,6 +99,7 @@ class AgentConfig:
 
     def update(
         self, *, keys: dict[str, str] | None = None, model: str | None = None, catalog: ModelCatalog,
+        image_model: str | None = None, secure: bool = False, max_turns: int | None = None,
     ) -> "AgentConfig":
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -111,8 +115,14 @@ class AgentConfig:
                 if model is None:
                     with suppress(ValueError):
                         model = saved_model()
-            if keys:
-                data.setdefault("api_keys", {}).update(keys)
+            if max_turns is not None:
+                data.setdefault("run", {})["max_turns"] = max_turns
+            if image_model is not None:
+                models = data.setdefault("models", _catalog_data(catalog))
+                images = models.setdefault("image", {"available": []})
+                if image_model and image_model not in images["available"]:
+                    images["available"].append(image_model)
+                images["default"] = image_model or None
             if model is not None:
                 if "models" not in data:
                     data["models"] = _catalog_data(catalog)
@@ -120,9 +130,40 @@ class AgentConfig:
                 if model not in chat["available"]:
                     chat["available"].append(model)
                 chat["default"] = model
-            updated = self._parse(path, data)
-            if not exists or keys or model is not None:
-                _write_private_json(path, data)
+            self._parse(path, data)
+            previous = dict(data.get("credential_ids", {}))
+            created = []
+            try:
+                for provider, key in (keys or {}).items():
+                    ref = None
+                    if secure and key and provider in ("openrouter", "exa"):
+                        try:
+                            account = f"{provider}-{uuid4().hex}"
+                            _keyring().set_password(SERVICE, account, key)
+                            created.append(account)
+                            if _keyring().get_password(SERVICE, account) == key:
+                                ref = account
+                        except Exception:
+                            # A headless Linux installation may not have a secret service.
+                            pass
+                    if ref:
+                        data.setdefault("credential_ids", {})[provider] = ref
+                    else:
+                        data.get("credential_ids", {}).pop(provider, None)
+                    data.setdefault("api_keys", {})[provider] = None if ref else key
+                updated = self._parse(path, data)
+                if not exists or keys or any(x is not None for x in (model, image_model, max_turns)):
+                    _write_private_json(path, data)
+            except Exception:
+                for ref in created:
+                    with suppress(Exception):
+                        _keyring().delete_password(SERVICE, ref)
+                raise
+            for ref in [*created, *previous.values()]:
+                if (ref and re.fullmatch(r"(openrouter|exa)-[a-f0-9]{32}", ref)
+                        and ref not in updated.credential_ids.values()):
+                    with suppress(Exception):
+                        _keyring().delete_password(SERVICE, ref)
         return updated
 
     def api_key(self, provider: str) -> str | None:
@@ -134,6 +175,12 @@ class AgentConfig:
             return key, variable
         if key := (self.api_keys.get(provider) or "").strip():
             return key, self.path.name
+        if account := self.credential_ids.get(provider):
+            if re.fullmatch(re.escape(provider) + "-[0-9a-f]{32}", account):
+                with suppress(Exception):
+                    if key := _keyring().get_password(SERVICE, account):
+                        return key, "system credential store"
+            return None, None
         if provider == "openrouter":
             try:
                 if key := stored_key():
