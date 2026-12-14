@@ -37,7 +37,7 @@ def _homebrew() -> str | None:
     )
 
 
-def prepare_office() -> None:
+def prepare_office(*, desktop: bool = False) -> None:
     if office_executable() is not None:
         return
     if sys.platform == "darwin" and (brew := _homebrew()):
@@ -46,6 +46,10 @@ def prepare_office() -> None:
         commands = [(winget, "install", "--id", "TheDocumentFoundation.LibreOffice", "--exact", "--source", "winget")]
     elif sys.platform.startswith("linux") and (apt := shutil.which("apt-get")):
         prefix = () if os.geteuid() == 0 else ("sudo",)
+        if desktop and prefix:
+            if not Path("/usr/bin/pkexec").is_file():
+                raise SandboxError("Use your system installer for LibreOffice.")
+            prefix, apt = ("/usr/bin/pkexec",), "/usr/bin/apt-get"
         commands = [
             (*prefix, apt, "update"),
             (*prefix, apt, "install", "-y", "--no-install-recommends", "libreoffice-impress", "fonts-noto-cjk"),
@@ -55,7 +59,8 @@ def prepare_office() -> None:
     print("Preparing LibreOffice for PowerPoint rendering …", file=sys.stderr, flush=True)
     try:
         for argv in commands:
-            subprocess.run(argv, check=True)
+            # Desktop stdout is reserved for the JSON bridge response.
+            subprocess.run(argv, check=True, stdout=sys.stderr if desktop else None)
     except (OSError, subprocess.CalledProcessError) as error:
         raise SandboxError(f"Could not install LibreOffice. See {_DOWNLOAD} for installers.") from error
     if office_executable() is None:

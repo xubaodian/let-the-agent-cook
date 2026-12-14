@@ -54,3 +54,13 @@ class SetupTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dispatch(self.setup)
         self.assertEqual(AgentConfig.load().api_key("openrouter"), "browser")
+
+    def test_runtime_checks_are_explicit_and_do_not_require_provider_credentials(self):
+        from unittest.mock import AsyncMock
+        with patch("agent_cook.desktop.NativeSandboxFactory.probe", new_callable=AsyncMock) as probe:
+            self.assertTrue(dispatch({"action":"prepare","component":"sandbox"})["ready"])
+            probe.assert_awaited_once()
+        with patch("agent_cook.desktop.prepare_office") as office:
+            dispatch({"action":"prepare","component":"office"})
+            office.assert_called_once_with(desktop=True)
+        self.provider.assert_not_called()

@@ -3,15 +3,15 @@ import {ExternalLink,RefreshCw,Check,MailCheck} from "lucide-react"
 import {api,type Project} from "./api"
 
 type Goal={id:string;text:string;project_id:string|null;deadline?:string}
-type Rule={id:string;goal_id:string;keyword:string;source:string;mode:string;checked?:string;error?:string}
-type Item={id:string;mode:string;title:string;detail:string;link:string;text?:string;session_id?:string;closed:number;follow_at?:string}
+type Rule={waiting?:number;id:string;goal_id:string;keyword:string;source:string;mode:string;checked?:string;error?:string}
+type Item={reminder?:string;id:string;mode:string;title:string;detail:string;link:string;text?:string;session_id?:string;closed:number;follow_at?:string}
 type Draft={id:string;item:string;recipient:string;subject:string;body:string;expires:string;status:string;digest:string}
-type Dashboard={goals:Goal[];rules:Rule[];items:Item[];drafts:Draft[];
+type Dashboard={memories?:Goal[];goals:Goal[];rules:Rule[];items:Item[];drafts:Draft[];
   connections:{google:boolean;oauth:boolean;github:boolean;recipients:string[]}}
-const labels:Record<string,string>={notify:"只提醒",suggest:"整理建议",prepare:"起草邮件"}
+const labels:Record<string,string>={notify:"只提醒",suggest:"整理建议",prepare:"起草邮件",semantic:"按描述主动筛选"}
 const states:Record<string,string>={pending:"待批准",sent:"已发送",sending:"发送中",unknown:"结果未知，请核对发件箱",rejected:"已拒绝",expired:"已过期"}
 const when=(t?:string)=>t?new Date(t).toLocaleString():""
-const tabs=["待跟进","目标","关注规则","审批","连接"]
+const tabs=["待跟进","目标","关注规则","审批","连接","记忆"]
 
 export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=>Promise<void>}){
   const [data,display]=useState<Dashboard>()
@@ -38,9 +38,10 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
     const node=e.currentTarget
     const fields=Object.fromEntries(new FormData(node))
     const form:Record<string,unknown>={}
-    for(const [k,v] of Object.entries(fields))form[k]=v?(k==="deadline"?new Date(String(v)).toISOString():v):null
+    for(const [k,v] of Object.entries(fields))form[k]=v?(k==="deadline"||k==="at"?new Date(String(v)).toISOString():v):null
     if(await update(path,form)){
       node.reset()
+      if(path==="watches")choose("notify")
       if(path.endsWith("/draft"))select(3)
     }
   }
@@ -60,10 +61,17 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
     {tab===0&&<>
       {!items.some(i=>!i.closed)&&<p>暂时没有要跟进的事项。连接应用后，添加你关注的关键词。</p>}
       {items.filter(i=>!i.closed).map(i=><section key={i.id}>
-        <b>{i.title}</b><p>{i.detail}</p>
+        <b>{i.title}</b>{i.mode==="semantic"&&<small>模型筛选 · 请核对原文</small>}<p style={{whiteSpace:"pre-line"}}>{i.detail}</p>
         <a href={i.link} target="_blank" rel="noreferrer">查看来源 <ExternalLink/></a>
         {i.text&&<p>{i.text}</p>}
-        {i.follow_at&&<small>将在 {when(i.follow_at)} 再提醒</small>}
+        {i.follow_at&&<small>将在 {when(i.follow_at)} 再提醒　{i.reminder}</small>}
+        <details><summary>安排跟进</summary>
+          <form onSubmit={e=>submit(e,"findings/"+i.id+"/reminder")}>
+            <label>下一步<input name="text" required maxLength={250} defaultValue={i.reminder||""} placeholder="例如，确认设计稿是否按时交付"/></label>
+            <label>提醒时间<input type="datetime-local" name="at" required/></label>
+            <button disabled={busy} className="solid">保存跟进</button>
+          </form>
+        </details>
         <div className="row">
           {i.session_id&&<button onClick={()=>visit(i.session_id!).catch(e=>warn(String(e)))}>只读会话</button>}
           <button onClick={()=>update("findings/"+i.id+"/follow?hours=24")}>24 小时后提醒</button>
@@ -101,15 +109,17 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
         <div className="row"><select name="source">
           {c.google&&<><option value="gmail">Gmail 新邮件</option><option value="calendar">24 小时内的日程</option></>}
           {c.github&&<option value="github">GitHub 通知</option>}</select>
-          <input name="keyword" placeholder="关键词" required maxLength={150}/></div>
+          </div>
         <select name="goal_id"><option value="">不关联目标</option>{goals.map(g=><option key={g.id} value={g.id}>{g.text.slice(0,50)}</option>)}</select>
         <select name="mode" value={mode} onChange={e=>choose(e.target.value)}>
           {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-        {mode!=="notify"&&<p>启用即同意将命中的资料摘要和关联目标发送给当前模型。每条规则 24 小时最多自动生成 5 次。邮件发送仍需单独批准。</p>}
+        <label>{mode==="semantic"?"什么事情需要你跟进？":"关键词"}<input name="keyword" placeholder={mode==="semantic"?"例如，需要我确认时间或补充资料的邮件":"例如，发布计划"} required maxLength={150}/></label>
+        {mode==="semantic"?<p>开启后，所选来源的新标题和摘要会交给模型筛选，附上关注条件和关联目标。每条规则每 24 小时最多 5 批，每批最多 10 条，其余排队等待。只生成提醒。</p>:mode!=="notify"&&<p>启用即同意将命中的资料摘要和关联目标发送给当前模型。每条规则 24 小时最多自动生成 5 次。邮件发送仍需单独批准。</p>}
         <button disabled={busy} className="solid">开始关注</button>
       </form>:<button onClick={()=>select(4)} className="accent">连接应用</button>}
       {rules.map(r=><section key={r.id}>
         <b>{r.keyword}</b><p>{r.source} · {labels[r.mode]} · {r.checked?when(r.checked):"等待首次检查"}</p>
+        {!!r.waiting&&<p>还有 {r.waiting} 条摘要等待筛选</p>}
         {r.error&&<p role="alert">{r.error}</p>}
         <div className="row"><button disabled={busy} onClick={()=>update("watches/"+r.id+"/check")}><RefreshCw/>立即检查</button>
           <button disabled={busy} onClick={()=>update("watches/"+r.id,{},"DELETE")}>停止关注</button></div>
@@ -126,6 +136,19 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
             <button disabled={busy} className="solid" onClick={()=>confirm("确认通过 Gmail 向 "+d.recipient+" 发送当前版本？")&&
               update("approvals/"+d.id+"/decision",{digest:d.digest,approve:true})}><MailCheck/>批准并发送</button></div>
         </>}
+      </section>)}
+    </>}
+    {tab===5&&<>
+      <p>把希望助理记住的偏好写在这里。普通任务会使用最近 12 条适用的记忆。外部资料审阅不读取这些内容。删除后不再注入新请求，已有会话记录保留。</p>
+      <form onSubmit={e=>submit(e,"memories")}>
+        <label>偏好或背景<textarea required name="text" maxLength={750} placeholder="例如，周报先给结论，再列风险和负责人。"/></label>
+        <select aria-label="记忆范围" name="project_id"><option value="">所有项目</option>
+          {projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <button className="solid" disabled={busy}>保存记忆</button>
+      </form>
+      {data.memories?.map(m=><section key={m.id}>
+        <p>{m.text}</p><small>{m.project_id?projects.find(p=>p.id===m.project_id)?.name||"已归档项目":"所有项目"}</small>
+        <button disabled={busy} onClick={()=>update("memories/"+m.id,{},"DELETE")}>删除记忆</button>
       </section>)}
     </>}
     {tab===4&&<>

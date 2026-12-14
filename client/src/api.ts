@@ -1,8 +1,8 @@
 export type Project = {id:string; name:string; instructions:string; archived:number}
-export type Thread = {id:string; name:string; project_id:string|null; archived:number}
+export type Thread = {directory?:string; revision?:number; id:string; name:string; project_id:string|null; archived:number}
 export type Artifact = {id:string; path:string; media_type:string}
 export type Asset = Artifact & {run:string; name:string; version:number}
-export type Run = {run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
+export type Run = {origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
 export type Log = {seq:number; type:string; parent_run_id?:string; timestamp:string; data:{
   name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
   attachment?:{kind:string; data:unknown}
@@ -10,9 +10,10 @@ export type Log = {seq:number; type:string; parent_run_id?:string; timestamp:str
 export type Models = Record<"chat"|"image",{default:string|null; available:string[]}>
 export type Features = {workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
 
+export const remoteDesktop=location.protocol==="cook:"&&location.hostname==="remote"
 export async function request(path:string, init:RequestInit = {}) {
   const headers = new Headers(init.headers)
-  if(!window.cook)headers.set("Authorization","Bearer " + sessionStorage.getItem("cook.token"))
+  if(!window.cook&&!remoteDesktop)headers.set("Authorization","Bearer " + sessionStorage.getItem("cook.token"))
   const r = await fetch("/v1/" + path,{...init, headers, redirect:"error", cache:"no-store"})
   if (!r.ok) {
     const error = await r.json().catch(()=>({}))

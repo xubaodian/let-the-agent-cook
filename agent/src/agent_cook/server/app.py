@@ -74,10 +74,18 @@ class RunQueue:
         events.control = RunControl()
 
         async def execute() -> RunResult:
+            nonlocal terminal
             files = await asyncio.to_thread(restore, self.store, job, events.control)
-            return await self.execute(
+            result = await self.execute(
                 job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
+            if self.store.local:
+                try:
+                    self.store.local.save(job, events.control, result)
+                except Exception:
+                    terminal = None
+                    raise
+            return result
 
         task = asyncio.create_task(execute())
         self.active[job.id] = task
@@ -92,6 +100,8 @@ class RunQueue:
                 self.store.finish(job.id, "interrupted", error="The service stopped during this run.")
                 raise
             self.store.finish(job.id, "cancelled", event=terminal)
+        except ValueError:
+            self.store.finish(job.id, "failed", error="Unable to restore or save the task. Refresh the session and check its files.")
         except AgentRunError as error:
             self.store.finish(job.id, "failed", error=str(error), event=terminal)
         except Exception as error:
@@ -108,6 +118,7 @@ def create_app(
     directory: Path, *, token: str, execute: Execute, chat_default: str, concurrency: int = 1,
     image_default: str | None = None, chat_choices: tuple[str, ...] = (),
     image_choices: tuple[str, ...] = (), workspace: bool = False,
+    local_workspace: Path | None = None,
     client_dir: Path | None = None, preview_factory: SandboxFactory | None = None,
     capabilities: dict | None = None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
@@ -117,6 +128,9 @@ def create_app(
     chat_models = tuple(dict.fromkeys((chat_default, *chat_choices)))
     image_models = tuple(dict.fromkeys(model for model in (image_default, *image_choices) if model and workspace))
     store = RunStore(directory)
+    if local_workspace is not None:
+        from agent_cook.server.local import LocalBridge
+        store.local = LocalBridge(store, local_workspace)
     queue = RunQueue(store, execute)
     scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
     personal = Personal(store, queue, chat_default)
@@ -217,6 +231,8 @@ def create_app(
             body.image_model or (image_default if workspace else None), body.session_id,
         )
         try:
+            if store.local and job.session_id:
+                await asyncio.to_thread(store.local.sync, job.session_id)
             store.input_files(job.file_ids, load=False)
             run_id = store.enqueue(job, key)
         except ConflictingRun as error:

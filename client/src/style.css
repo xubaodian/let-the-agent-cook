@@ -105,3 +105,10 @@ dialog:has(.panel){width:min(560px,94vw)}
 @media(max-width:760px){nav{position:fixed;z-index:3;box-shadow:10px 0 100px #14262020}.sidebar main{margin-left:250px}header{padding:0 8px}.sidebar main>*:not(header){visibility:hidden}main:has(.intro) .composer{margin-bottom:8vh}.navigation button[aria-label]{opacity:1}}
 @media(max-height:520px){.intro{display:none}main:has(.intro) .composer{margin-bottom:0}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.server-label { margin:0 10px 12px;padding:5px 10px;border-radius:7px;background:#d8efe8;color:#195546;font-size:12px;font-weight:600 }
+.pairing { display:grid;gap:14px;overflow-wrap:anywhere }
+.pairing p { margin:4px 0;line-height:1.7 }
+.pairing form { display:grid;gap:15px }
+.pairing .row { flex-wrap:wrap;gap:8px }
+.pairing a { color:inherit }
