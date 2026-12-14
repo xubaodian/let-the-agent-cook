@@ -609,7 +609,19 @@ def _serve(args, catalog: ModelCatalog) -> int:
     )
     # Authorization codes and OAuth state travel through the callback query string.
     logging_options = {"access_log": False} if os.getenv("AGENT_COOK_GOOGLE_REDIRECT_URI") else {}
-    uvicorn.run(app, host=args.host, port=args.port, workers=1, **logging_options)
+    if args.local and args.port == 0 and os.environ.pop("AGENT_COOK_DESKTOP_READY", "") == "port-v1":
+        # Emit only the OS-assigned port after the listener and lifespan are ready.
+        # Never infer readiness from a localized or colorized Uvicorn log message.
+        class DesktopServer(uvicorn.Server):
+            async def startup(self, sockets=None):
+                await super().startup(sockets=sockets)
+                if self.started:
+                    port = self.servers[0].sockets[0].getsockname()[1]
+                    print(f"COOK_READY {port}", flush=True)
+
+        DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=0, access_log=False)).run()
+    else:
+        uvicorn.run(app, host=args.host, port=args.port, workers=1, **logging_options)
     return 0
 
 

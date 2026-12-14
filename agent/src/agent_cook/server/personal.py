@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from agent_cook.server import review
 from agent_cook.server.automations import notify
 from agent_cook.server.connectors import Connectors
 from agent_cook.server.store import Job, _json, _now
@@ -29,7 +30,7 @@ class Watch(BaseModel):
     source: Literal["gmail", "github", "calendar"]
     keyword: str = Field(min_length=1, max_length=150)
     goal_id: str | None = None
-    mode: Literal["notify", "suggest", "prepare"] = "notify"
+    mode: Literal["notify", "suggest", "prepare", "semantic"] = "notify"
 
 
 class Draft(BaseModel):
@@ -51,6 +52,7 @@ class Personal:
         self.connectors = connectors or Connectors(store.database.parent)
         self.lock = asyncio.Lock()
         with store.connection() as db:
+            review.initialize(db)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS goals (
                     id TEXT PRIMARY KEY, text TEXT, project_id TEXT, deadline TEXT, reminded INTEGER DEFAULT 0
@@ -79,12 +81,17 @@ class Personal:
     def tick(self, now):
         stamp = now.isoformat()
         with self.store.connection(write=True) as db:
+            review.finish(db, now)
+            for _ in review.launch(db, self.store, self.model, now):
+                self.queue.ready.set()
             db.execute("UPDATE approvals SET status='expired' WHERE status='pending' AND expires<=?", (stamp,))
             for row in db.execute("SELECT * FROM goals WHERE reminded=0 AND deadline<=?", (stamp,)).fetchall():
                 notify(db, row["id"], "目标到期", row["text"], kind="goal")
                 db.execute("UPDATE goals SET reminded=1 WHERE id=?", (row["id"],))
             for row in db.execute("SELECT * FROM findings WHERE closed=0 AND follow_at<=?", (stamp,)).fetchall():
-                notify(db, uuid4().hex, "跟进 · " + row["title"], row["detail"], kind="follow")
+                reminder = db.execute("SELECT text FROM commitments WHERE item=?", (row["id"],)).fetchone()
+                notify(db, uuid4().hex, "跟进 · " + row["title"], reminder[0] if reminder else row["detail"], kind="follow")
+                db.execute("DELETE FROM commitments WHERE item=?", (row["id"],))
                 db.execute("UPDATE findings SET follow_at=NULL WHERE id=?", (row["id"],))
             for row in db.execute(
                 "SELECT f.id,title,session_id,text,status FROM findings f JOIN runs r ON f.run_id=r.id "
@@ -107,6 +114,10 @@ class Personal:
             ).fetchone():
                 raise ValueError("Project unavailable.")
             stamp = now.isoformat()
+            if watch["mode"] == "semantic":
+                review.collect(db, key, signals)
+                db.execute("UPDATE watches SET since=?,checked=?,error=NULL WHERE id=?", (stamp, stamp, key))
+                return
             count = db.execute(
                 "SELECT count(*) FROM findings WHERE watch_id=? AND run_id IS NOT NULL AND created_at>=?",
                 (key, (now - timedelta(days=1)).isoformat()),
@@ -212,6 +223,7 @@ class Personal:
 
     def mount(self, app):
         self.connectors.mount(app)
+        review.mount(app, self.store)
 
         @app.get("/v1/personal")
         async def dashboard():
@@ -220,8 +232,11 @@ class Personal:
                     return [dict(r) for r in db.execute(sql)]
                 return {
                     "goals": rows("SELECT * FROM goals ORDER BY rowid DESC"),
-                    "rules": rows("SELECT * FROM watches ORDER BY rowid DESC"),
-                    "items": rows("SELECT f.*,r.text,r.status FROM findings f LEFT JOIN runs r ON f.run_id=r.id "
+                    "memories": rows("SELECT * FROM memories ORDER BY rowid DESC"),
+                    "rules": rows("SELECT w.*, (SELECT count(*) FROM review_items i WHERE i.rule=w.id "
+                                  "AND i.batch IS NULL) AS waiting FROM watches w ORDER BY w.rowid DESC"),
+                    "items": rows("SELECT f.*,r.text,r.status,c.text AS reminder FROM findings f "
+                                  "LEFT JOIN runs r ON f.run_id=r.id LEFT JOIN commitments c ON f.id=c.item "
                                   "ORDER BY closed,created_at DESC LIMIT 100"),
                     "drafts": rows("SELECT id,item,recipient,subject,body,digest,expires,status,receipt "
                                    "FROM approvals ORDER BY status='pending' DESC,rowid DESC LIMIT 100"),
@@ -242,6 +257,7 @@ class Personal:
         @app.delete("/v1/goals/{key}")
         async def forget(key: str):
             with self.store.connection(write=True) as db:
+                db.execute("DELETE FROM review_items WHERE rule IN (SELECT id FROM watches WHERE goal_id=?)", (key,))
                 db.execute("DELETE FROM watches WHERE goal_id=?", (key,))
                 db.execute("DELETE FROM goals WHERE id=?", (key,))
             return {"id": key}
@@ -262,6 +278,7 @@ class Personal:
         @app.delete("/v1/watches/{key}")
         async def remove(key: str):
             with self.store.connection() as db:
+                db.execute("DELETE FROM review_items WHERE rule=?", (key,))
                 db.execute("DELETE FROM watches WHERE id=?", (key,))
             return {"id": key}
 
@@ -276,6 +293,7 @@ class Personal:
                 raise HTTPException(422)
             at = (datetime.now(UTC) + timedelta(hours=hours)).isoformat() if hours else None
             with self.store.connection(write=True) as db:
+                db.execute("DELETE FROM commitments WHERE item=?", (item,))
                 db.execute("UPDATE findings SET follow_at=?,closed=? WHERE id=?", (at, not hours, item))
                 if not hours:
                     db.execute("UPDATE approvals SET status='rejected' WHERE item=? AND status='pending'", (item,))

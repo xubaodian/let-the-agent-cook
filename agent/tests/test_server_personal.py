@@ -154,3 +154,92 @@ class PersonalTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("fresh", r.text)
             self.assertNotIn("secret", r.text)
             self.assertNotIn("pat", r.text)
+
+    async def test_batched_review_requires_real_evidence_and_keeps_private_context_out(self):
+        from agent_cook.server.connectors import Signal
+        from agent_cook.server.sessions import restore
+        self.rule("semantic")
+        with self.store.connection() as db:
+            db.execute("INSERT INTO memories VALUES ('private','Do not include',NULL)")
+        items = [Signal(str(n), "Time changed "+str(n), "Confirm by Friday", "https://example.org/") for n in range(12)]
+        for _ in range(2):
+            self.service.record("watch", items, self.now)
+            self.service.tick(self.now)
+        job = self.store.claim()
+        self.assertIsNone(self.store.claim())
+        self.assertIn("Time changed 9", job.task)
+        self.assertNotIn("Time changed 10", job.task)
+        control = RunControl()
+        self.assertEqual(restore(self.store, job, control), {})
+        self.assertTrue(control.restricted)
+        self.assertEqual(control.budget, 1)
+        self.assertNotIn("Do not include", control.instructions + job.task)
+        valid = '{"matches":[{"index":2,"evidence":"by Friday","next_step":"请核对日期"}]}'
+        self.store.finish(job.id, "succeeded", result=RunResult(job.id, valid))
+        self.service.tick(self.now)
+        next_job = self.store.claim()
+        self.assertIn("Time changed 10", next_job.task)
+        invalid = valid.replace("by Friday","not present")
+        self.store.finish(next_job.id, "succeeded", result=RunResult(next_job.id, invalid))
+        self.service.tick(self.now)
+        self.service.tick(self.now)
+        with self.store.connection() as db:
+            row, = db.execute("SELECT * FROM findings").fetchall()
+            self.assertEqual(row["title"], "Time changed 1")
+            self.assertIn("请核对日期", row["detail"])
+            self.assertEqual(db.execute("SELECT count(*) FROM inbox").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM approvals").fetchone()[0], 0)
+        self.assertFalse(self.sent)
+
+    async def test_review_limits_and_stopped_watch(self):
+        from agent_cook.server.connectors import Signal
+        from agent_cook.server.sessions import restore
+        self.rule("semantic")
+        self.service.record("watch", [Signal(str(i), "title", "detail", "") for i in range(51)], self.now)
+        for _ in range(5):
+            self.service.tick(self.now)
+            job = self.store.claim()
+            self.store.finish(job.id, "succeeded", result=RunResult(job.id, '{"matches":[]}'))
+        self.service.tick(self.now)
+        self.assertIsNone(self.store.claim())
+        self.service.tick(self.now + timedelta(hours=25))
+        job = self.store.claim()
+        with self.store.connection() as db:
+            db.execute("DELETE FROM watches")
+        with self.assertRaisesRegex(ValueError, "stopped"):
+            restore(self.store, job, RunControl())
+        self.assertFalse(self.sent)
+
+    async def test_explicit_project_memory_and_one_shot_reminder(self):
+        from fastapi import FastAPI
+        from agent_cook.server.sessions import restore
+        from agent_cook.server.store import Job
+        self.rule("notify")
+        await self.service.poll()
+        with self.store.connection() as db:
+            item = db.execute("SELECT id FROM findings").fetchone()[0]
+            db.execute("INSERT INTO projects(id,name,instructions) VALUES ('team','Project','')")
+            db.execute("INSERT INTO sessions(id,name,project_id,updated_at) VALUES ('teamchat','Test','team','now')")
+            db.execute("INSERT INTO sessions(id,name,updated_at) VALUES ('other','Test','now')")
+        app = FastAPI()
+        self.service.mount(app)
+        def instructions(thread):
+            control = RunControl()
+            restore(self.store, Job("r","text",(),"chat",None,thread),control)
+            return control.instructions
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://test/v1/") as web:
+            note = await web.post("memories", json={"project_id":"team","text":"report in Chinese"})
+            self.assertEqual(note.status_code, 201)
+            self.assertIn("report in Chinese", instructions("teamchat"))
+            self.assertNotIn("report in Chinese", instructions("other"))
+            await web.delete("memories/"+note.json()["id"])
+            self.assertNotIn("report in Chinese", instructions("teamchat"))
+            path = "findings/"+item+"/reminder"
+            stamp = self.now+timedelta(hours=3)
+            self.assertEqual((await web.post(path,json={"text":"past","at":self.now.isoformat()})).status_code,422)
+            response = await web.post(path,json={"text":"review proposal","at":stamp.isoformat()})
+            self.assertEqual(response.status_code,200)
+            for _ in range(2):
+                self.service.tick(stamp)
+            with self.store.connection() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM inbox WHERE message='review proposal'").fetchone()[0],1)
