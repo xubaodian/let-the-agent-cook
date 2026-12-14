@@ -36,14 +36,15 @@ export function useInbox(enabled:boolean){
 }
 
 type Visit=(id:string)=>Promise<void>
-export function Inbox({data,visit}:{data:ReturnType<typeof useInbox>;visit:Visit}){
+export function Inbox({data,visit,follow}:{data:ReturnType<typeof useInbox>;visit:Visit;follow:()=>void}){
   const [enabled,toggle]=useState(localStorage.getItem("cook.alert")==="yes")
   const [error,warn]=useState("")
   async function read(item:Mail){
     try{
       await api("inbox/"+item.id+"/read",{})
       await data.refresh()
-      if(item.session_id)await visit(item.session_id)
+      if(["goal","follow"].includes(item.kind))follow()
+      else if(item.session_id)await visit(item.session_id)
     }catch(e){warn(String(e))}
   }
   async function alerts(){
@@ -58,7 +59,7 @@ export function Inbox({data,visit}:{data:ReturnType<typeof useInbox>;visit:Visit
     {data.items.map(i=><section key={i.id}>
       <div className="row"><b>{!i.seen&&<i/>} {i.title}</b><small>{when(i.created_at)}</small></div>
       <p>{i.message}</p>
-      {(i.session_id||!i.seen)&&<button onClick={()=>read(i)}>{i.session_id?"查看会话":"标为已读"}<ChevronRight/></button>}
+      {(i.kind!=="task"||i.session_id||!i.seen)&&<button onClick={()=>read(i)}>{i.kind!=="task"?"查看个人助理":i.session_id?"查看会话":"标为已读"}<ChevronRight/></button>}
     </section>)}
   </div>
 }

@@ -70,7 +70,34 @@ class LocalSessions:
                         ):
                             old.backup(new)
                         copy.replace(database)
-        return cls(database)
+        index = cls(database)
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS origin (id INTEGER PRIMARY KEY, directory TEXT)")
+            db.execute("INSERT OR REPLACE INTO origin VALUES (1,?)", (str(directory),))
+        return index
+
+    @staticmethod
+    def databases(workspace: Path):
+        folder = workspace.resolve() / ".sessions"
+        for path in sorted(folder.glob("*.sqlite3")):
+            scope = len(path.stem) == 64 and all(c in "0123456789abcdef" for c in path.stem)
+            if (scope or path.stem == "desktop") and not path.is_symlink() and path.is_file():
+                yield path
+
+    @classmethod
+    def resume_store(cls, workspace: Path, directory: Path, session_id: str | None):
+        default = cls.for_directory(workspace, directory)
+        if session_id is None:
+            return default
+        # An explicit ID is portable within this user's workspace. --last remains per-directory.
+        for path in cls.databases(workspace):
+            try:
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                    if db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone():
+                        return cls(path)
+            except sqlite3.Error:
+                continue
+        return default
 
     def load(self, session_id: str | None) -> LocalSession:
         with closing(sqlite3.connect(self._database)) as db, db:

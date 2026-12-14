@@ -140,10 +140,12 @@ class Scheduler:
                 db.execute("UPDATE schedules SET due=?,config=? WHERE id=?", (due, rule.model_dump_json(), key))
                 self.queue.ready.set()
 
-    async def serve(self):
+    async def serve(self, on_tick):
         while True:
             try:
-                self.tick(datetime.now(UTC))
+                now = datetime.now(UTC)
+                self.tick(now)
+                on_tick(now)
             except Exception:
                 log.exception("Could not process scheduled jobs")
             await asyncio.sleep(5)

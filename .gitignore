@@ -10,6 +10,9 @@ __pycache__/
 build/
 dist/
 node_modules/
+client/assets/icon.png
+client/engine/
+client/release/
 .astro/
 playwright-report/
 test-results/
