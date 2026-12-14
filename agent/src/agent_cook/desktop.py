@@ -1,0 +1,113 @@
+"""Private, one-request subprocess bridge. Never pass provider keys on the command line."""
+import asyncio
+import json
+import os
+import sys
+from contextlib import redirect_stdout
+
+from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS
+from agent_cook.onboarding import _openrouter, connect_browser
+from agent_cook.sandbox.interface import SandboxError
+from agent_cook.sandbox.native.factory import NativeSandboxFactory
+from agent_cook.sandbox.native.office import office_executable, prepare_office
+from agent_cook.sandbox.native.runtime import chromium_runtime, node_runtime, python_runtime
+from agent_cook.settings import AgentConfig, model_catalog, saved_model
+
+DESKTOP_API = 1
+
+
+def status(config):
+    catalog = config.models or model_catalog(None)
+    chat = os.environ.get("OPENROUTER_MODEL", "").strip() or catalog.chat.default or saved_model()
+    image = os.environ.get("OPENROUTER_IMAGE_MODEL", "").strip() or catalog.image.default
+    return {
+        "protocol": DESKTOP_API, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
+        "sources": {p: config.key_with_source(p)[1] for p in ("openrouter", "exa")},
+        "chat": chat or "", "image": image or "",
+        "chats": list(catalog.chat.available), "images": list(catalog.image.available),
+        "chatLocked": bool(os.getenv("OPENROUTER_MODEL")), "imageLocked": bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
+        "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
+        "office": bool(office_executable()),
+    }
+
+
+def dispatch(body):
+    action = body["action"]
+    if action == "models":
+        chats, images = set(), set()
+        for m in _openrouter("/models")["data"]:
+            outputs = (m.get("architecture") or {}).get("output_modalities") or []
+            if "image" in outputs:
+                images.add(m["id"])
+            if "text" in outputs and "tools" in (m.get("supported_parameters") or []):
+                chats.add(m["id"])
+        return {"chats": sorted(chats), "images": sorted(images)}
+    if action == "prepare":
+        stage = body["component"]
+        if stage == "sandbox":
+            asyncio.run(NativeSandboxFactory().probe())
+        elif stage == "python":
+            asyncio.run(python_runtime())
+        elif stage == "node":
+            node_runtime()
+        elif stage == "chromium":
+            python, _ = asyncio.run(python_runtime())
+            asyncio.run(chromium_runtime(python))
+        elif stage == "office":
+            prepare_office(desktop=True)
+        else:
+            raise ValueError("Unknown component")
+        return {"ready": True}
+    config = AgentConfig.load()
+    if action == "status":
+        return status(config)
+    if action not in ("browser", "test", "save"):
+        raise ValueError("Unknown desktop action")
+    keys = {}
+    if action == "browser":
+        keys["openrouter"] = connect_browser()
+    else:
+        for provider in ("openrouter", "exa"):
+            value = body.get(provider, "").strip()
+            if value and (len(value) > 4096 or any(c.isspace() for c in value)):
+                raise ValueError("请检查密钥格式。")
+            if value:
+                keys[provider] = value
+    for name in keys:
+        if os.getenv(name.upper() + "_API_KEY"):
+            raise ValueError("环境变量已覆盖此密钥。")
+    key = keys.get("openrouter") or config.api_key("openrouter")
+    if not key:
+        raise ValueError("请先配置 OpenRouter。")
+    if action != "save" or "openrouter" in keys:
+        _openrouter("/key", key=key)
+    if action == "test":
+        return {"ok": True}
+    updates = {}
+    if action == "save":
+        chat, image = body["chat"].strip(), body.get("image", "").strip()
+        if not chat or any(c.isspace() for c in chat + image) or max(len(chat), len(image)) > 300:
+            raise ValueError("请填写有效的模型 ID。")
+        if type(body["turns"]) is not int or not 1 <= body["turns"] <= 10000:
+            raise ValueError("请检查轮次上限。")
+        updates = dict(model=None if os.getenv("OPENROUTER_MODEL") else chat,
+                       image_model=None if os.getenv("OPENROUTER_IMAGE_MODEL") else image,
+                       max_turns=body["turns"])
+        if body.get("clearExa") and not os.getenv("EXA_API_KEY"):
+            keys["exa"] = None
+    updated = config.update(keys=keys, secure=True, catalog=config.models or model_catalog(None), **updates)
+    return status(updated)
+
+
+def main():
+    try:
+        body = json.loads(sys.stdin.buffer.read(65536))
+        with redirect_stdout(sys.stderr):
+            result = dispatch(body)
+    except (OSError, KeyError, ValueError, TypeError, SandboxError) as error:
+        message = "请检查配置文件或修复运行环境后重试。"
+        if isinstance(error, ValueError) and str(error).startswith(("OpenRouter ", "请", "环境变量", "Could not read")):
+            message = str(error)
+        result = {"error": message}
+    sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True).encode("ascii"))
+    return 0

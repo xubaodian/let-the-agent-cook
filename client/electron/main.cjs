@@ -1,0 +1,95 @@
+const {app,BrowserWindow,ipcMain,net,protocol,session,shell}=require("electron")
+const path=require("node:path")
+const {pathToFileURL}=require("node:url")
+const runtime=require("./runtime.cjs")
+const remote=require("./remote.cjs")
+const page="cook://desktop/"
+const dist=path.resolve(__dirname,"../dist")
+let win,updater,update={state:"idle"}
+protocol.registerSchemesAsPrivileged([{scheme:"cook",privileges:{
+  standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true
+}}])
+function setUpdate(state,message=""){update={state,message}}
+function configureUpdates(){
+  if(!app.isPackaged)return
+  const {autoUpdater}=require("electron-updater")
+  updater=autoUpdater
+  updater.autoDownload=false
+  updater.autoInstallOnAppQuit=false
+  updater.on("checking-for-update",()=>setUpdate("checking"))
+  updater.on("update-available",info=>{
+    setUpdate("available",info.version)
+    updater.downloadUpdate().catch(()=>setUpdate("error"))
+  })
+  updater.on("download-progress",p=>setUpdate("downloading",Math.round(p.percent)+"%"))
+  updater.on("update-not-available",()=>setUpdate("current"))
+  updater.on("update-downloaded",info=>setUpdate("ready",info.version))
+  updater.on("error",()=>setUpdate("error"))
+  updater.checkForUpdates().catch(()=>setUpdate("error"))
+}
+async function serve(req,host,target){
+  const url=new URL(req.url)
+  if(url.host!==host)return new Response(null,{status:403})
+  if(url.pathname.startsWith("/v1/")){
+    if(!target)return new Response(null,{status:503})
+    const headers=new Headers({Authorization:"Bearer "+target.token})
+    for(const key of ["content-type","last-event-id","idempotency-key"])
+      if(req.headers.has(key))headers.set(key,req.headers.get(key))
+    return net.fetch(target.url+url.pathname+url.search,{headers,method:req.method,redirect:"error",
+      credentials:"omit",signal:req.signal,body:req.body?await req.arrayBuffer():undefined})
+  }
+  const file=path.resolve(dist,"."+decodeURIComponent(url.pathname==="/"?"/index.html":url.pathname))
+  if(!file.startsWith(dist+path.sep))return new Response(null,{status:404})
+  return net.fetch(pathToFileURL(file).href)
+}
+async function command(event,input){
+  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
+      event.senderFrame.url!==page)throw Error("Invalid renderer")
+  switch(input.action){
+    case "remoteStatus":return remote.status()
+    case "remoteConnect":return remote.pair(input)
+    case "remoteForget":return remote.forget()
+    case "remoteOpen":return remote.open(serve)
+    case "remoteBadge":return remote.badge()
+    case "officeSite":return shell.openExternal("https://www.libreoffice.org/download/")
+    case "updates":return update
+    case "check":
+      if(!updater)return {state:"dev"}
+      await updater.checkForUpdates()
+      return update
+    case "install":
+      if(updater&&update.state==="ready"){
+        await runtime.idle();await runtime.stop();updater.quitAndInstall(false,true)
+      }
+      return update
+    default:return runtime.execute(input)
+  }
+}
+async function open(){
+  remote.restore()
+  protocol.handle("cook",req=>serve(req,"desktop",runtime.local()))
+  ipcMain.handle("cook",command)
+  win=new BrowserWindow({width:1440,height:920,minWidth:840,minHeight:580,
+    backgroundColor:"#fafaf9",autoHideMenuBar:true,
+    webPreferences:{preload:path.join(__dirname,"preload.cjs"),nodeIntegration:false,
+      contextIsolation:true,sandbox:true,webviewTag:false}})
+  session.defaultSession.setPermissionRequestHandler((wc,permission,done,details)=>{
+    done(wc===win.webContents&&permission==="notifications"&&details.isMainFrame&&wc.getURL()===page)
+  })
+  win.on("closed",()=>{app.quit()})
+  win.webContents.on("will-navigate",e=>e.preventDefault())
+  win.webContents.setWindowOpenHandler(({url})=>{
+    if(url.startsWith("https://"))shell.openExternal(url)
+    return {action:"deny"}
+  })
+  await win.loadURL(page)
+  try{configureUpdates()}catch{setUpdate("error")}
+}
+app.on("cook-crash",()=>{if(!win.isDestroyed())win.webContents.send("service-lost")})
+if(!app.requestSingleInstanceLock())app.quit()
+else{
+  app.on("second-instance",()=>win?.focus())
+  app.whenReady().then(open).catch(err=>{require("electron").dialog.showErrorBox("无法打开 Agent Cook",err.message);app.quit()})
+}
+app.on("window-all-closed",()=>app.quit())
+app.on("will-quit",runtime.quit)

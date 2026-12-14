@@ -10,16 +10,19 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_cook.core.types import AgentRunError, RunResult
 from agent_cook.events.control import RunControl
+from agent_cook.server.automations import Scheduler
+from agent_cook.server.personal import Personal
 from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
-from agent_cook.sandbox.interface import SandboxError
+from agent_cook.sandbox.interface import SandboxError, SandboxFactory
 from agent_cook.sandbox.limits import MAX_FILE_BYTES
 from agent_cook.sandbox.paths import portable_path
 from agent_cook.server.store import TERMINAL, ConflictingRun, Job, RunStore
@@ -71,10 +74,18 @@ class RunQueue:
         events.control = RunControl()
 
         async def execute() -> RunResult:
+            nonlocal terminal
             files = await asyncio.to_thread(restore, self.store, job, events.control)
-            return await self.execute(
+            result = await self.execute(
                 job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
+            if self.store.local:
+                try:
+                    self.store.local.save(job, events.control, result)
+                except Exception:
+                    terminal = None
+                    raise
+            return result
 
         task = asyncio.create_task(execute())
         self.active[job.id] = task
@@ -89,6 +100,8 @@ class RunQueue:
                 self.store.finish(job.id, "interrupted", error="The service stopped during this run.")
                 raise
             self.store.finish(job.id, "cancelled", event=terminal)
+        except ValueError:
+            self.store.finish(job.id, "failed", error="Unable to restore or save the task. Refresh the session and check its files.")
         except AgentRunError as error:
             self.store.finish(job.id, "failed", error=str(error), event=terminal)
         except Exception as error:
@@ -105,6 +118,8 @@ def create_app(
     directory: Path, *, token: str, execute: Execute, chat_default: str, concurrency: int = 1,
     image_default: str | None = None, chat_choices: tuple[str, ...] = (),
     image_choices: tuple[str, ...] = (), workspace: bool = False,
+    local_workspace: Path | None = None,
+    client_dir: Path | None = None, preview_factory: SandboxFactory | None = None,
     capabilities: dict | None = None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
@@ -113,13 +128,19 @@ def create_app(
     chat_models = tuple(dict.fromkeys((chat_default, *chat_choices)))
     image_models = tuple(dict.fromkeys(model for model in (image_default, *image_choices) if model and workspace))
     store = RunStore(directory)
+    if local_workspace is not None:
+        from agent_cook.server.local import LocalBridge
+        store.local = LocalBridge(store, local_workspace)
     queue = RunQueue(store, execute)
+    scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
+    personal = Personal(store, queue, chat_default)
     bearer = HTTPBearer(auto_error=False)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         with store.serve():
             interrupted = store.recover()
+            personal.recover()
             if reclaim is not None:
                 for run_id in interrupted:
                     try:
@@ -127,6 +148,8 @@ def create_app(
                     except SandboxError:
                         log.warning("Could not reclaim the Docker sandbox for interrupted run %s.", run_id)
             workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
+            workers.append(asyncio.create_task(scheduler.serve(personal.tick)))
+            workers.append(asyncio.create_task(personal.serve()))
             try:
                 yield
             finally:
@@ -143,11 +166,19 @@ def create_app(
         docs_url=None, redoc_url=None, openapi_url=None,
     )
 
+    if client_dir:
+        if not (client_dir / "index.html").is_file() or store.database.resolve().is_relative_to(client_dir.resolve()):
+            raise ValueError("Provide a built client directory separate from server data.")
+        app.mount("/app", StaticFiles(directory=client_dir, html=True))
     mount_sessions(app, store, queue)
+    scheduler.mount(app)
+    personal.mount(app)
 
     @app.get("/v1/capabilities")
     async def features():
-        return {**(capabilities or {}), "workspace": workspace}
+        with store.connection() as db:
+            busy = db.execute("SELECT 1 FROM runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
+        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy)}
 
     def get_run(run_id: str) -> dict:
         record = store.get(run_id)
@@ -200,6 +231,8 @@ def create_app(
             body.image_model or (image_default if workspace else None), body.session_id,
         )
         try:
+            if store.local and job.session_id:
+                await asyncio.to_thread(store.local.sync, job.session_id)
             store.input_files(job.file_ids, load=False)
             run_id = store.enqueue(job, key)
         except ConflictingRun as error:
@@ -253,8 +286,7 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}")
-    async def artifact(run_id: str, artifact_id: str):
+    def artifact_file(run_id: str, artifact_id: str):
         files = get_run(run_id)["artifacts"]
         selected = next((file for file in files if file["id"] == artifact_id), None)
         if selected is None:
@@ -263,6 +295,37 @@ def create_app(
         target = (store.artifacts / selected["path"]).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "Artifact file not found.")
-        return FileResponse(target, media_type=selected["media_type"], filename=target.name)
+        return target, selected["media_type"]
+
+    @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}")
+    async def artifact(run_id: str, artifact_id: str):
+        target, media = artifact_file(run_id, artifact_id)
+        return FileResponse(target, media_type=media, filename=target.name,
+                            headers={"X-Content-Type-Options": "nosniff"})
+
+    previews = asyncio.Semaphore(1)
+
+    @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}/preview")
+    async def preview(run_id: str, artifact_id: str):
+        target, _ = artifact_file(run_id, artifact_id)
+        suffix = target.suffix.lower()
+        if not preview_factory or suffix not in (".docx", ".pptx", ".xlsx", ".odt", ".odp", ".ods"):
+            raise HTTPException(415, "需要隔离且关闭网络的 Office 转换环境，请下载原件。")
+        if target.stat().st_size > MAX_FILE_BYTES:
+            raise HTTPException(413, "文件太大，请下载原件。")
+        name = "preview" + suffix
+        try:
+            async with previews, preview_factory.open(uuid4().hex) as box:
+                await box.put_file(name, target.read_bytes())
+                result = await box.exec(["soffice", "--headless", "--convert-to", "pdf", "--outdir", ".", name],
+                                        cwd=".", timeout_seconds=90)
+                if result.exit_code or result.timed_out:
+                    raise SandboxError("Conversion failed.")
+                pdf = await box.get_file("preview.pdf")
+                if not pdf.startswith(b"%PDF"):
+                    raise SandboxError("Invalid PDF.")
+        except (SandboxError, OSError, TimeoutError):
+            raise HTTPException(503, "工作区未能转换文件，请检查 LibreOffice 或下载原件。") from None
+        return Response(pdf, media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
     return app

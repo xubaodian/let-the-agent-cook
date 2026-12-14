@@ -1,0 +1,27 @@
+name: Agent Cook client
+on:
+  pull_request:
+    paths: ['client/**', '.github/workflows/client.yml']
+  push:
+    branches: [main]
+    paths: ['client/**', '.github/workflows/client.yml']
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - run: uv sync --project ../agent --locked --extra server
+      - run: npm install
+      - run: node --check electron/main.cjs && npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - run: xvfb-run -a node test/desktop.mjs

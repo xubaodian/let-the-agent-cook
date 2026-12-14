@@ -91,6 +91,12 @@ async def run_task(
             timeout=timeout,
             **client_options,
         ))
+        if events.control and events.control.restricted:
+            return await run_agent(
+                replace(spec, require_submission=False, web_enabled=False, tool_names=()),
+                task, model=_OpenRouterModels(client, model_api, model_apis),
+                events=events, session=session,
+            )
         registry = ToolRegistry()
         tool_names: tuple[str, ...] = ()
         if factory is not None:

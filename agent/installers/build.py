@@ -61,6 +61,7 @@ def freeze(work: Path, image: str, models: Path | None, identity: str | None) ->
     call(
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--name", "agent-cook",
         "--distpath", work / "dist", "--workpath", work / "work", "--specpath", work,
+        "--collect-submodules", "uvicorn", "--collect-submodules", "keyring.backends",
         "--collect-data", "agent_cook.context", "--add-data", f"{data}:agent_cook/data",
         *signing, SOURCE / "__main__.py",
     )

@@ -1,0 +1,32 @@
+name: Personal service deployment
+on:
+  pull_request:
+    paths: ['deploy/**', '.github/workflows/remote.yml', 'agent/src/agent_cook/server/**']
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy
+    env:
+      OPENROUTER_API_KEY: fixture
+      OPENROUTER_MODEL: fixture/model
+      AGENT_COOK_SERVER_TOKEN: fixture
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: docker compose up -d --build --wait
+      - name: Verify gateway, private API and persistence
+        run: |
+          base=http://127.0.0.1:8080
+          curl -fsS --retry 10 --retry-connrefused "$base/" | grep 'Agent Cook'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/v1/models")" = 401
+          curl -fsS -H 'Authorization: Bearer fixture' -H 'Content-Type: application/json' \
+            -d '{"name":"Persist me"}' "$base/v1/projects"
+          docker compose restart service
+          curl -fsS --retry 10 --retry-all-errors -H 'Authorization: Bearer fixture' "$base/v1/projects" | grep 'Persist me'
+      - if: failure()
+        run: docker compose logs --tail 60
+      - if: always()
+        run: docker compose down --volumes
