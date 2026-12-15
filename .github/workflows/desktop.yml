@@ -2,7 +2,15 @@ name: Agent Cook desktop installers
 on:
   pull_request:
     paths: ['client/**', 'agent/src/agent_cook/desktop.py', '.github/workflows/desktop.yml']
+  push:
+    branches: [main]
+    paths: ['client/preview-version']
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish this version as an unsigned public desktop preview (main only)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       signed:
@@ -45,6 +53,10 @@ jobs:
           APPLE_API_KEY_ID: ${{ inputs.signed && secrets.MACOS_NOTARY_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ inputs.signed && secrets.MACOS_NOTARY_ISSUER || '' }}
         run: |
+          case "$RUNNER_OS/$(node -p process.arch)" in
+            macOS/arm64|Windows/x64|Linux/x64) ;;
+            *) echo "Unexpected desktop architecture"; exit 1 ;;
+          esac
           if [[ "$SIGNED" == true ]]; then
             npm pkg set version="${GITHUB_REF_NAME#v}"
             if [[ "$RUNNER_OS" == macOS ]]; then
@@ -54,8 +66,14 @@ jobs:
             elif [[ "$RUNNER_OS" == Windows ]]; then
               export CSC_LINK="${WIN_CERT:?}" CSC_KEY_PASSWORD="$WIN_PASSWORD"
             fi
+          else
+            version="$(tr -d '\r\n' < preview-version)"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]
+            npm pkg set version="$version"
           fi
           npm run pack
+      - name: Verify installer contents and bundled engine
+        run: uv run --project ../agent --no-sync python test/installer.py
       - uses: actions/upload-artifact@v7
         with:
           name: Desktop-${{ runner.os }}
@@ -68,3 +86,60 @@ jobs:
             client/release/*.exe
             client/release/*.blockmap
             client/release/latest*.yml
+
+  check-downloads:
+    needs: desktop
+    if: ${{ !inputs.signed }}
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      version: ${{ steps.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Desktop-*
+          path: packages
+          merge-multiple: true
+      - id: prepare
+        run: bash client/release-preview.sh
+      - name: Stage verified installers
+        if: github.event_name == 'push' || inputs.publish_preview
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-preview
+          if-no-files-found: error
+          retention-days: 2
+          path: |
+            preview.md
+            packages/AgentCook-Desktop-macos-arm64.dmg
+            packages/AgentCook-Desktop-windows-x64.exe
+            packages/AgentCook-Desktop-ubuntu-amd64.deb
+            packages/SHA256SUMS.txt
+
+  publish-preview:
+    needs: check-downloads
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.signed &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_preview))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-preview-${{ needs.check-downloads.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-preview
+      - name: Publish a versioned preview without replacing stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check-downloads.outputs.version }}
+          TAG: ${{ needs.check-downloads.outputs.tag }}
+        run: |
+          (cd packages && sha256sum -c SHA256SUMS.txt)
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Agent Cook Desktop $VERSION" --notes-file preview.md packages/*

@@ -2,6 +2,8 @@
 
 Agent Cook 是一个接入 OpenRouter 的终端助手。你可以用它对话、整理本地文件、生成报告和制作网页。本地 CLI 无需 Docker。
 
+**想直接用桌面客户端？** [下载 Mac、Windows 或 Ubuntu 安装包](../README.md#下载-agent-cook-桌面版)。首次启动即可在窗口内连接模型，下面的命令仅供 CLI 用户使用。
+
 ## 安装与启动
 
 解压或克隆源码后，进入仓库里的 `agent/` 安装。
