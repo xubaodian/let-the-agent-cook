@@ -56,5 +56,5 @@ npm run local
 ## 维护者发布桌面版
 
 - 桌面预览版单独发布，无需构建 CLI 安装包或 Docker 镜像。更新 `client/preview-version`，同步仓库首页和下载页中的版本号，提交 PR。合入 main 后由桌面工作流自动构建、验证并发布带版本号的 GitHub Pre-release。PR 仅运行检查。
-- 如遇构建中断，可在 GitHub Actions 选择「Agent Cook desktop installers → Run workflow」，选择 main 并勾选 `publish_preview` 重试未发布的版本。已发布版本需递增版本号。预览版仅分发三个独立安装包和校验值，不更新稳定版或发布自动更新清单。
+- 如遇构建中断，可在 GitHub Actions 选择「Publish Agent Cook desktop preview → Run workflow」，选择 main 并勾选 `publish_preview` 重试未发布的版本。已发布版本需递增版本号。预览版仅分发三个独立安装包和校验值，不更新稳定版或发布自动更新清单。预览版用户可在「运行环境」点击「查看新版本」前往 GitHub Releases。
 - 正式版使用现有签名工作流和版本标签。发布后，首页和下载页可切换到正式版的 `releases/latest/download/` 地址，沿用相同的桌面文件名并更新版本说明。

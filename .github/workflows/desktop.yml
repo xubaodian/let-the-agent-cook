@@ -1,18 +1,18 @@
 name: Agent Cook desktop installers
 on:
   pull_request:
-    paths: ['client/**', 'agent/src/agent_cook/desktop.py', '.github/workflows/desktop.yml']
-  push:
-    branches: [main]
-    paths: ['client/preview-version']
+    paths: ['client/**', 'agent/src/agent_cook/desktop.py', '.github/workflows/desktop.yml', '.github/workflows/desktop-preview.yml']
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      tag:
+        value: ${{ jobs.check-downloads.outputs.tag }}
+      version:
+        value: ${{ jobs.check-downloads.outputs.version }}
     inputs:
-      publish_preview:
-        description: Publish this version as an unsigned public desktop preview (main only)
+      stage_preview:
         type: boolean
         default: false
-  workflow_call:
-    inputs:
       signed:
         type: boolean
         default: false
@@ -106,7 +106,7 @@ jobs:
       - id: prepare
         run: bash client/release-preview.sh
       - name: Stage verified installers
-        if: github.event_name == 'push' || inputs.publish_preview
+        if: inputs.stage_preview
         uses: actions/upload-artifact@v7
         with:
           name: desktop-preview
@@ -118,28 +118,3 @@ jobs:
             packages/AgentCook-Desktop-windows-x64.exe
             packages/AgentCook-Desktop-ubuntu-amd64.deb
             packages/SHA256SUMS.txt
-
-  publish-preview:
-    needs: check-downloads
-    if: >-
-      github.ref == 'refs/heads/main' && !inputs.signed &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_preview))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: desktop-preview-${{ needs.check-downloads.outputs.tag }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: desktop-preview
-      - name: Publish a versioned preview without replacing stable releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.check-downloads.outputs.version }}
-          TAG: ${{ needs.check-downloads.outputs.tag }}
-        run: |
-          (cd packages && sha256sum -c SHA256SUMS.txt)
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Agent Cook Desktop $VERSION" --notes-file preview.md packages/*
