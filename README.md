@@ -1,19 +1,31 @@
 # Baodian Xu
 
-这里是我的个人站点和项目仓库。站点里，「想明白」写原理，「做出来」记录实现过程和可复现的案例。
+这里是我的个人站点和项目仓库。「想明白」写原理，「做出来」记录实现过程和可复现的案例。
+
+## 下载 Agent Cook 桌面版
+
+在本机和 AI 一起处理文件、制作演示文稿、搭建网页。**选择系统下载安装包，打开后连接 OpenRouter 即可使用。** 无需克隆代码、安装 Python 或启动服务器。
+
+| 系统 | 直接下载 · 0.1.0-preview.1 | 安装方式 |
+| --- | --- | --- |
+| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.1/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
+| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.1/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
+| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.1/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
+
+> [!IMPORTANT]
+> 当前为未正式签名的预览版，尚未通过 Apple 公证。macOS 或 Windows 可能提示风险或阻止打开。若系统拦截，请保留安全设置并等待签名版。
+
+首次打开时，选择浏览器授权或粘贴 OpenRouter Key，选一个支持工具调用的模型，点击「进入工作台」。文件处理组件首次准备时需要联网。模型使用费由 OpenRouter 账户承担。
+
+[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.1/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
+
+## 项目与开发文档
 
 | 目录 | 内容 |
 | --- | --- |
-| [site/](site/) | 个人站、文章、案例和可交互回放 |
-| [agent/](agent/) | Agent Cook 的 CLI、服务端、安装、测试和示例 |
-| [client/](client/) | 桌面和浏览器工作台、会话、产物、定时任务与个人助理 |
+| [site/](site/README.md) | 个人站点、文章、案例、可交互回放和自动发布 |
+| [agent/](agent/README.md) | Python Harness、命令行安装、服务端和测试 |
+| [client/](client/README.md) | 桌面和浏览器工作台、项目、会话和产物预览 |
+| [deploy/](deploy/README.md) | 可选的常驻服务，关机后继续运行定时任务和关注规则 |
 
-新增可独立运行的项目时，直接在仓库根目录创建同级目录，例如在开始 vLLM 服务实验时添加 `vllm-serving/`。每个项目有自己的依赖、运行说明和验证方式。
-
-## 启动
-
-在仓库里查看各自的运行说明。
-
-- [安装和使用 Agent Cook](agent/README.md) · [复制安装指令给 Agent](agent/README.md#复制给-agent)
-- [启动桌面和浏览器工作台](client/README.md) · [配置个人助理](agent/docs/personal.md)
-- [本地预览、新建内容和自动发布站点](site/README.md)
+[复制 CLI 安装指令给 Agent](agent/README.md#复制给-agent) · [配置个人助理](agent/docs/personal.md)

@@ -1,6 +1,8 @@
 # 安装和第一次文件任务
 
-## 从源码安装
+**使用图形客户端**　[选择系统下载 Agent Cook Desktop](../../README.md#下载-agent-cook-桌面版)。安装后在窗口里连接模型，无需执行下面的命令。
+
+## 从源码安装 CLI
 
 解压源码后进入 `agent/`。在 macOS 或 Linux 运行 `./install`，在 Windows 双击 `install.cmd`。安装器优先使用兼容的 uv，必要时将固定版本装到项目自己的工具目录，再按 `.python-version` 和 `uv.lock` 安装 Agent Cook。安装完成会打开 CLI。以后用 `./cook` 或 `cook.cmd` 启动，重复运行安装可补齐依赖。[uv 安装器](https://docs.astral.sh/uv/reference/installer/)
 
@@ -28,11 +30,11 @@
 
 更新用提交 SHA 下载源码，在独立目录按新版锁文件准备环境，再用当前配置试启动。若目标版本无法读取配置，终端会显示诊断并继续使用当前版本。可以调整报错字段或准备一份兼容配置，运行 `agent-cook update --config 路径` 重试，并用同一配置启动。更新过程保留原配置文件、凭据和会话。日常保留当前版和上一版，准备新版时最多同时有三个版本。旧进程仍占用第三个版本时，等它退出后再更新。
 
-原生安装包通过 GitHub Releases 安装新版本。 [Agent Cook Releases](https://github.com/xubaodian/let-the-agent-cook/releases/latest)
+原生 CLI 安装包通过 [GitHub Releases](https://github.com/xubaodian/let-the-agent-cook/releases) 更新。
 
-## 从原生安装包安装
+## 原生 CLI 安装包
 
-从 [Agent Cook Releases](https://github.com/xubaodian/let-the-agent-cook/releases/latest) 下载对应的安装包。CLI 和 Python 随安装包提供，打开后使用与源码安装相同的向导。
+下表列出正式发布时的命令行安装包。它们会打开终端向导。需要带会话列表和文件预览的图形界面，请选择 [Agent Cook Desktop](../../client/README.md)。
 
 首次从应用菜单打开原生安装版时会准备工作区运行时。也可在终端用安装目录中的 CLI 执行 `setup-runtime`，补齐包括 LibreOffice 在内的组件。Ubuntu 安装包由 APT 安装 LibreOffice Impress 和中日韩字体。
 

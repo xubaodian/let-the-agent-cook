@@ -18,7 +18,7 @@ export async function call<T>(action:string,params:object={}):Promise<T>{
   catch(e){throw Error(String(e).split("Error: ").pop())}
 }
 const stages={sandbox:"本机执行隔离",python:"Python 和办公依赖",node:"Node.js 和 npm",chromium:"Chromium",office:"LibreOffice"}
-const updater:Record<string,string>={dev:"开发版使用源码更新",idle:"尚未检查",checking:"检查中",available:"发现新版本",downloading:"正在下载",ready:"重启后更新",current:"已是最新版本",error:"暂时无法获取更新"}
+const updater:Record<string,string>={dev:"开发版使用源码更新",preview:"预览版",idle:"尚未检查",checking:"检查中",available:"发现新版本",downloading:"正在下载",ready:"重启后更新",current:"已是最新版本",error:"暂时无法获取更新"}
 type Stage=keyof typeof stages
 const components=Object.keys(stages) as Stage[]
 const preparing=new Map<Stage,Promise<void>>()
@@ -137,7 +137,7 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
             <button onClick={()=>call("officeSite")}>打开 LibreOffice 安装页面 <ArrowUpRight/></button>
             <p>工作区 · {s.workspace}<br/>配置 · {s.path}</p>
             <div className="row"><span>{updater[update.state]} {update.message}</span>
-              <button disabled={!!pending} onClick={()=>action(update.state==="ready"?"install":"check")}>{update.state==="ready"?"重启并安装":"检查更新"}</button></div>
+              <button disabled={!!pending} onClick={()=>action(update.state==="ready"?"install":"check")}>{update.state==="ready"?"重启并安装":update.state==="preview"?"查看新版本":"检查更新"}</button></div>
           </>}
         {pending&&<div><LoaderCircle className="spin"/> {pending}…</div>}
         {message&&<p role="status">{message}</p>}

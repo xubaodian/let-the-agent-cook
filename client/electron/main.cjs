@@ -12,6 +12,8 @@ protocol.registerSchemesAsPrivileged([{scheme:"cook",privileges:{
 function setUpdate(state,message=""){update={state,message}}
 function configureUpdates(){
   if(!app.isPackaged)return
+  // Previews have no signed updater feed. Never mix their assets with stable updates.
+  if(app.getVersion().includes("-preview."))return setUpdate("preview",app.getVersion())
   const {autoUpdater}=require("electron-updater")
   updater=autoUpdater
   updater.autoDownload=false
@@ -54,6 +56,10 @@ async function command(event,input){
     case "officeSite":return shell.openExternal("https://www.libreoffice.org/download/")
     case "updates":return update
     case "check":
+      if(update.state==="preview"){
+        await shell.openExternal("https://github.com/xubaodian/let-the-agent-cook/releases")
+        return update
+      }
       if(!updater)return {state:"dev"}
       await updater.checkForUpdates()
       return update

@@ -17,6 +17,7 @@ publish:
 win:
   target: nsis
 nsis:
+  artifactName: AgentCook-Desktop-windows-x64.${ext}
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
@@ -25,12 +26,15 @@ mac:
   target: [dmg, zip]
   hardenedRuntime: true
   notarize: true
+dmg:
+  artifactName: AgentCook-Desktop-macos-arm64.${ext}
 linux:
   category: Office
   target: [AppImage, deb]
   executableName: agent-cook-desktop
   icon: assets/icon.png
 deb:
+  artifactName: AgentCook-Desktop-ubuntu-amd64.${ext}
   maintainer: Let the Agent Cook <22562011+xubaodian@users.noreply.github.com>
   depends:
     - libgtk-3-0

@@ -1,0 +1,44 @@
+name: Publish Agent Cook desktop preview
+on:
+  push:
+    branches: [main]
+    paths: ['client/preview-version']
+  workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish this version as an unsigned public desktop preview (main only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      stage_preview: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish_preview) }}
+
+  publish-preview:
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_preview))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-preview-${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-preview
+      - name: Publish a versioned preview without replacing stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          (cd packages && sha256sum -c SHA256SUMS.txt)
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Agent Cook Desktop $VERSION" --notes-file preview.md packages/*
