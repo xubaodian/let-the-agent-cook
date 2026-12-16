@@ -39,6 +39,8 @@ jobs:
         working-directory: client
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -88,6 +90,8 @@ jobs:
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]
             npm pkg set version="$version"
             if [[ "$RUNNER_OS" == macOS ]]; then
+              # electron-builder otherwise skips even credential-free ad hoc signing on PRs.
+              export CSC_FOR_PULL_REQUEST=true
               pack_args+=(--config electron-builder.mac-preview.yml)
             fi
           fi
