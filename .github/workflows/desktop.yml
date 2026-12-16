@@ -1,7 +1,7 @@
 name: Agent Cook desktop installers
 on:
   pull_request:
-    paths: ['client/**', 'agent/src/agent_cook/desktop.py', '.github/workflows/desktop.yml', '.github/workflows/desktop-preview.yml']
+    paths: ['client/**', 'agent/src/agent_cook/desktop.py', 'agent/src/agent_cook/model/discovery.py', '.github/workflows/desktop.yml', '.github/workflows/desktop-preview.yml']
   workflow_dispatch:
     inputs:
       verify_signed_mac:
@@ -88,6 +88,9 @@ jobs:
           else
             version="$(tr -d '\r\n' < preview-version)"
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              version="$version.pr.$GITHUB_RUN_NUMBER"
+            fi
             npm pkg set version="$version"
             if [[ "$RUNNER_OS" == macOS ]]; then
               # electron-builder otherwise skips even credential-free ad hoc signing on PRs.
@@ -98,7 +101,18 @@ jobs:
           npm run pack -- "${pack_args[@]}"
       - name: Verify installer contents and bundled engine
         run: uv run --project ../agent --no-sync python test/installer.py
+      - name: Upload test installers
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Desktop-${{ runner.os }}-PR-${{ github.event.number }}
+          if-no-files-found: error
+          path: |
+            client/release/*.dmg
+            client/release/*.deb
+            client/release/*.exe
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: Desktop-${{ runner.os }}
           if-no-files-found: error

@@ -247,6 +247,7 @@ function App({settings}:{settings?:()=>void}){
       {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
       {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>
+        {!models.image.default&&<option value="">不使用图像模型</option>}
         {models.image.available.map(m=><option key={m}>{m}</option>)}</select></label>}
       {(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
       <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>

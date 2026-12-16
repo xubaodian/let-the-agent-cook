@@ -87,25 +87,28 @@ export function Automations({projects,visit,project}:{projects:Project[];visit:V
   const field=(key:keyof Schedule,value:unknown)=>change({...edit,[key]:value})
   return <div className="panel">
     {error&&<p role="alert">{error}</p>}
-    {edit?<form onSubmit={e=>{e.preventDefault();save(edit)}}>
+    {edit?<form className="schedule" onSubmit={e=>{e.preventDefault();save(edit)}}>
       <label>任务名称<input required maxLength={160} value={edit.name} onChange={e=>field("name",e.target.value)}/></label>
       <label>任务说明<textarea required value={edit.task} onChange={e=>field("task",e.target.value)}
         placeholder="例如，整理过去一天的 AI 推理框架发布动态，附上来源。"/></label>
-      <select aria-label="所属项目" value={edit.project_id||""} onChange={e=>field("project_id",e.target.value||null)}>
+      <label>所属项目<select value={edit.project_id||""} onChange={e=>field("project_id",e.target.value||null)}>
         <option value="">独立会话</option>
         {projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <div className="row"><select aria-label="频率" value={edit.frequency} onChange={e=>field("frequency",e.target.value)}>
-        {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-        {edit.frequency==="once"&&<input required type="date" value={edit.day||""} onChange={e=>field("day",e.target.value)}/>}
-        {edit.frequency==="weekly"&&<select value={edit.weekday} onChange={e=>field("weekday",+e.target.value)}>
-          {Array.from("一二三四五六日").map((d,i)=><option key={d} value={i}>周{d}</option>)}</select>}
-        <input required type="time" value={edit.clock} onChange={e=>field("clock",e.target.value)}/>
+      </select></label>
+      <div className="schedule-fields">
+        <label>频率<select value={edit.frequency} onChange={e=>field("frequency",e.target.value)}>
+          {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        {edit.frequency==="once"&&<label>日期<input required type="date" value={edit.day||""} onChange={e=>field("day",e.target.value)}/></label>}
+        {edit.frequency==="weekly"&&<label>星期<select value={edit.weekday} onChange={e=>field("weekday",+e.target.value)}>
+          {Array.from("一二三四五六日").map((d,i)=><option key={d} value={i}>周{d}</option>)}</select></label>}
+        <label>运行时间<input required type="time" value={edit.clock} onChange={e=>field("clock",e.target.value)}/></label>
       </div>
-      <div className="row"><label>时区<input required value={edit.timezone} onChange={e=>field("timezone",e.target.value)}/></label>
+      <div className="schedule-fields"><label>时区<input required value={edit.timezone} onChange={e=>field("timezone",e.target.value)}/></label>
         <label>主循环轮次上限<input required type="number" min="1" max="300" value={edit.budget} onChange={e=>field("budget",+e.target.value)}/></label></div>
-      <label><input type="checkbox" checked={edit.enabled} onChange={e=>field("enabled",e.target.checked)}/> 启用计划</label>
-      <div className="row"><button type="button" onClick={()=>change(undefined)}>返回</button><button disabled={busy} className="solid">保存计划</button></div>
+      <div className="row schedule-actions">
+        <label><input type="checkbox" checked={edit.enabled} onChange={e=>field("enabled",e.target.checked)}/>启用计划</label>
+        <button type="button" onClick={()=>change(undefined)}>返回</button><button disabled={busy} className="solid">保存计划</button>
+      </div>
     </form>:<>
       <button className="accent" onClick={()=>change({...defaults,project_id:project||null})}><Plus/>新建定时任务</button>
       <p>每次运行会新建会话。客户端可关闭，服务需保持运行。</p>

@@ -1,56 +1,80 @@
-import {useEffect,useState} from "react"
-import {Check, CircleAlert, FileText, LoaderCircle, Terminal} from "lucide-react"
+import {memo, useEffect, useMemo, useRef, useState} from "react"
+import {Check, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
 import {type Log, type Run, type Asset, active, stream} from "./api"
 import {Message} from "./Preview"
+import {Delivery} from "./Deliveries"
+import {append, timeline, type Tool} from "./timeline"
+
+const Progress=memo(Message)
+const labels:Record<string,string>={
+  web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
+  copy_file:"复制文件",list_files:"查看目录",search_files:"搜索文件",run_command:"运行命令",
+  generate_image:"生成图片",playwright:"浏览页面",submit_results:"提交成果",install_dependencies:"安装依赖"
+}
+function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
+  const groups:(Tool&{count:number})[]=[]
+  for(const tool of tools){
+    const prev=groups.at(-1)
+    if(prev&&prev.name===tool.name&&prev.state===tool.state&&prev.child===tool.child)prev.count++
+    else groups.push({...tool,count:1})
+  }
+  return <div className="tool-list">{groups.map(({name,state,count,child},i)=>{
+    const running=state==="running"&&busy
+    const status=state==="done"?"完成":state==="failed"?"失败":running?"进行中":"中断"
+    return <span key={i} title={name+" · "+status} className={state==="done"?"done":running?"working":"failed"}>
+      {state==="done"?<Check/>:running?<LoaderCircle className="spin"/>:<CircleAlert/>}
+      {child&&"子任务 · "}{labels[name]||name}{count>1&&" × "+count}
+      {state!=="done"&&" · "+status}
+    </span>
+  })}</div>
+}
 
 export function Turn({run,assets,open,finish,signalState}:{
   run:Run; assets:Asset[]; open:(a:Asset)=>void; finish:()=>void; signalState:(s:string)=>void
 }) {
   const [logs,set]=useState<Log[]>([])
-  const [expanded,expand]=useState(false)
   const [lost,show]=useState("")
+  const loaded=useRef(false)
   const busy=active(run)
+  const cli=run.origin==="cli"
   useEffect(()=>{
-    if(!busy && (!expanded||logs.length))return
+    if(cli||loaded.current)return
     const stop=new AbortController()
     stream(run.run_id,stop.signal,items=>{
-      set(old=>old.concat(items.filter(item=>item.seq>(old.at(-1)?.seq||0))))
+      if(stop.signal.aborted)return
+      set(old=>append(old,items))
       if(busy)for(const {type} of items){
-        if(type==="run.pausing"||type==="run.paused"||type==="run.resumed"||type==="run.started") signalState(type)
+        if(type==="run.pausing"||type==="run.paused"||type==="run.resumed"||type==="run.started")signalState(type)
       }
-    },show).then(()=>{if(!stop.signal.aborted && busy) finish()})
+    },show,busy).then(()=>{
+      if(stop.signal.aborted)return
+      loaded.current=true
+      if(busy)finish()
+    })
     return ()=>stop.abort()
-  },[run.run_id,busy,busy||expanded])
-  const thread=logs.filter(e=>!e.parent_run_id)
-  const tools=logs.filter(e=>e.type==="tool.started")
-  const done=new Map(logs.filter(e=>e.type==="tool.finished").map(e=>[e.data.tool_call_id,e]))
-  const last=thread.findLast(e=>e.type==="model.started")
-  const text=thread.filter(e=>e.type==="message.delta"&&e.seq>(last?.seq||0)).map(e=>e.data.text).join("")
-  const title=tools.at(-1)?.data.name
+  },[run.run_id,busy,cli])
+  const {rows,answer,submitted,count}=useMemo(()=>timeline(logs),[logs])
+  const text=busy?(submitted?"":answer):assets.length?"":run.text
   return <article>
     <div className="question">{run.task}</div>
-    {run.origin==="cli"?<small>来自本机 CLI · 会话快照</small>:<button className="trace" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+    <div className="trace">
       {busy?<LoaderCircle className="spin"/>:<Terminal/>}
-      {busy?(run.status==="queued"&&!logs.length?"等待运行":title?"已调用 "+title:"正在处理"):"执行记录"}
-      {!!tools.length&&" · "+tools.length+" 次工具调用"} {expanded?"⌃":"⌄"}</button>}
-    <small>{run.model}</small>
+      {cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!logs.length?"等待运行":"正在处理"):"执行记录"}
+      {!!count&&" · "+count+" 次工具调用"}<small>{run.model}</small>
+    </div>
     {lost&&<p aria-live="polite">{lost}</p>}
-    {expanded&&<section className="events">
-      {tools.map(e=>{
-        const result=done.get(e.data.tool_call_id)
-        const Icon=!result?CircleAlert:result.data.is_error?CircleAlert:Check
-        return <details key={e.seq}><summary><Icon size={14}/> {e.data.name} · {result?(result.data.is_error?"报错":"完成"):busy?"运行中":"中断"}</summary>
-          <code>{e.data.tool_call_id} · {new Date(e.timestamp).toLocaleTimeString()}</code></details>
-      })}
-      {thread.filter(e=>e.type==="model.finished").map(e=><small key={e.seq}>第 {e.data.turn} 轮 · {e.data.prompt_tokens?.toLocaleString()||"—"} tokens</small>)}
-    </section>}
-    {thread.filter(e=>e.type==="run.steering").map(e=><div key={e.seq} className="question">{e.data.text}</div>)}
-    {logs.filter(e=>e.type==="ui.attached").map(e=><details key={e.seq}><summary>{e.data.attachment?.kind}</summary>
-      <pre>{JSON.stringify(e.data.attachment?.data,null,2)}</pre></details>)}
-    <Message text={busy?text:run.text||""}/>
+    {rows.map(row=>row.user?<div key={row.seq} className="question">{row.text}</div>:
+      <section key={row.seq} className="step">
+        {row.turn&&<small>第 {row.turn} 轮</small>}
+        <div>
+          {row.text&&!row.retry&&<Progress text={row.text}/>}
+          {row.retry&&<small>交付文件需要重新确认</small>}
+          {!!row.tools.length&&<Tools tools={row.tools} busy={busy}/>}
+        </div>
+      </section>)}
+    {text&&<Message text={text}/>}
     {run.error&&<p role="alert">{run.error}</p>}
     {run.status==="cancelled"&&<small>已停止</small>}
-    <div className="assets">{assets.map(a=><button key={a.id} onClick={()=>open(a)}>
-      <FileText/><span>{a.name}</span><small>v{a.version}</small></button>)}</div>
+    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open}/>)}</div>}
   </article>
 }

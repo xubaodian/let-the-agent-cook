@@ -1,5 +1,6 @@
 import {useEffect, useState} from "react"
-import {Download, X, AtSign, FilePenLine} from "lucide-react"
+import {address, DownloadButton} from "./Deliveries"
+import {X, AtSign, FilePenLine} from "lucide-react"
 import Markdown from "react-markdown"
 import gfm from "remark-gfm"
 import {diffLines} from "diff"
@@ -13,7 +14,6 @@ export function Message({text}:{text:string}) {
   }}>{text}</Markdown></div>
 }
 
-function address(a:Asset) {return "runs/"+a.run+"/artifacts/"+a.id}
 const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; media-src data: blob:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
 type Content = {url:string; type:string; text?:string; old?:string}
 type Props = {file:Asset; files:Asset[]; change:(a:Asset|null)=>void; attach:(a:Asset, f:File,page:string)=>void}
@@ -47,19 +47,12 @@ export function Preview({file,files,change,attach}:Props) {
     return ()=>{stop.abort();if(url)URL.revokeObjectURL(url)}
   },[file.id,file.run])
 
-  async function original(download:boolean) {
+  async function reference() {
     try {
-      const data = await (await request(address(file))).blob()
-      if(download){
-        const a=document.createElement("a")
-        a.href=URL.createObjectURL(data); a.download=file.name.split("/").pop()!
-        a.click()
-        setTimeout(()=>URL.revokeObjectURL(a.href),30000)
-      }else{
-        const f = new File([content?.text!==undefined ? text:data],file.name.split("/").pop()!)
-        Object.defineProperty(f,"webkitRelativePath",{value:file.name})
-        attach(file,f,page)
-      }
+      const data=content?.text!==undefined ? text : await (await request(address(file))).blob()
+      const f=new File([data],file.name.split("/").pop()!)
+      Object.defineProperty(f,"webkitRelativePath",{value:file.name})
+      attach(file,f,page)
     }catch(e){fail(String(e))}
   }
   function body(c:Content) {
@@ -79,14 +72,14 @@ export function Preview({file,files,change,attach}:Props) {
     <header><FilePenLine size={17}/><b>{file.name}</b>
       <select aria-label="版本" value={file.version} onChange={e=>change(related[Number(e.target.value)-1])}>
         {related.map(a=><option key={a.version} value={a.version}>v{a.version}</option>)}</select>
-      <button title="下载原件" onClick={()=>original(true)}><Download/></button>
+      <DownloadButton file={file} fail={fail}/>
       <button title="关闭预览" onClick={()=>change(null)}><X/></button>
     </header>
     <div className="row tabs">
       {content?.text!==undefined && ["预览","编辑",...(previous||text!==content.text?["对比"]:[])].map(m=>
         <button key={m} className={mode===m?"chosen":""} onClick={()=>view(m)}>{m}</button>)}
       {(office||ext==="pdf") && <input type="number" aria-label="页码" min="1" placeholder="页码" value={page} onChange={e=>locate(e.target.value)}/>}
-      <button className="accent" onClick={()=>original(false)}><AtSign/>{content?.text!==undefined && text!==content.text?"附上修改稿":"引用此版本"}</button>
+      <button className="accent" onClick={reference}><AtSign/>{content?.text!==undefined && text!==content.text?"附上修改稿":"引用此版本"}</button>
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="sheet">{content?body(content):!error&&<p className="hint">正在准备预览…</p>}</div>
