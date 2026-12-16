@@ -3,9 +3,8 @@ export type Thread = {directory?:string; revision?:number; id:string; name:strin
 export type Artifact = {id:string; path:string; media_type:string}
 export type Asset = Artifact & {run:string; name:string; version:number}
 export type Run = {origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
-export type Log = {seq:number; type:string; parent_run_id?:string; timestamp:string; data:{
+export type Log = {seq:number; run_id?:string; type:string; parent_run_id?:string; timestamp:string; data:{
   name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
-  attachment?:{kind:string; data:unknown}
 }}
 export type Models = Record<"chat"|"image",{default:string|null; available:string[]}>
 export type Features = {workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
@@ -40,7 +39,7 @@ export function versions(runs:Run[]) {
 
 // One cursor per mounted run. A disconnected client never resubmits the task.
 export async function stream(id:string, signal:AbortSignal, receive:(batch:Log[])=>void,
-                             retrying:(error:string)=>void) {
+                             retrying:(error:string)=>void, live=true) {
   let cursor = 0, delay = 500
   while (!signal.aborted) {
     try {
@@ -64,6 +63,7 @@ export async function stream(id:string, signal:AbortSignal, receive:(batch:Log[]
       }
     } catch (e) {
       if (signal.aborted) return
+      if(!live){retrying("历史进度暂时无法加载");return}
       retrying("正在恢复连接 · 已收到 " + cursor + " 条事件")
       await new Promise(resolve=>setTimeout(resolve,delay))
       delay=Math.min(delay*2,10000)

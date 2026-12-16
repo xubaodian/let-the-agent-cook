@@ -1,5 +1,5 @@
-import {useEffect, useState, type ReactNode} from "react"
-import {ArrowUpRight, Boxes, Check, ChevronRight, LoaderCircle, RotateCw} from "lucide-react"
+import {useEffect, useRef, useState, type ReactNode} from "react"
+import {ArrowUpRight, Boxes, Check, ChevronDown, ChevronRight, LoaderCircle, RotateCw} from "lucide-react"
 import "./setup.css"
 
 type Settings={
@@ -27,6 +27,79 @@ function prepare(component:Stage){
   return preparing.get(component)!
 }
 
+type PickerProps={
+  kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; credential:string; select:(id:string)=>void
+}
+function ModelPicker({kind,value,saved,locked,credential,select}:PickerProps){
+  const chat=kind==="chat"
+  const label=chat?"对话模型":"图像模型（可选）"
+  const title=chat?"获取可选模型":"获取可选图像模型"
+  const [remote,update]=useState<string[]>([])
+  const [loading,wait]=useState(false)
+  const [error,warn]=useState("")
+  const [open,expand]=useState(false)
+  const [query,filter]=useState("")
+  const [index,highlight]=useState(0)
+  const list=useRef<HTMLDivElement>(null)
+  const options=Array.from(new Set([...saved,...remote])).filter(m=>m.toLowerCase().includes(query.trim().toLowerCase()))
+  const id=kind+"-models"
+  useEffect(()=>{list.current?.children[index]?.scrollIntoView({block:"nearest"})},[index,open,query])
+  function show(){
+    filter("");highlight(0);expand(true)
+  }
+  async function refresh(){
+    show();wait(true);warn("")
+    try{
+      const data=await call<{chats?:string[];images?:string[]}>("models",{kind,openrouter:credential})
+      const models=chat?data.chats:data.images
+      if(!models?.length)throw Error("未找到可用模型，请稍后重试。")
+      update(models);highlight(0)
+    }catch(e){warn((e as Error).message)}
+    finally{wait(false)}
+  }
+  function choose(m:string){select(m);expand(false)}
+  return <div className="model-picker" onBlur={e=>{
+    if(!e.currentTarget.contains(e.relatedTarget))expand(false)
+  }} onKeyDown={e=>{if(e.key==="Escape")expand(false)}}>
+    <div className="row">
+      <label htmlFor={kind+"-id"}>{label}</label>
+      {locked?<small>由环境变量指定</small>:<button className="refresh" aria-label={error?"重试"+title:undefined} disabled={loading} onClick={refresh}>
+        {loading?<LoaderCircle className="spin"/>:<RotateCw/>}{loading?"获取中…":error?"重试获取":remote.length?"刷新列表 · "+remote.length:title}
+      </button>}
+    </div>
+    <div className="model-input">
+      <input id={kind+"-id"} disabled={locked} value={value} placeholder={chat?"选择支持工具调用的模型，或输入 ID":"选择模型或输入 ID，留空可停用"}
+        onChange={e=>select(e.target.value)} onFocus={()=>expand(false)}
+        onKeyDown={e=>{if(e.key==="ArrowDown"){e.preventDefault();if(!remote.length&&!loading)void refresh();else show()}}}/>
+      {!locked&&<button title={chat?"选择对话模型":"选择图像模型"} aria-expanded={open} onClick={()=>{
+        if(open)expand(false)
+        else if(!remote.length&&!loading)void refresh()
+        else show()
+      }}><ChevronDown/></button>}
+    </div>
+    {error&&<div role="alert">{error} 也可手动填写 ID。</div>}
+    {open&&<div className="model-menu">
+      <input autoFocus role="combobox" aria-expanded="true" aria-controls={id} aria-label={chat?"搜索对话模型":"搜索图像模型"}
+        aria-activedescendant={options[index]?id+"-"+index:undefined} placeholder="搜索名称或供应商" value={query}
+        onChange={e=>{filter(e.target.value);highlight(0)}}
+        onKeyDown={e=>{
+          if(e.nativeEvent.isComposing)return
+          if(e.key==="Enter"&&options[index])choose(options[index])
+          if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+            e.preventDefault()
+            highlight(Math.max(0,Math.min(options.length-1,index+(e.key==="ArrowDown"?1:-1))))
+          }
+        }}/>
+      <div role="listbox" id={id} ref={list} aria-label={label+"列表"}>
+        {options.map((m,i)=><button role="option" tabIndex={-1} aria-selected={m===value} key={m} id={id+"-"+i}
+          className={index===i?"chosen":""} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(m)}>
+          {m}{value===m&&<Check/>}</button>)}
+      </div>
+      {!options.length&&<small>{loading?"正在获取模型…":query?"未找到匹配的模型":"可在上方手动填写模型 ID"}</small>}
+    </div>}
+  </div>
+}
+
 export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
   const [s,config]=useState<Settings>()
   const [pending,wait]=useState("")
@@ -40,9 +113,6 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
   const [clear,reset]=useState(false)
   const [update,version]=useState<Update>({state:"idle"})
   const [progress,tick]=useState<Record<string,string>>({})
-  const [extra,choices]=useState({chats:[] as string[],images:[] as string[]})
-  const [search,searching]=useState(false)
-
   async function run(label:string,fn:()=>Promise<void>){
     wait(label);warn("");say("")
     try{await fn()}catch(e){warn((e as Error).message);show(true)}finally{wait("")}
@@ -55,16 +125,10 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
   async function background(){
     for(const step of ["sandbox","python","node","chromium"] as const)await install(step)
   }
-  async function discover(){
-    searching(true)
-    try{choices(await call("models"))}catch{say("获取模型列表失败，仍可手动填写模型 ID。")}
-    finally{searching(false)}
-  }
   const reload=()=>run("检查本机配置",async()=>{
     const data=await call<Settings>("status")
     config(data)
     if(data.office)tick(p=>({...p,office:"就绪"}))
-    if(!data.chat&&!data.chats.length)void discover()
     if(data.chat&&data.sources.openrouter){
       await call("start")
       ready(true);show(false)
@@ -115,12 +179,11 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
               <button className="accent" disabled={!!pending||locked("openrouter")} onClick={()=>action("浏览器授权")}>浏览器授权 <ArrowUpRight/></button>
               <button disabled={!!pending} onClick={()=>action("测试连接")}>测试连接</button>
             </div>
-            <label>对话模型<input list="chat-models" value={s.chat} disabled={s.chatLocked} onChange={e=>config({...s,chat:e.target.value})} placeholder="搜索支持工具的模型，或输入 ID"/></label>
-            <datalist id="chat-models">{Array.from(new Set([...s.chats,...extra.chats])).map(m=><option value={m} key={m}/>)}</datalist>
-            <button onClick={discover} disabled={search}><RotateCw/>{search?"正在获取模型…":"获取可选模型"}</button>
-            <details><summary>图像、搜索和轮次设置</summary>
-              <label>图像模型（可选）<input list="image-models" value={s.image} disabled={s.imageLocked} onChange={e=>config({...s,image:e.target.value})}/></label>
-              <datalist id="image-models">{Array.from(new Set([...s.images,...extra.images])).map(m=><option value={m} key={m}/>)}</datalist>
+            <ModelPicker kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key}
+              select={chat=>config({...s,chat})}/>
+            <ModelPicker kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={key}
+              select={image=>config({...s,image})}/>
+            <details><summary>网页搜索和轮次设置</summary>
               <label>Exa API Key（可选）<small>{text("exa")}</small>
                 <input type="password" autoComplete="off" disabled={clear||locked("exa")} value={exa} onChange={e=>setExa(e.target.value)} placeholder="用于网页搜索和抓取"/></label>
               {s.sources.exa&&!locked("exa")&&<label><input type="checkbox" checked={clear} onChange={e=>reset(e.target.checked)}/>移除已存的 Exa 密钥</label>}

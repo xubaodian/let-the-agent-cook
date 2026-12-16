@@ -6,6 +6,7 @@ import sys
 from contextlib import redirect_stdout
 
 from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS
+from agent_cook.model.discovery import discover
 from agent_cook.onboarding import _openrouter, connect_browser
 from agent_cook.sandbox.interface import SandboxError
 from agent_cook.sandbox.native.factory import NativeSandboxFactory
@@ -33,15 +34,6 @@ def status(config):
 
 def dispatch(body):
     action = body["action"]
-    if action == "models":
-        chats, images = set(), set()
-        for m in _openrouter("/models")["data"]:
-            outputs = (m.get("architecture") or {}).get("output_modalities") or []
-            if "image" in outputs:
-                images.add(m["id"])
-            if "text" in outputs and "tools" in (m.get("supported_parameters") or []):
-                chats.add(m["id"])
-        return {"chats": sorted(chats), "images": sorted(images)}
     if action == "prepare":
         stage = body["component"]
         if stage == "sandbox":
@@ -61,7 +53,7 @@ def dispatch(body):
     config = AgentConfig.load()
     if action == "status":
         return status(config)
-    if action not in ("browser", "test", "save"):
+    if action not in ("browser", "test", "save", "models"):
         raise ValueError("Unknown desktop action")
     keys = {}
     if action == "browser":
@@ -69,7 +61,7 @@ def dispatch(body):
     else:
         for provider in ("openrouter", "exa"):
             value = body.get(provider, "").strip()
-            if value and (len(value) > 4096 or any(c.isspace() for c in value)):
+            if value and (len(value) > 4096 or not value.isascii() or not value.isprintable() or any(c.isspace() for c in value)):
                 raise ValueError("请检查密钥格式。")
             if value:
                 keys[provider] = value
@@ -77,6 +69,9 @@ def dispatch(body):
         if os.getenv(name.upper() + "_API_KEY"):
             raise ValueError("环境变量已覆盖此密钥。")
     key = keys.get("openrouter") or config.api_key("openrouter")
+    if action == "models":
+        kinds = [body["kind"]] if "kind" in body else ["chat", "image"]
+        return {kind + "s": discover(kind, key) for kind in kinds}
     if not key:
         raise ValueError("请先配置 OpenRouter。")
     if action != "save" or "openrouter" in keys:

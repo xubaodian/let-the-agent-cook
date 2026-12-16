@@ -119,7 +119,9 @@ async function execute(input){
   if(input.action==="status")return inspect()
   if(!engine)await inspect()
   if(input.action==="start"){await start();return {}}
-  if(["prepare","test","models"].includes(input.action))return bridge(engine,input)
+  // Installed CLI versions may only know the old, text-only catalog.
+  if(input.action==="models")return bridge(candidates().at(-1),input)
+  if(["prepare","test"].includes(input.action))return bridge(engine,input)
   if(!["browser","save"].includes(input.action)||changing)throw Error("配置更新中，请稍后重试。")
   changing=true
   try{

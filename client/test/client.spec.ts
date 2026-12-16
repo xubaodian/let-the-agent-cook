@@ -1,3 +1,4 @@
+import {readFile} from "node:fs/promises"
 import {expect,test} from "@playwright/test"
 
 test("create session, reconnect to service and reference submitted content", async({page})=>{
@@ -17,16 +18,34 @@ test("create session, reconnect to service and reference submitted content", asy
     }
     if(path==="runs/r/events"){
       done=true
-      return route.fulfill({contentType:"text/event-stream",body:'data: {"seq":1,"type":"message.delta","data":{"text":"准备"}}\n\n'})
+      const events=[
+        {type:"model.started",data:{turn:1}},
+        {type:"message.delta",data:{text:"查找",turn:1}},
+        {type:"message.delta",data:{text:"资料",turn:1}},
+        {type:"tool.started",data:{name:"web_search",tool_call_id:"1"}},
+        {type:"tool.finished",data:{name:"web_search",tool_call_id:"1",is_error:true}},
+        {type:"run.steering",data:{text:"请加上数据来源"}},
+        {type:"model.started",data:{turn:2}},
+        {type:"message.delta",data:{text:"整理来源",turn:2}},
+        {type:"tool.started",data:{name:"submit_results",tool_call_id:"2"}},
+        {type:"tool.finished",data:{name:"submit_results",tool_call_id:"2",is_error:false}},
+        {type:"ui.attached",data:{attachment:{kind:"artifacts",data:{ids:["private-id"]}}}},
+        {type:"model.started",data:{turn:3}},
+        {type:"message.delta",data:{text:"冗长总结",turn:3}}
+      ]
+      return route.fulfill({contentType:"text/event-stream",
+        body:events.map((e,i)=>"data: "+JSON.stringify({...e,seq:i+1})+"\n\n").join("")})
     }
     if(path==="runs/r/artifacts/a")return route.fulfill({contentType:"text/markdown",body:"# 这是预览"})
+    if(path==="runs/r/artifacts/b")return route.fulfill({body:"original-pptx"})
     const response:Record<string,unknown>={
       personal:{goals:[],rules:[],items:[],drafts:[],connections:{google:false,github:false,recipients:[],oauth:false}},
       models:{chat:{default:"test",available:["test"]},image:{available:[]}},
       capabilities:{workspace:true,sandbox:"native"},projects:[],
       sessions:created?[{id:"s",name:"摘要",project_id:null}]:[],
       "sessions/s":[{run_id:"r",model:"test",task:"写一份摘要",status:done?"succeeded":"running",
-        text:done?"**已交付**":"",artifacts:done?[{id:"a",path:"r-artifacts/b/notes.md"}]:[]}]
+        text:done?"**已交付**":"",artifacts:done?[
+          {id:"a",path:"r-artifacts/b/notes.md"},{id:"b",path:"r-artifacts/b/年度总结.pptx"}]:[]}]
     }
     return route.fulfill({json:response[path]??[]})
   })
@@ -36,6 +55,16 @@ test("create session, reconnect to service and reference submitted content", asy
   await page.getByText("定时任务",{exact:true}).click()
   await page.getByText("新建定时任务").click()
   await expect(page.getByLabel("频率")).toHaveValue("weekdays")
+  const schedule=page.locator(".schedule")
+  await expect(schedule.locator("input[type=checkbox]")).toHaveCSS("accent-color","rgb(18, 107, 86)")
+  await expect(schedule.locator(".solid")).toHaveCSS("background-color","rgb(18, 107, 86)")
+  await expect(page.locator("dialog")).toHaveCSS("outline-style","none")
+  for(const field of ["频率","运行时间","时区"])await expect(page.getByLabel(field)).toHaveCSS("height","40px")
+  await page.screenshot({path:"test-results/views/schedule.png"})
+  await page.getByLabel("频率").selectOption("weekly")
+  await expect(page.getByLabel("星期")).toBeVisible()
+  await page.getByLabel("频率").selectOption("once")
+  await expect(page.getByLabel("日期")).toBeVisible()
   await page.getByTitle("关闭",{exact:true}).click()
   await page.getByText("个人助理",{exact:true}).click()
   await page.getByRole("button",{name:"关注规则",exact:true}).click()
@@ -44,8 +73,20 @@ test("create session, reconnect to service and reference submitted content", asy
   await page.getByTitle("关闭",{exact:true}).click()
   await page.locator(".input textarea").fill("写一份摘要")
   await page.getByLabel("发送").click()
-  await expect(page.locator("strong")).toHaveText("已交付")
-  await page.locator(".assets button").click()
+  await expect(page.locator(".delivery")).toHaveCount(2)
+  await expect(page.locator("article .step")).toHaveCount(2)
+  await expect(page.locator("article")).toContainText("查找资料搜索网页 · 失败请加上数据来源第 2 轮整理来源提交成果")
+  await expect(page.locator("article")).not.toContainText(/已交付|冗长总结|artifacts|private-id/)
+  await expect(page.locator(".delivery .orange")).toHaveCount(1)
+  await expect(page.locator(".delivery .slate")).toHaveCount(1)
+  await page.screenshot({path:"test-results/views/results.png"})
+  const started=page.waitForEvent("download")
+  await page.getByRole("button",{name:"下载 年度总结.pptx"}).click()
+  const download=await started
+  expect(download.suggestedFilename()).toBe("年度总结.pptx")
+  expect(await readFile(await download.path(),"utf8")).toBe("original-pptx")
+  await expect(page.locator(".preview")).toHaveCount(0)
+  await page.getByRole("button",{name:"预览 notes.md"}).click()
   await expect(page.locator(".sheet h1")).toHaveText("这是预览")
   await page.getByText("引用此版本").click()
   await expect(page.locator(".input textarea")).toHaveValue(/@notes.md/)
@@ -53,4 +94,96 @@ test("create session, reconnect to service and reference submitted content", asy
   await page.getByTitle("关闭预览").click()
   expect(await page.evaluate(()=>document.body.scrollWidth)).toBeLessThanOrEqual(390)
   expect(errors).toEqual([])
+})
+
+test("desktop model menus search independently and recover without erasing a selection",async({page})=>{
+  await page.addInitScript(()=>{
+    let firstImage=true
+    window.cook={onLost:()=>()=>{},call:async(input:unknown)=>{
+      const {action,kind,openrouter}=input as Record<string,string>
+      if(action==="status")return {runtime:"开发环境",sources:{},chat:"saved/chat",chats:["saved/chat"],image:"",images:[],turns:300}
+      if(action==="models"){
+        if(openrouter!=="fixture")throw Error("未收到输入的密钥")
+        if(kind==="chat")return {chats:["example/alpha","example/beta"]}
+        if(firstImage){firstImage=false;throw Error("OpenRouter 请求超时")}
+        return {images:["example/image"]}
+      }
+      return {}
+    }}
+  })
+  await page.goto("/")
+  await page.getByLabel("OpenRouter API Key").fill("fixture")
+  await page.getByText("获取可选模型",{exact:true}).click()
+  await page.getByRole("option",{name:"example/beta"}).waitFor()
+  const search=page.getByRole("combobox",{name:"搜索对话模型"})
+  await search.fill("BETA")
+  await expect(page.getByRole("option")).toHaveCount(1)
+  await search.press("Enter")
+  await expect(page.locator("#chat-id")).toHaveValue("example/beta")
+  await page.getByText("获取可选图像模型",{exact:true}).click()
+  await expect(page.getByRole("alert")).toContainText("超时")
+  await page.getByRole("button",{name:/重试.*图像/}).click()
+  await page.getByRole("option",{name:"example/image"}).click()
+  await expect(page.locator("#image-id")).toHaveValue("example/image")
+  await expect(page.locator("#chat-id")).toHaveValue("example/beta")
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await page.screenshot({path:"test-results/views/models.png"})
+  await page.locator("#image-id").fill("custom/manual")
+  await expect(page.locator("#image-id")).toHaveValue("custom/manual")
+})
+
+test("a completed conversation replays all turns and keeps its text-only answer once",async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname.slice(4)
+    if(path==="runs/r/events"){
+      const events=[]
+      for(let n=1;n<=91;n++){
+        events.push({type:"model.started",data:{turn:n}},
+          {type:"tool.started",data:{name:"read_file",tool_call_id:String(n)}},
+          {type:"tool.finished",data:{name:"read_file",tool_call_id:String(n)}})
+      }
+      events.push({type:"model.started",data:{turn:92}},{type:"message.delta",data:{text:"正常回答"}})
+      return route.fulfill({contentType:"text/event-stream",body:events.map((e,i)=>"data: "+JSON.stringify({...e,seq:i+1})+"\n\n").join("")})
+    }
+    const data:Record<string,unknown>={
+      models:{chat:{default:"test",available:["test"]},image:{available:[]}},capabilities:{workspace:true},
+      sessions:[{id:"s",name:"历史会话",project_id:null}],
+      "sessions/s":[{run_id:"r",model:"test",task:"查看文档",status:"succeeded",text:"**正常回答**",artifacts:[]}]
+    }
+    return route.fulfill({json:data[path]??[]})
+  })
+  await page.goto("/")
+  await page.getByText("历史会话").click()
+  await expect(page.locator(".step")).toHaveCount(91)
+  await expect(page.locator(".step").first()).toBeVisible()
+  await expect(page.locator(".step").last()).toContainText("第 91 轮")
+  await expect(page.locator("article details")).toHaveCount(0)
+  await expect(page.getByText("正常回答",{exact:true})).toHaveCount(1)
+})
+
+test("streaming preserves rounds across batches, retries and nested tool IDs",async()=>{
+  const {append,timeline}=await import("../src/timeline")
+  type Entry=import("../src/api").Log
+  let seq=0
+  const event=(type:string,data:Entry["data"],child=false):Entry=>({
+    seq:++seq,type,data,timestamp:"",run_id:child?"child":"root",parent_run_id:child?"root":undefined
+  })
+  const start=event("model.started",{turn:1})
+  const delta=event("message.delta",{turn:1,text:"正在整理"})
+  let history=append([],[start,delta])
+  expect(timeline(history).answer).toBe("正在整理")
+  const parent={name:"delegate",tool_call_id:"shared"}
+  const child={name:"submit_results",tool_call_id:"shared"}
+  history=append(history,[delta,event("tool.started",parent),event("tool.started",child,true),
+    event("message.delta",{text:"子任务内部文本"},true),event("tool.finished",child,true)])
+  const progress=timeline(history)
+  expect(progress.submitted).toBe(false)
+  expect(progress.rows[0].text).toBe("正在整理")
+  expect(progress.rows[0].tools.map(t=>t.state)).toEqual(["running","done"])
+  const submit={name:"submit_results",tool_call_id:"final"}
+  history=append(history,[event("tool.finished",parent),event("model.started",{turn:2}),
+    event("tool.started",submit),event("tool.finished",submit),event("model.started",{turn:3})])
+  expect(timeline(history)).toMatchObject({current:3,submitted:true,count:3})
+  expect(timeline(append(history,[event("run.submission_required",{})])).submitted).toBe(false)
 })

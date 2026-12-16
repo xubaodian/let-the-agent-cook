@@ -64,3 +64,43 @@ class SetupTest(unittest.TestCase):
             dispatch({"action":"prepare","component":"office"})
             office.assert_called_once_with(desktop=True)
         self.provider.assert_not_called()
+
+    def test_catalog_filters_each_kind_uses_draft_or_saved_key_and_does_not_save(self):
+        import httpx
+        dispatch(self.setup)
+        catalog = {"data": [
+            None, {}, {"id": "bad model"}, {"id": "a/chat", "supported_parameters": ["tools"]},
+            {"id": "a/chat", "supported_parameters": ["tools"]},
+            {"id": "b/vision", "architecture": {"input_modalities": ["image"], "output_modalities": ["text"]}},
+            {"id": "c/image", "architecture": {"output_modalities": ["image"]}},
+        ]}
+        with patch("httpx.get", return_value=httpx.Response(200, json=catalog)) as get:
+            self.assertEqual(dispatch(dict(action="models", kind="chat")), {"chats": ["a/chat"]})
+            self.assertIn("supported_parameters=tools", get.call_args.args[0])
+            self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer fixture-provider")
+            get.return_value = httpx.Response(200, json={"data": [{"id": "c/image"}]})
+            self.assertEqual(dispatch(dict(action="models", kind="image", openrouter="draft")), {"images": ["c/image"]})
+            self.assertTrue(get.call_args.args[0].endswith("/images/models"))
+            self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer draft")
+        self.assertEqual(AgentConfig.load().api_key("openrouter"), "fixture-provider")
+
+    def test_image_fallback_and_catalog_errors(self):
+        import httpx
+        image = dict(action="models", kind="image")
+        with patch("httpx.get", side_effect=[
+            httpx.Response(404), httpx.Response(200, json={"data": [
+                {"id": "input", "architecture": {"output_modalities": ["text"]}},
+                {"id": "output", "architecture": {"output_modalities": ["image"]}},
+            ]}),
+        ]) as get:
+            self.assertEqual(dispatch(image), {"images": ["output"]})
+            self.assertIn("output_modalities=image", get.call_args.args[0])
+            self.assertNotIn("Authorization", get.call_args.kwargs["headers"])
+        for code, message in [(401, "密钥"), (429, "频繁"), (200, "格式")]:
+            with patch("httpx.get", return_value=httpx.Response(code, text="fixture-secret")):
+                with self.assertRaisesRegex(ValueError, message) as error:
+                    dispatch(image)
+                self.assertNotIn("fixture-secret", str(error.exception))
+        with patch("httpx.get", side_effect=httpx.ReadTimeout("secret")):
+            with self.assertRaisesRegex(ValueError, "超时"):
+                dispatch(image)
