@@ -1,0 +1,6 @@
+# Sign the final bundle locally, including its helpers, without an Apple account.
+# Keep the normal runtime protections and skip only Developer ID notarization.
+extends: ./electron-builder.yml
+mac:
+  identity: "-"
+  notarize: false

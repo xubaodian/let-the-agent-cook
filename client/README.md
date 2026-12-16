@@ -6,7 +6,17 @@
 2. 安装并打开 Agent Cook Desktop。选择「浏览器授权」或输入 OpenRouter API Key，选择支持工具的对话模型，点击「进入工作台」。
 3. 新建会话，选择文件并输入需求。例如「把这份表格整理成 5 页演示，附一页总结」。首次准备文件工具需要联网，可在「设置与连接 → 模型、密钥与运行环境 → 运行环境」查看进度或重试。
 
-预览版未经正式签名和 Apple 公证，可能被系统拦截。需要已验证发布者的安装包时请等正式版。
+## Mac 预览版
+
+从 0.1.0-preview.2 起，Apple Silicon 预览版使用临时签名（Ad Hoc）校验应用内容。它不验证发布者身份，也没有 Apple 公证。Windows 预览版未签名。
+
+- 如果旧版提示「已损坏」，退出应用，下载新版并在「应用程序」中替换旧副本，推出磁盘映像后再打开。
+- 若新版仍提示「已损坏」，请停止安装。用 `shasum -a 256` 核对下载的 DMG 与同一版本的 `SHA256SUMS.txt`，再用下面的命令检查应用签名。请勿关闭系统安全功能。
+- 若系统提示无法验证开发者，签名完整性检查通过也不代表 Apple 已验证开发者。可[从源码启动](#开发者从源码启动)，或等待 Developer ID 签名和公证版。
+
+```sh
+codesign --verify --deep --strict --verbose=2 "/Applications/Agent Cook Desktop.app"
+```
 
 ## 本机桌面
 
@@ -58,3 +68,22 @@ npm run local
 - 桌面预览版单独发布，无需构建 CLI 安装包或 Docker 镜像。更新 `client/preview-version`，同步仓库首页和下载页中的版本号，提交 PR。合入 main 后由桌面工作流自动构建、验证并发布带版本号的 GitHub Pre-release。PR 仅运行检查。
 - 如遇构建中断，可在 GitHub Actions 选择「Publish Agent Cook desktop preview → Run workflow」，选择 main 并勾选 `publish_preview` 重试未发布的版本。已发布版本需递增版本号。预览版仅分发三个独立安装包和校验值，不更新稳定版或发布自动更新清单。预览版用户可在「运行环境」点击「查看新版本」前往 GitHub Releases。
 - 正式版使用现有签名工作流和版本标签。发布后，首页和下载页可切换到正式版的 `releases/latest/download/` 地址，沿用相同的桌面文件名并更新版本说明。
+
+### 单独验证 Mac 签名和公证
+
+预览版不需要 Apple 账号或证书。CI 从 DMG 复制应用，检查完整性和签名类型，再启动应用，确认能进入设置页并连接内置引擎。此测试不会模拟用户通过浏览器下载后的所有系统提示。
+
+要验证 Developer ID 版本，请使用 [Apple Developer Program](https://developer.apple.com/programs/) 会员账号。在[证书管理](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)创建 **Developer ID Application** 证书，在生成证书请求的 Mac 上安装后，从「钥匙串访问 → 我的证书」连同私钥导出有密码的 .p12 文件。在 [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api) 的「用户和访问 → 集成」生成同一团队的 API 密钥，保存 .p8 文件、Key ID 和 Issuer ID。这里使用团队密钥。
+
+将下面五项写入仓库的 **Settings → Secrets and variables → Actions → Repository secrets**。请在本机操作，保管好原件。切勿把私钥、密码或 Base64 内容放进代码、聊天或构建日志。用 GitHub CLI 时，先登录有仓库管理权限的账号，再将以下两个示例路径换成本机文件路径。后三项按提示输入，密码为导出 .p12 时设置的密码。
+
+```sh
+repo=xubaodian/let-the-agent-cook
+base64 -i ~/Keys/DeveloperID.p12 | gh secret set MACOS_APP_P12_BASE64 --repo "$repo"
+base64 -i ~/Keys/AuthKey.p8 | gh secret set MACOS_NOTARY_KEY_BASE64 --repo "$repo"
+gh secret set MACOS_APP_P12_PASSWORD --repo "$repo"
+gh secret set MACOS_NOTARY_KEY_ID --repo "$repo"
+gh secret set MACOS_NOTARY_ISSUER --repo "$repo"
+```
+
+在 [Agent Cook desktop installers](https://github.com/xubaodian/let-the-agent-cook/actions/workflows/desktop.yml) 点击 Run workflow，选择 main，勾选 `verify_signed_mac`。只构建 macOS，校验 Developer ID 签名、加固运行时、公证票据及 Gatekeeper，产物保存在 Actions，不创建 Release。此流程会把应用提交给 Apple 公证。正式发布整个项目时还需要[其他平台和 CLI 的签名配置](../agent/docs/install.md)。
