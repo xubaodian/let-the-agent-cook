@@ -1,7 +1,7 @@
 import type {Log} from "./api"
 
 export type Tool={name:string; state:"running"|"done"|"failed"; child:boolean}
-type Row={seq:number; turn?:number; text:string; tools:Tool[]; user?:boolean; retry?:boolean}
+type Row={seq:number; turn?:number; tokens?:number; text:string; tools:Tool[]; user?:boolean; retry?:boolean}
 const key=(event:Log)=>event.run_id+"/"+event.data.tool_call_id
 
 // Keep the stream cursor, never retain tool payloads or raw UI attachments in the transcript.
@@ -13,7 +13,7 @@ export function append(history:Log[],batch:Log[]){
     if(e.parent_run_id&&!e.type.startsWith("tool."))continue
     if(e.type==="message.delta"&&last?.type==="message.delta"&&last.data.turn===e.data.turn){
       next[next.length-1]={...e,data:{turn:e.data.turn,text:(last.data.text||"")+(e.data.text||"")}}
-    }else if(["model.started","message.delta","tool.started","tool.finished","run.steering","run.submission_required"].includes(e.type)){
+    }else if(["model.started","model.finished","message.delta","tool.started","tool.finished","run.steering","run.submission_required"].includes(e.type)){
       next.push(e)
     }
   }
@@ -51,6 +51,7 @@ export function timeline(history:Log[]){
       row={seq,turn,text:"",tools:[]}
       rows.push(row)
     }
+    if(type==="model.finished")row.tokens=data.prompt_tokens
     if(type==="message.delta")row.text+=data.text||""
     if(type==="tool.started"){
       const tool:Tool={name:data.name||"工具",state:"running",child:!!e.parent_run_id}
@@ -59,6 +60,6 @@ export function timeline(history:Log[]){
     }
   }
   // The last text-only turn belongs to the answer, not to progress.
-  const answer=row&&!row.tools.length&&!row.retry?rows.pop()?.text:""
-  return {rows,answer,submitted,count:calls.size}
+  const last=row&&!row.tools.length&&!row.retry?rows.pop():undefined
+  return {rows,answer:last?.text,current:row?.turn,submitted,count:calls.size}
 }

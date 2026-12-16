@@ -23,6 +23,7 @@ export function Preview({file,files,change,attach}:Props) {
   const previous = related[file.version-2]
   const [content,set] = useState<Content>()
   const [error,fail] = useState("")
+  const [downloadError,downloadFail]=useState("")
   const [mode,view] = useState("预览")
   const [text,edit] = useState("")
   const [page,locate] = useState("")
@@ -72,7 +73,7 @@ export function Preview({file,files,change,attach}:Props) {
     <header><FilePenLine size={17}/><b>{file.name}</b>
       <select aria-label="版本" value={file.version} onChange={e=>change(related[Number(e.target.value)-1])}>
         {related.map(a=><option key={a.version} value={a.version}>v{a.version}</option>)}</select>
-      <DownloadButton file={file} fail={fail}/>
+      <DownloadButton file={file} fail={downloadFail}/>
       <button title="关闭预览" onClick={()=>change(null)}><X/></button>
     </header>
     <div className="row tabs">
@@ -81,6 +82,7 @@ export function Preview({file,files,change,attach}:Props) {
       {(office||ext==="pdf") && <input type="number" aria-label="页码" min="1" placeholder="页码" value={page} onChange={e=>locate(e.target.value)}/>}
       <button className="accent" onClick={reference}><AtSign/>{content?.text!==undefined && text!==content.text?"附上修改稿":"引用此版本"}</button>
     </div>
+    {downloadError&&<p role="alert">{downloadError}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="sheet">{content?body(content):!error&&<p className="hint">正在准备预览…</p>}</div>
   </aside>

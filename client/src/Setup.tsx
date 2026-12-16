@@ -63,8 +63,8 @@ function ModelPicker({kind,value,saved,locked,credential,select}:PickerProps){
   }} onKeyDown={e=>{if(e.key==="Escape")expand(false)}}>
     <div className="row">
       <label htmlFor={kind+"-id"}>{label}</label>
-      {locked?<small>由环境变量指定</small>:<button className="refresh" disabled={loading} onClick={refresh}>
-        {loading?<LoaderCircle className="spin"/>:<RotateCw/>}{loading?"获取中…":error?"重试"+title:remote.length?"刷新列表 · "+remote.length:title}
+      {locked?<small>由环境变量指定</small>:<button className="refresh" aria-label={error?"重试"+title:undefined} disabled={loading} onClick={refresh}>
+        {loading?<LoaderCircle className="spin"/>:<RotateCw/>}{loading?"获取中…":error?"重试获取":remote.length?"刷新列表 · "+remote.length:title}
       </button>}
     </div>
     <div className="model-input">

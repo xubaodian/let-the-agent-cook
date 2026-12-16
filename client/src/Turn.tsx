@@ -8,7 +8,7 @@ import {append, timeline, type Tool} from "./timeline"
 const Progress=memo(Message)
 const labels:Record<string,string>={
   web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
-  copy_file:"复制文件",list_files:"查看目录",search_files:"搜索文件",run_command:"运行命令",
+  copy_file:"复制文件",delegate:"分配子任务",ls:"查看目录",search_files:"搜索文件",run_command:"运行命令",
   generate_image:"生成图片",playwright:"浏览页面",submit_results:"提交成果",install_dependencies:"安装依赖"
 }
 function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
@@ -53,19 +53,20 @@ export function Turn({run,assets,open,finish,signalState}:{
     })
     return ()=>stop.abort()
   },[run.run_id,busy,cli])
-  const {rows,answer,submitted,count}=useMemo(()=>timeline(logs),[logs])
+  const {rows,answer,current,submitted,count}=useMemo(()=>timeline(logs),[logs])
   const text=busy?(submitted?"":answer):assets.length?"":run.text
   return <article>
     <div className="question">{run.task}</div>
     <div className="trace">
       {busy?<LoaderCircle className="spin"/>:<Terminal/>}
       {cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!logs.length?"等待运行":"正在处理"):"执行记录"}
+      {busy&&current&&" · 第 "+current+" 轮"}
       {!!count&&" · "+count+" 次工具调用"}<small>{run.model}</small>
     </div>
     {lost&&<p aria-live="polite">{lost}</p>}
     {rows.map(row=>row.user?<div key={row.seq} className="question">{row.text}</div>:
       <section key={row.seq} className="step">
-        {row.turn&&<small>第 {row.turn} 轮</small>}
+        {row.turn&&<small title={row.tokens?"输入 "+row.tokens.toLocaleString()+" tokens":undefined}>第 {row.turn} 轮</small>}
         <div>
           {row.text&&!row.retry&&<Progress text={row.text}/>}
           {row.retry&&<small>交付文件需要重新确认</small>}

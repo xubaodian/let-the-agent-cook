@@ -161,3 +161,29 @@ test("a completed conversation replays all turns and keeps its text-only answer 
   await expect(page.locator("article details")).toHaveCount(0)
   await expect(page.getByText("正常回答",{exact:true})).toHaveCount(1)
 })
+
+test("streaming preserves rounds across batches, retries and nested tool IDs",async()=>{
+  const {append,timeline}=await import("../src/timeline")
+  type Entry=import("../src/api").Log
+  let seq=0
+  const event=(type:string,data:Entry["data"],child=false):Entry=>({
+    seq:++seq,type,data,timestamp:"",run_id:child?"child":"root",parent_run_id:child?"root":undefined
+  })
+  const start=event("model.started",{turn:1})
+  const delta=event("message.delta",{turn:1,text:"正在整理"})
+  let history=append([],[start,delta])
+  expect(timeline(history).answer).toBe("正在整理")
+  const parent={name:"delegate",tool_call_id:"shared"}
+  const child={name:"submit_results",tool_call_id:"shared"}
+  history=append(history,[delta,event("tool.started",parent),event("tool.started",child,true),
+    event("message.delta",{text:"子任务内部文本"},true),event("tool.finished",child,true)])
+  const progress=timeline(history)
+  expect(progress.submitted).toBe(false)
+  expect(progress.rows[0].text).toBe("正在整理")
+  expect(progress.rows[0].tools.map(t=>t.state)).toEqual(["running","done"])
+  const submit={name:"submit_results",tool_call_id:"final"}
+  history=append(history,[event("tool.finished",parent),event("model.started",{turn:2}),
+    event("tool.started",submit),event("tool.finished",submit),event("model.started",{turn:3})])
+  expect(timeline(history)).toMatchObject({current:3,submitted:true,count:3})
+  expect(timeline(append(history,[event("run.submission_required",{})])).submitted).toBe(false)
+})

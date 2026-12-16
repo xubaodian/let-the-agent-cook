@@ -16,6 +16,22 @@ try {
   const runtime = await page.evaluate(async () => (await window.cook.call({action: "status"})).runtime)
   expect(runtime).toBe("内置环境")
   console.log("Packaged Mac app opened the setup screen with the bundled engine.")
+  // GET-only, no credentials. A provider outage must not block installer verification.
+  if(process.env.GITHUB_EVENT_NAME==="pull_request"){
+    for(const kind of ["chat","image"]){
+      const result=await page.evaluate(async kind=>{
+        try{
+          const catalog=await window.cook.call({action:"models",kind})
+          return {count:catalog[kind+"s"]?.length}
+        }catch(e){return {error:e.message}}
+      },kind)
+      if(result.error)console.warn("Public catalog unavailable:",kind,result.error)
+      else{
+        expect(result.count).toBeGreaterThan(0)
+        console.log("OpenRouter public catalog:",kind,result.count)
+      }
+    }
+  }
 } finally {
   await desktop.close()
 }
