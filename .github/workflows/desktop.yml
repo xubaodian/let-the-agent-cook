@@ -31,7 +31,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.verify_signed_mac && '["macos-15"]' || '["ubuntu-24.04","macos-15","windows-2025"]') }}
+        # Use the newer arm64 pool for PR checks, keeping release builders pinned.
+        os: >-
+          ${{ fromJSON(inputs.verify_signed_mac && '["macos-15"]'
+            || github.event_name == 'pull_request' && '["ubuntu-24.04","macos-26","windows-2025"]'
+            || '["ubuntu-24.04","macos-15","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ (inputs.signed || inputs.verify_signed_mac) && 60 || 25 }}
     defaults:
