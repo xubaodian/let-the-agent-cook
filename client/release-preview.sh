@@ -26,7 +26,7 @@ cat > ../preview.md <<EOF
 
 首次打开时连接 OpenRouter，选择支持工具调用的模型。无需克隆仓库、安装 CLI 或部署服务。首次准备文件处理工具需要联网。
 
-**预览版未正式签名，未通过 Apple 公证。** 系统可能显示安全提示或阻止打开。请勿关闭系统安全功能。需要受信任安装包时请等待正式版。
+**Mac 预览版使用临时签名，未经 Apple 公证。Windows 预览版未签名。** 系统仍可能阻止打开。请保留系统安全设置。若旧版提示「已损坏」，请用本版替换旧应用。
 
 [SHA-256 校验值]($prefix/SHA256SUMS.txt) · [对应源码](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)
 EOF

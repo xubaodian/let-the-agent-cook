@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_preview:
-        description: Publish this version as an unsigned public desktop preview (main only)
+        description: Publish this version as a public desktop preview without Developer ID (main only)
         type: boolean
         default: false
 permissions:

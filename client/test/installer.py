@@ -24,6 +24,27 @@ def check(root, binary="agent-cook"):
         raise RuntimeError("Incompatible local engine")
 
 
+def check_mac_app(app):
+    # An intact Python payload alone does not prove the outer Electron bundle is valid.
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app],
+                   check=True, timeout=120)
+    info = subprocess.run(["codesign", "--display", "--verbose=4", app], check=True,
+                          stderr=subprocess.PIPE, text=True, timeout=30).stderr
+    if os.environ.get("SIGNED") == "true":
+        if "Authority=Developer ID Application:" not in info or "runtime" not in info:
+            raise RuntimeError("Expected a hardened Developer ID Application build")
+        subprocess.run(["xcrun", "stapler", "validate", app], check=True, timeout=90)
+        subprocess.run(["spctl", "--assess", "--type", "execute", "--verbose=2", app],
+                       check=True, timeout=120)
+    elif "Signature=adhoc" not in info:
+        raise RuntimeError("Expected an ad-hoc signature on the Mac preview")
+    check(app / "Contents/Resources")
+    with TemporaryDirectory() as profile:
+        subprocess.run(["node", Path(__file__).with_name("mac-launch.mjs"),
+                        app / "Contents/MacOS/Agent Cook Desktop", profile],
+                       check=True, timeout=150)
+
+
 def verify(target):
     if sys.platform == "darwin":
         dmg = RELEASE / "AgentCook-Desktop-macos-arm64.dmg"
@@ -31,7 +52,10 @@ def verify(target):
                        check=True, timeout=90)
         try:
             app, = target.glob("*.app")
-            check(app / "Contents/Resources")
+            with TemporaryDirectory() as installed:
+                copy = Path(installed) / app.name
+                subprocess.run(["ditto", app, copy], check=True, timeout=90)
+                check_mac_app(copy)
         finally:
             subprocess.run(["hdiutil", "detach", target], check=True, timeout=60)
     elif sys.platform == "win32":
