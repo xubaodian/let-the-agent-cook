@@ -177,6 +177,7 @@ function App({settings}:{settings?:()=>void}){
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
       <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
+      {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
       {desktop&&<RemoteButton configure={()=>show("remote")}/>}
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
@@ -189,7 +190,6 @@ function App({settings}:{settings?:()=>void}){
         {!projects.length&&<button className="hint" onClick={()=>editor("projects")}>按项目整理会话</button>}
         <div className="label">独立会话</div>{children("")}
       </div>
-      {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("settings")}><Settings2/>设置与连接<i/></button>
     </nav>}
     <main>
