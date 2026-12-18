@@ -1,6 +1,6 @@
 import {useState} from "react"
 import {Download, File, FileArchive, FileAudio, FileCode2, FileText, FileType, FileVideo, Image, LoaderCircle, Presentation, Sheet} from "lucide-react"
-import {type Asset, request} from "./api"
+import {api, type Asset, request} from "./api"
 
 export function address(a:Asset){return "runs/"+a.run+"/artifacts/"+a.id}
 
@@ -52,6 +52,16 @@ export function Delivery({file,open}:{file:Asset;open:(a:Asset)=>void}){
       <span className="file-meta"><b>{file.name}</b><small>{label} · v{file.version}</small></span>
     </button>
     <DownloadButton file={file} fail={fail}/>
+    {window.cook&&file.name.endsWith(".skill.zip")&&<button onClick={async()=>{
+      try{
+        const blob=await (await request(address(file))).blob()
+        if(blob.size>16*1024*1024)throw Error("草稿过大")
+        const reader=new FileReader()
+        reader.onload=()=>api("extensions/install?draft=true",{zip:String(reader.result).split(",")[1]})
+          .then(()=>fail("草稿已保存，请到扩展中心比较并审批。")).catch(e=>fail(String(e)))
+        reader.readAsDataURL(blob)
+      }catch(e){fail(String(e))}
+    }}>提交技能草稿</button>}
     {error&&<small role="alert">{error}</small>}
   </div>
 }

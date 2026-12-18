@@ -1,5 +1,7 @@
 """One catalog per service. A turn only ever resolves names from this catalog."""
 import json
+import sqlite3
+from contextlib import closing
 import shutil
 from dataclasses import replace
 from hashlib import sha256
@@ -19,7 +21,8 @@ class ExtensionManager:
     def __init__(self, root, options, *, local=False):
         self.root, self.options, self.local = root, options, local
         self.file = root / "registry.json"
-        self.state = json.loads(self.file.read_text("utf8")) if self.file.exists() else {}
+        self.raw = self.file.read_bytes() if self.file.exists() else b"{}"
+        self.state = json.loads(self.raw)
         self.refresh()
 
     def refresh(self):
@@ -73,9 +76,24 @@ class ExtensionManager:
 
     def save(self):
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        write_private_file(self.file, json.dumps(self.state, ensure_ascii=False).encode())
+        with closing(sqlite3.connect(self.root/"registry.lock.sqlite3")) as lease:
+            lease.execute("BEGIN IMMEDIATE")
+            self.reload(conflict=True)
+            raw = json.dumps(self.state, ensure_ascii=False).encode()
+            write_private_file(self.file, raw)
+            self.raw = raw
+
+    def reload(self, conflict=False):
+        raw = self.file.read_bytes() if self.file.exists() else b"{}"
+        if self.raw != raw:
+            self.raw = raw
+            self.state = json.loads(raw)
+            self.refresh()
+            if conflict:
+                raise ValueError("扩展已被其他进程修改，请刷新")
 
     def defaults(self, project=None, session=None):
+        self.reload()
         scopes = self.state.get("scopes", {})
         for key in (f"session/{session}" if session else "", f"project/{project}" if project else "", "global"):
             if key and key in scopes:
@@ -156,9 +174,12 @@ class ExtensionManager:
             values["versions"] = {key: rev for key, rev in values.get("versions", {}).items()
                                   if rev != ident and key not in {"mcp/" + name for name in removed}}
             values["mcp_tools"] = [t for t in values["mcp_tools"] if t.partition("/")[0] not in removed]
+        prior = self.state.get("skill_history",{}).pop(item["name"],[]) if item["kind"]=="skills" else []
         packages.remove(item)
         self.save()
         self.refresh()
+        for entry in prior:
+            shutil.rmtree(self.root/"packages"/entry["id"], ignore_errors=True)
         remove_secret(item["key"])
         shutil.rmtree(self.root / "packages" / ident, ignore_errors=True)
 
