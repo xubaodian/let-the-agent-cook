@@ -23,6 +23,17 @@ SECRET = re.compile(r"(?i)(?:bearer\s+\S+|(?:token|secret|password|api[-_ ]?key|
 HOURS = 3 * 3600
 
 
+def redact(value):
+    # Mask fields before JSON encoding so a secret never consumes adjacent fields.
+    if isinstance(value, str):
+        return SECRET.sub("[redacted]", value)
+    if isinstance(value, dict):
+        return {k: redact(v) for k,v in value.items()}
+    if isinstance(value, list):
+        return [redact(v) for v in value]
+    return value
+
+
 def terms(text):
     words = re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", text.lower())
     return list(dict.fromkeys(token for w in words for token in (
@@ -218,16 +229,31 @@ class Learning:
                 pid=item["project_id"]
                 run=item["run_id"]
                 task=json.loads(item["request"])["task"][:3000]
+                if not pid:
+                    db.execute("UPDATE memory_jobs SET stage='global' WHERE run_id=?",(run,))
+                    return True
                 trace=[json.loads(r[0])["data"] for r in db.execute(
                     "SELECT event FROM events WHERE run_id=? AND json_extract(event,'$.type') "
-                    "IN ('tool.finished','run.steered') ORDER BY seq DESC LIMIT 24",(run,))]
+                    "IN ('tool.finished','run.steered') AND json_extract(event,'$.parent_run_id') IS NULL "
+                    "ORDER BY seq DESC LIMIT 24",(run,))]
+                for entry in trace:
+                    if "text" in entry:
+                        entry["text"]=entry["text"][:500]
                 material={"user":task,"tools":trace,"outcome":item["status"],"summary":(item["text"] or "")[:1800]}
                 origin="reflection"
                 evidence=[run]
                 guide="Reflect on this project task. Extract only durable, grounded changes. Do not copy the answer."
-                if not pid:
-                    db.execute("UPDATE memory_jobs SET stage='global' WHERE run_id=?",(run,))
-                    return True
+                plan=db.execute("SELECT event FROM events WHERE run_id=? AND json_extract(event,'$.type')="
+                                "'team.updated' ORDER BY seq DESC LIMIT 1",(run,)).fetchone()
+                if plan:
+                    board=json.loads(plan[0])["data"]
+                    material["plan"]=[{"task":s.get("task","")[:150],"status":s.get("status"),
+                                       "attempts":s.get("attempts",0),"after":s.get("after",[])}
+                                      for s in board.get("steps",[])[:24]]
+                    material["reported_checks"]=board.get("verified","")[:600]
+                    guide+=(" Only infer planning lessons from concrete corrections, retries or verification. "
+                            "For experience, record when it applies, what to do and how to check it. "
+                            "Reported checks are not independent confirmation.")
             elif options["due"]<=now:
                 pid=None
                 updates=[dict(r) for r in db.execute("""
@@ -249,10 +275,10 @@ class Learning:
             existing=[dict(r) for r in db.execute("SELECT v.id,kind,text,version FROM memory_versions v "
                 "WHERE project_id IS ? AND archived=0 AND version=(SELECT MAX(version) FROM memory_versions "
                 "WHERE id=v.id) ORDER BY seq DESC LIMIT 35",(pid,))]
-            payload=_json({"existing":existing,"material":material})
+            payload=_json(redact({"existing":existing,"material":material}))
         try:
             async with asyncio.timeout(90):
-                result=await self.complete(PROMPT+"\n"+guide,SECRET.sub("[redacted]",payload))
+                result=await self.complete(PROMPT+"\n"+guide,payload)
             batch=Batch.model_validate_json(result)
         except Exception:
             with self.store.connection() as db:

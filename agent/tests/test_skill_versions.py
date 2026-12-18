@@ -47,3 +47,20 @@ class SkillVersions(unittest.TestCase):
             execute("rollback","notes","v1")
             execute("disable","notes")
             execute("remove","notes")
+
+    def test_stale_proposals_and_approvals_preserve_other_writers(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        desktop=manager(root)
+        cli=manager(root)
+        v.propose(cli,{"SKILL.md":SKILL},"CLI")
+        with self.assertRaises(ValueError):
+            v.propose(desktop,{"SKILL.md":SKILL+b"desktop"},"Desktop")
+        self.assertEqual(v.describe(desktop),v.describe(cli))
+        with self.assertRaises(ValueError):
+            desktop.install({"SKILL.md":SKILL},"bypass")
+        v.publish(cli,"notes",1,"approve")
+        with self.assertRaises(ValueError):
+            v.publish(desktop,"notes",1,"reject")
+        desktop.save()
+        self.assertEqual(v.describe(manager(root)),v.describe(cli))
+        self.assertEqual(v.describe(desktop)["notes"][0]["state"],"active")

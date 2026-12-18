@@ -58,7 +58,10 @@ def mount(app, manager, store):
             scopes.pop(key, None)
         else:
             scopes[key] = snapshot(manager, body)
-        manager.save()
+        try:
+            manager.save()
+        except ValueError as error:
+            raise HTTPException(409, "扩展设置已变化，请刷新后重新选择。") from error
         return manager.public(project, session)
 
     @app.post("/v1/extensions/test")

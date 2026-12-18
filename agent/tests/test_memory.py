@@ -26,10 +26,16 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
                 db.execute("INSERT INTO sessions(id,project_id,name,updated_at) VALUES('s','p','A','now')")
             store.enqueue(Job("r","发布前检查 api_key=123456789",(),"m",None,"s"),None)
             store.claim()
+            from agent_cook.events.journal import RunEvents
+            root=RunEvents(store.append,run_id="r")
+            root.child().emit("run.steered",text="private peer message")
+            root.emit("team.updated",steps=[dict(task="check",attempts=2,status="done")],verified="version matches")
             store.finish("r","succeeded",result=RunResult("r","done"))
             worker=Learning(RunStore(Path(tmp)),respond)
             self.assertTrue(await worker.step())
             self.assertNotIn("123456789",requests[0])
+            self.assertNotIn("private peer message",requests[0])
+            self.assertEqual(json.loads(requests[0])["material"]["plan"][0]["attempts"],2)
             with store.connection() as db:
                 self.assertFalse(recall(db,"other","发布"))
                 self.assertFalse(recall(db,"p","香蕉"))

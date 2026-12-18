@@ -106,3 +106,90 @@ class ProjectTests(unittest.IsolatedAsyncioTestCase):
                 await c.post(f"projects/{project}/tasks/{third['id']}/start?planning=true")
                 self.assertEqual(restore(store,store.claim(),RunControl()),{})
                 self.assertEqual({t["status"] for t in home["tasks"]},{"review","blocked","todo"})
+
+    async def test_project_to_worker_to_verified_download(self):
+        import asyncio
+        import json
+        from contextlib import asynccontextmanager
+
+        import httpx
+
+        from agent_cook.core.run import run_agent
+        from agent_cook.core.types import AgentSpec
+        from agent_cook.model.client import ModelTurn
+        from agent_cook.server.app import create_app
+        from agent_cook.state.session import Message
+        from agent_cook.tools.artifacts import ArtifactExporter
+        from agent_cook.tools.spec import ToolCall
+        from agent_cook.tools.workspace import workspace_tools
+
+        class Box(dict):
+            async def request(self, operation, args):
+                if operation != "write_file":
+                    raise ValueError(operation)
+                self[args["path"]] = args["content"].encode()
+                return {"written": True}
+
+            async def get_file(self, name):
+                return self[name]
+
+            async def put_file(self, name, data):
+                self[name] = data
+
+        class Factory:
+            @asynccontextmanager
+            async def open(self, run_id):
+                yield Box()
+
+        def invoke(n, tool, **arguments):
+            call = ToolCall(str(n), tool, json.dumps(arguments))
+            return ModelTurn(Message("assistant", None, (call,)), "tool_calls")
+
+        class Model:
+            async def next_turn(self, *, messages, **kwargs):
+                n = 1 + sum(m.role == "assistant" for m in messages)
+                if "isolated worker" in messages[0].content:
+                    if n == 1:
+                        return invoke(n, "write_file", path="report.md", content="checked")
+                elif n == 1:
+                    return invoke(n, "team", action="plan", steps=[
+                        dict(id="draft", owner="worker", task="Draft report", outputs=["report.md"])
+                    ])
+                elif n == 2:
+                    return invoke(n, "team", action="wait")
+                elif n == 3:
+                    return invoke(n, "submit_results", paths=["team-results/draft/1/report.md"])
+                elif n == 4:
+                    return invoke(n, "team", action="verify", text="Report submitted")
+                return ModelTurn(Message("assistant", "finished"), "stop")
+
+        async def execute(job, files, events, directory):
+            tools, names = workspace_tools(ArtifactExporter(directory))
+            return await run_agent(
+                AgentSpec(job.model, planning=job.planning, tool_names=names, max_model_turns=7),
+                job.task, model=Model(), sandbox_factory=Factory(), input_files=files, tools=tools,
+                events=events, session=events.control.history,
+            )
+
+        with TemporaryDirectory() as tmp:
+            app = create_app(Path(tmp), token="t", execute=execute, chat_default="m", workspace=True)
+            async with app.router.lifespan_context(app), httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test/v1/",
+                headers={"Authorization": "Bearer t"},
+            ) as client:
+                pid = (await client.post("projects", json={"name": "Test"})).json()["id"]
+                base = f"projects/{pid}"
+                card = (await client.post(base+"/tasks", json={"title": "Write a report"})).json()["id"]
+                started = (await client.post(f"{base}/tasks/{card}/start?planning=true")).json()
+                run = started["run_id"]
+                stream = await asyncio.wait_for(client.get(f"runs/{run}/events"), 6)
+                events = [json.loads(s[6:]) for s in stream.text.splitlines() if s.startswith("data: ")]
+                self.assertEqual(events[-1]["type"], "run.completed", stream.text[-1500:])
+                boards = [e["data"] for e in events if e["type"] == "team.updated"]
+                self.assertEqual(boards[-1]["verified"], "Report submitted")
+                history = (await client.get("sessions/"+started["session_id"])).json()[0]
+                self.assertTrue(history["planning"])
+                artifact, = history["artifacts"]
+                data = await client.get(f"runs/{run}/artifacts/"+artifact["id"])
+                self.assertEqual(data.content, b"checked")
+                self.assertEqual((await client.get(base+"/home")).json()["tasks"][0]["status"], "review")

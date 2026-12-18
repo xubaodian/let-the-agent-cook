@@ -93,10 +93,10 @@ def project_files(store, cfg):
     return checked(files)
 
 
-def defaults(store, project):
+def defaults(store, project, session=None):
     manager = store.extension_manager
     if manager:
-        values, _ = manager.defaults(project)
+        values, _ = manager.defaults(project,session)
         if manager.local or "versions" in values:
             return values
     return None
@@ -123,7 +123,7 @@ def launch(db,store,key,card,models,image,planning):
         task += "\n关联目标：" + goal[0]
     run = uuid4().hex
     try:
-        store.enqueue_in(db, Job(run,task,(),model,image,sid,defaults(store,key),planning), None)
+        store.enqueue_in(db, Job(run,task,(),model,image,sid,defaults(store,key,sid),planning), None)
     except (ConflictingRun, ValueError):
         raise HTTPException(409, "请恢复会话或等待正在执行的任务。") from None
     db.execute("UPDATE cards SET session_id=?,run_id=?,status='running',updated=? WHERE id=?",
