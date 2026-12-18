@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +20,7 @@ from agent_cook.core.types import AgentRunError, RunResult
 from agent_cook.events.control import RunControl
 from agent_cook.server.automations import Scheduler
 from agent_cook.server.personal import Personal
+from agent_cook.server.connectors import Connectors
 from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
@@ -133,7 +135,8 @@ def create_app(
         store.local = LocalBridge(store, local_workspace)
     queue = RunQueue(store, execute)
     scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
-    personal = Personal(store, queue, chat_default)
+    embedded = local_workspace is not None and os.getenv("AGENT_COOK_DESKTOP_READY") == "port-v1"
+    personal = Personal(store, queue, chat_default, Connectors(directory, desktop=embedded))
     bearer = HTTPBearer(auto_error=False)
 
     @asynccontextmanager

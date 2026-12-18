@@ -608,7 +608,7 @@ def _serve(args, catalog: ModelCatalog) -> int:
         workspace=factory is not None, reclaim=factory.reclaim if isinstance(factory, DockerSandboxFactory) else None,
     )
     # Authorization codes and OAuth state travel through the callback query string.
-    logging_options = {"access_log": False} if os.getenv("AGENT_COOK_GOOGLE_REDIRECT_URI") else {}
+    logging_options = {"access_log": False} if args.local or os.getenv("AGENT_COOK_GOOGLE_REDIRECT_URI") else {}
     if args.local and args.port == 0 and os.environ.pop("AGENT_COOK_DESKTOP_READY", "") == "port-v1":
         # Emit only the OS-assigned port after the listener and lifespan are ready.
         # Never infer readiness from a localized or colorized Uvicorn log message.

@@ -153,3 +153,8 @@ dialog:has(.panel){width:min(560px,94vw)}
 .pairing form { display:grid;gap:15px }
 .pairing .row { flex-wrap:wrap;gap:8px }
 .pairing a { color:inherit }
+
+.location-card{padding:14px 16px;margin-bottom:18px;border-radius:14px;background:var(--paper);border:1px solid var(--line)}
+.location-card .row{flex-wrap:wrap;justify-content:space-between}
+.location-card label{display:flex;align-items:center}
+.location-card p{margin:8px 0 12px;font-size:13px}
