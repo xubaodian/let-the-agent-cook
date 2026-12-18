@@ -64,3 +64,27 @@ export function RemoteSettings(){
     <a target="_blank" rel="noreferrer" href="https://github.com/xubaodian/let-the-agent-cook/tree/main/deploy">部署自己的服务 ↗</a>
   </section>
 }
+
+type Background={background:boolean;login:boolean;packaged:boolean}
+export function AssistantLocation({configure}:{configure:()=>void}){
+  const [state,update]=useState<Background>()
+  const [error,warn]=useState("")
+  const [busy,lock]=useState(false)
+  async function change(params:Partial<Background>={}){
+    lock(true);warn("")
+    try{update(await call<Background>("background",params))}
+    catch(e){warn((e as Error).message)}finally{lock(false)}
+  }
+  useEffect(()=>{change()},[])
+  return <div className="location-card">
+    <div className="row"><strong><i/> 本机运行</strong><RemoteButton configure={configure}/></div>
+    <p>{state?.background?"关窗后可从系统托盘恢复。":"关闭主窗口将停止本机助理。"}休眠或关机时暂停，恢复后每个过期计划补跑一次。</p>
+    {state&&<div className="row">
+      <label><input type="checkbox" disabled={busy} checked={state.background}
+        onChange={e=>change({background:e.target.checked})}/>关闭窗口后保持运行</label>
+      {state.packaged&&<label><input type="checkbox" disabled={busy} checked={state.login}
+        onChange={e=>change({login:e.target.checked})}/>登录时启动</label>}
+    </div>}
+    {error&&<p role="alert">{error}</p>}
+  </div>
+}

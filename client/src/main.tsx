@@ -9,7 +9,7 @@ import {active, api, upload, versions, type Asset, type Features, type Models, t
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
 import "./style.css"
-import {RemoteButton,RemoteSettings} from "./Remote"
+import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
 import {Desktop,desktop} from "./Setup"
 
@@ -170,7 +170,6 @@ function App({settings}:{settings?:()=>void}){
       <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
-      {desktop&&<RemoteButton configure={()=>show("remote")}/>}
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
         {projects.filter(p=>archive||!p.archived).map(p=><div key={p.id} className="tree">
@@ -238,7 +237,8 @@ function App({settings}:{settings?:()=>void}){
     }}/>}
     {modal==="remote"&&<Dialog title="远程助理" close={()=>show("")}><RemoteSettings/></Dialog>}
     {modal==="personal"&&<Dialog title={remoteDesktop?"远程个人助理":"个人助理"} close={()=>show("")}>
-      {desktop&&<p>本机仅在应用打开时检查。<button className="accent" onClick={()=>show("remote")}>连接常驻服务</button></p>}
+      {desktop&&<AssistantLocation configure={()=>show("remote")}/>}
+      {remoteDesktop&&<p>当前使用远程服务器。关闭此窗口即可返回本机，服务器会继续运行。</p>}
       <Personal projects={projects} visit={jump}/></Dialog>}
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations projects={projects} project={project} visit={jump}/></Dialog>}

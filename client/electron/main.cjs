@@ -1,6 +1,7 @@
 const {app,BrowserWindow,ipcMain,net,protocol,session,shell}=require("electron")
 const path=require("node:path")
 const {pathToFileURL}=require("node:url")
+const background=require("./background.cjs")
 const runtime=require("./runtime.cjs")
 const remote=require("./remote.cjs")
 const page="cook://desktop/"
@@ -48,6 +49,7 @@ async function command(event,input){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
       event.senderFrame.url!==page)throw Error("Invalid renderer")
   switch(input.action){
+    case "background":return background.configure(input)
     case "remoteStatus":return remote.status()
     case "remoteConnect":return remote.pair(input)
     case "remoteForget":return remote.forget()
@@ -65,7 +67,7 @@ async function command(event,input){
       return update
     case "install":
       if(updater&&update.state==="ready"){
-        await runtime.idle();await runtime.stop();updater.quitAndInstall(false,true)
+        await runtime.idle();await runtime.stop();background.prepareQuit();updater.quitAndInstall(false,true)
       }
       return update
     default:return runtime.execute(input)
@@ -82,6 +84,7 @@ async function open(){
   session.defaultSession.setPermissionRequestHandler((wc,permission,done,details)=>{
     done(wc===win.webContents&&permission==="notifications"&&details.isMainFrame&&wc.getURL()===page)
   })
+  background.attach(win)
   win.on("closed",()=>{app.quit()})
   win.webContents.on("will-navigate",e=>e.preventDefault())
   win.webContents.setWindowOpenHandler(({url})=>{
@@ -91,10 +94,10 @@ async function open(){
   await win.loadURL(page)
   try{configureUpdates()}catch{setUpdate("error")}
 }
-app.on("cook-crash",()=>{if(!win.isDestroyed())win.webContents.send("service-lost")})
+app.on("cook-crash",()=>{if(!win.isDestroyed()){background.show();win.webContents.send("service-lost")}})
 if(!app.requestSingleInstanceLock())app.quit()
 else{
-  app.on("second-instance",()=>win?.focus())
+  app.on("second-instance",background.show)
   app.whenReady().then(open).catch(err=>{require("electron").dialog.showErrorBox("无法打开 Agent Cook",err.message);app.quit()})
 }
 app.on("window-all-closed",()=>app.quit())

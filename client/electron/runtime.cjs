@@ -61,7 +61,7 @@ async function inspect(){
   for(const candidate of candidates()){
     try{
       const data=await bridge(candidate,{action:"status"})
-      if(data.protocol!==1||data.ready!=="port-v1")continue
+      if((candidate.id&&!data.personal_local)||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}

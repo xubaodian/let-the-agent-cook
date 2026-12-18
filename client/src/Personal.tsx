@@ -7,7 +7,7 @@ type Rule={waiting?:number;id:string;goal_id:string;keyword:string;source:string
 type Item={reminder?:string;id:string;mode:string;title:string;detail:string;link:string;text?:string;session_id?:string;closed:number;follow_at?:string}
 type Draft={id:string;item:string;recipient:string;subject:string;body:string;expires:string;status:string;digest:string}
 type Dashboard={memories?:Goal[];goals:Goal[];rules:Rule[];items:Item[];drafts:Draft[];
-  connections:{google:boolean;oauth:boolean;github:boolean;recipients:string[]}}
+  connections:{local?:boolean;manageGoogle?:boolean;manageGitHub?:boolean;temporary?:boolean;locked?:boolean;google:boolean;oauth:boolean;github:boolean;recipients:string[]}}
 const labels:Record<string,string>={notify:"只提醒",suggest:"整理建议",prepare:"起草邮件",semantic:"按描述主动筛选"}
 const states:Record<string,string>={pending:"待批准",sent:"已发送",sending:"发送中",unknown:"结果未知，请核对发件箱",rejected:"已拒绝",expired:"已过期"}
 const when=(t?:string)=>t?new Date(t).toLocaleString():""
@@ -44,6 +44,14 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
       if(path==="watches")choose("notify")
       if(path.endsWith("/draft"))select(3)
     }
+  }
+  async function saveCredential(e:FormEvent<HTMLFormElement>,path:string){
+    e.preventDefault()
+    const form=e.currentTarget
+    const values=Object.fromEntries(new FormData(form))
+    form.reset()
+    link("")
+    if(await update("connections/"+path,values,"PUT")&&path==="google/client")await authorize()
   }
   async function authorize(){
     try{
@@ -152,14 +160,28 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
       </section>)}
     </>}
     {tab===4&&<>
+      {c.local&&<p>{c.locked?"系统凭据库已锁定，请解锁后重启。":c.temporary?"凭据仅在本次运行中生效，重启服务后需要重新连接。":"本机连接优先使用系统凭据库。换账号前请先移除该账号的关注规则。"}</p>}
       <section><b>Google · {c.google?"已配置":"未连接"}</b>
         <p>读取 Gmail 和日历。{c.recipients.length?"服务端已允许向指定地址审批发送。":"服务端未开放邮件发送。"}</p>
         {c.oauth?c.google?<button onClick={()=>confirm("停止使用本地授权？如需撤销授权，请到 Google 账户中处理。")&&
-          update("connections/google",{},"DELETE")}>断开连接</button>:
-          auth?<a href={auth} target="_blank" rel="noreferrer">打开 Google 授权页面 <ExternalLink/></a>:
-            <button className="accent" onClick={authorize}>连接 Google</button>:<p>由服务端环境变量管理。OAuth 配置见部署文档。</p>}
+          (link(""),update("connections/google",{},"DELETE"))}>断开连接</button>:
+          auth?<><a href={auth} target="_blank" rel="noreferrer">打开 Google 授权页面 <ExternalLink/></a>
+            <button onClick={authorize}>重新生成链接</button></>:
+            <button className="accent" onClick={authorize}>连接 Google</button>:c.manageGoogle?
+            <form onSubmit={e=>saveCredential(e,"google/client")}>
+              <p>在 Google Cloud 中启用 Gmail 和 Calendar API，创建桌面应用 OAuth 客户端。</p>
+              <label>客户端 ID<input name="client_id" required autoComplete="off"/></label>
+              <label>客户端密钥<input name="secret" required type="password" autoComplete="off"/></label>
+              <button disabled={busy||c.locked} className="accent">保存并准备授权</button>
+            </form>:<p>由服务端环境变量管理。OAuth 配置见部署文档。</p>}
+        {c.manageGoogle&&c.oauth&&!c.google&&<button disabled={busy} onClick={()=>{link("");update("connections/google",{},"DELETE")}}>清除客户端配置</button>}
       </section>
-      <section><b>GitHub · {c.github?"已配置":"未连接"}</b><p>读取通知。仅在服务端设置 AGENT_COOK_GITHUB_TOKEN。</p></section>
+      <section><b>GitHub · {c.github?"已配置":"未连接"}</b>{c.manageGitHub?c.github?
+        <button disabled={busy} onClick={()=>update("connections/github",{},"DELETE")}>断开 GitHub</button>:
+        <form onSubmit={e=>saveCredential(e,"github")}>
+          <label>GitHub Token<input name="token" type="password" autoComplete="off" required placeholder="需有读取通知的权限"/></label>
+          <button className="accent" disabled={busy||c.locked}>验证并连接 GitHub</button>
+        </form>:<p>通过环境变量 AGENT_COOK_GITHUB_TOKEN 管理。</p>}</section>
       <button onClick={load}><RefreshCw/>刷新状态</button>
     </>}
   </div>

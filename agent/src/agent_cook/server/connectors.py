@@ -13,7 +13,9 @@ from time import monotonic
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+
+from agent_cook.server.desktop_connections import DesktopConnections, GitHubToken, GoogleClient, credential
 from fastapi.responses import PlainTextResponse
 
 from agent_cook.settings import write_private_file
@@ -37,7 +39,7 @@ def encode(data):
 
 
 class Connectors:
-    def __init__(self, directory, transport=None):
+    def __init__(self, directory, transport=None, *, desktop=False):
         self.path = directory / "google.refresh"
         self.transport = transport
         self.lock = asyncio.Lock()
@@ -47,10 +49,21 @@ class Connectors:
         self.secret = os.getenv("AGENT_COOK_GOOGLE_CLIENT_SECRET")
         self.redirect = os.getenv("AGENT_COOK_GOOGLE_REDIRECT_URI", "")
         self.github = os.getenv("AGENT_COOK_GITHUB_TOKEN")
+        self.desktop = DesktopConnections(directory) if desktop else None
+        self.manage_google = bool(desktop and not (self.client_id or self.secret or self.redirect
+                                                   or os.getenv("AGENT_COOK_GOOGLE_REFRESH_TOKEN")))
+        self.manage_github = bool(desktop and not self.github)
+        if self.manage_google:
+            self.client_id = self.desktop.data.get("client_id")
+            self.secret = self.desktop.data.get("secret")
+        if self.manage_github:
+            self.github = self.desktop.data.get("github")
         self.recipients = sorted({s.strip() for s in os.getenv("AGENT_COOK_MAIL_TO", "").split(",")
                                   if ADDRESS.fullmatch(s.strip())})
 
     def grant(self):
+        if self.manage_google:
+            return self.desktop.data.get("grant")
         if os.getenv("AGENT_COOK_GOOGLE_REFRESH_TOKEN"):
             return os.environ["AGENT_COOK_GOOGLE_REFRESH_TOKEN"]
         return self.path.read_text(encoding="ascii").strip() if self.path.is_file() else None
@@ -65,8 +78,11 @@ class Connectors:
             url.scheme == "https" or (url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost"))
         )
         return {
+            **({"local": True, "manageGoogle": self.manage_google, "manageGitHub": self.manage_github,
+                "temporary": bool(self.desktop.data and not self.desktop.persisted), "locked": self.desktop.locked}
+               if self.desktop else {}),
             "google": bool(self.client_id and self.secret and self.grant()),
-            "oauth": bool(valid and self.client_id and self.secret and not os.getenv("AGENT_COOK_GOOGLE_REFRESH_TOKEN")),
+            "oauth": bool((valid or self.manage_google) and self.client_id and self.secret and not os.getenv("AGENT_COOK_GOOGLE_REFRESH_TOKEN")),
             "github": bool(self.github), "recipients": self.recipients,
         }
 
@@ -74,12 +90,50 @@ class Connectors:
         return httpx.AsyncClient(transport=self.transport, timeout=20, follow_redirects=False, trust_env=False)
 
     def mount(self, app):
+        if self.manage_github:
+            @app.put("/v1/connections/github")
+            async def github(body: GitHubToken):
+                token = credential(body.token)
+                try:
+                    async with self.client() as client:
+                        response = await client.get("https://api.github.com/notifications", params={"per_page": 1},
+                                                    headers={"Authorization": "Bearer " + token})
+                        response.raise_for_status()
+                except httpx.HTTPError:
+                    raise HTTPException(409, "无法读取 GitHub 通知，请检查网络和令牌权限。") from None
+                self.desktop.update(github=token)
+                self.github = token
+                return self.status()
+
+            @app.delete("/v1/connections/github")
+            async def remove_github():
+                self.desktop.update(github=None)
+                self.github = None
+                return self.status()
+
+        if self.manage_google:
+            @app.put("/v1/connections/google/client")
+            async def configure(body: GoogleClient):
+                secret = credential(body.secret)
+                async with self.lock:
+                    if self.grant():
+                        raise HTTPException(409, "请先断开当前 Google 账号。")
+                    self.desktop.update(client_id=body.client_id, secret=secret)
+                    self.client_id, self.secret = body.client_id, secret
+                    self.pending = None
+                return self.status()
+
         @app.get("/v1/connections")
         async def status():
             return self.status()
 
         @app.post("/v1/connections/google")
-        async def start():
+        async def start(request: Request):
+            if self.manage_google:
+                server = request.scope.get("server")
+                if not server or server[0] != "127.0.0.1" or not server[1]:
+                    raise HTTPException(409, "本机回调不可用。")
+                self.redirect = f"http://127.0.0.1:{server[1]}/oauth/google"
             if not self.status()["oauth"]:
                 raise HTTPException(409, "请配置服务端 OAuth 客户端和回调地址。")
             state = secrets.token_urlsafe(32)
@@ -102,7 +156,11 @@ class Connectors:
                 raise HTTPException(409, "请在服务端移除环境变量。")
             self.pending = None
             async with self.lock:
-                self.path.unlink(missing_ok=True)
+                if self.manage_google:
+                    self.desktop.update(grant=None, client_id=None, secret=None)
+                    self.client_id = self.secret = None
+                else:
+                    self.path.unlink(missing_ok=True)
                 self.access = None
             return {"google": False}
 
@@ -126,7 +184,10 @@ class Connectors:
                     })
                     r.raise_for_status()
                     grant = r.json()["refresh_token"]
-                    write_private_file(self.path, grant.encode("ascii"))
+                    if self.manage_google:
+                        self.desktop.update(grant=grant)
+                    else:
+                        write_private_file(self.path, grant.encode("ascii"))
                     self.access = None
             except (httpx.HTTPError, KeyError, ValueError, OSError):
                 raise HTTPException(502, "Could not save the Google grant. Reconnect to retry.") from None
