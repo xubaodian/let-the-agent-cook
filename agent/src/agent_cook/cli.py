@@ -604,7 +604,9 @@ def _serve(args, catalog: ModelCatalog) -> int:
         override = {}
         if job.extensions is not None and not (control and control.restricted):
             try:
-                override = manager.resolve(job.extensions)
+                from agent_cook.extensions.versions import pinned
+                manager.reload()
+                override = pinned(manager,job.extensions)
             except ValueError as error:
                 raise AgentRunError("请检查任务的扩展授权。" + str(error)) from error
         return await run_task(
@@ -668,6 +670,9 @@ def main(argv: list[str] | None = None) -> int:
         if is_revision(revision):
             with version_lease(installation_directory(), revision):
                 return main(words)
+    if words[:1] == ["skill"]:
+        from agent_cook.extensions.versions import main as skill_cli
+        return skill_cli(words[1:])
     if words == ["__desktop"]:
         from agent_cook.desktop import main as desktop
         return desktop()

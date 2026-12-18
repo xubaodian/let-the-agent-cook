@@ -75,3 +75,24 @@ agent-cook exec "用英文写一封简短邮件，邀请同事参加周五的项
 ```
 
 [核心实现](docs/architecture.md) · [站点与案例回放](../site/README.md) · [更多示例](examples/README.md) · [工作区工具](docs/workspace-tools.md) · [插件扩展](docs/plugins.md) · [HTTP 服务](docs/server.md)
+
+### 创建和管理技能
+
+内置 skill-creator 可以根据任务经验生成并测试一个独立的技能草稿。提交的 `.skill.zip` 可在本地桌面交付卡中送审，也可从扩展中心提交新版。校验脚本改编自 anthropics/skills 的 skill-creator，目录包含 Apache-2.0 许可。沙箱只制作交付包，不能持有宿主的安装令牌。
+
+以下命令在宿主终端使用。管理目录跟随配置文件，指定配置时把 `--config PATH` 放在 skill 之后、子命令之前。
+
+```sh
+agent-cook skill list
+agent-cook skill install ./notes
+agent-cook skill enable notes
+agent-cook skill update notes ./revised/notes
+agent-cook skill history notes
+agent-cook skill diff notes v1 v2
+agent-cook skill approve notes v2
+agent-cook skill rollback notes v1
+agent-cook skill disable notes
+agent-cook skill remove notes
+```
+
+install 是用户直接安装，不自动启用。propose 可接收新技能或更新，update 要求已安装同名技能。支持本地目录、Markdown、ZIP 或公开 GitHub 目录。用 v0 做空白基线。审批可用 reject 拒绝。批准和回滚会切换所有已经选择该技能的交互范围，定时任务仍绑定授权版本。内置技能请换新名字派生。删除扩展包会清理所有历史版本。远程服务仍由部署者安装。

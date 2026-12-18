@@ -1,3 +1,4 @@
+import {SkillVersions} from "./SkillVersions"
 import {useEffect, useState, type FormEvent} from "react"
 import {Check, Plug, Trash2} from "lucide-react"
 import {api} from "./api"
@@ -77,7 +78,7 @@ function encoded(file:File){
     reader.readAsDataURL(file)
   })
 }
-function Install({install}:{install:(load:()=>Promise<unknown>)=>void}){
+function Install({install,draft=false}:{draft?:boolean;install:(load:()=>Promise<unknown>)=>void}){
   const [method,set]=useState("folder")
   const [transport,select]=useState("streamable-http")
   function submit(e:FormEvent<HTMLFormElement>){
@@ -134,7 +135,7 @@ function Install({install}:{install:(load:()=>Promise<unknown>)=>void}){
       </>}
     </>}
     <small>仅导入可信包。命令可能在本机执行，密钥请放在 headers 或 env 中。导入后需另行勾选并保存。</small>
-    <button className="solid">导入扩展</button>
+    <button className="solid">{draft?"保存草稿":"导入扩展"}</button>
   </form>
 }
 
@@ -147,6 +148,7 @@ export function Extensions({project,session,draft,chat,setDraft}:Props){
   const [message,info]=useState("")
   const [error,warn]=useState("")
   const [adding,add]=useState(false)
+  const [version,updateVersion]=useState(false)
   const pending=scope==="session"&&!session
   const path="extensions?"+new URLSearchParams({
     project:scope==="global"?"":project,session:scope==="session"?session:""
@@ -182,15 +184,19 @@ export function Extensions({project,session,draft,chat,setDraft}:Props){
         <option value="global">全局</option>{project&&<option value="project">当前项目</option>}
         <option value="session">{session?"当前会话":"下一个新会话"}</option>
       </select></label>
-      {data?.local&&<button className="accent" onClick={()=>add(!adding)}>{adding?"返回列表":"添加扩展"}</button>}</div>
+      {data?.local&&<button className="accent" onClick={()=>{updateVersion(false);add(!adding)}}>{adding?"返回列表":"添加扩展"}</button>}</div>
       {error&&<p role="alert">{error}</p>}{message&&<p role="status"><Check/>{message}</p>}
       {busy&&<p>正在处理…</p>}
-      {data&&value&&(adding?<Install install={read=>act(async()=>{
-        await api("extensions/install",await read())
-        add(false);await refresh();info("已导入。请在列表选择并保存。")
+      {data&&value&&(adding?<Install draft={version} install={read=>act(async()=>{
+        await api("extensions/install"+(version?"?draft=true":""),await read())
+        add(false);await refresh();info(version?"草稿已保存，请比较版本并审批。":"已导入。请在列表选择并保存。")
       })}/>:<>
         <p>{data.local?"本机":"服务端"} · {pending&&draft?"新会话":scopeName(data.scope)}设置 · {summary(value)}</p>
         {!data.local&&<small>由部署者安装扩展，此处仅能选择已开放的能力。</small>}
+        {data.local&&!chat&&<>
+          <button onClick={()=>{updateVersion(true);add(true)}}>提交 Skill 新版本或草稿</button>
+          <SkillVersions reload={refresh}/>
+        </>}
         <Choices data={data} value={value} change={change} probe={probe}/>
         {data.packages.length>0&&<details><summary>管理已导入的扩展</summary>
           {data.packages.map(item=><div className="row ex-item" key={item.id}>

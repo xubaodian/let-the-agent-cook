@@ -78,8 +78,46 @@ def mount(app, manager, store):
     if not manager.local:
         return
 
+    from agent_cook.extensions import versions
+
+    @app.get("/v1/skills/versions")
+    async def history():
+        manager.reload()
+        return versions.describe(manager)
+
+    @app.get("/v1/skills/{name}/{version}/diff")
+    async def diff(name:str,version:int):
+        manager.reload()
+        try:
+            before=versions.active(manager,name)
+            item=versions.get(manager,name,version)
+            left=versions.files(manager,before)
+            right=versions.files(manager,item)
+            output=[]
+            size=0
+            for line in versions.diff(left,right):
+                size+=len(line)+1
+                if size>256000:
+                    raise HTTPException(413,"差异过大，请使用本地 CLI 检查")
+                output.append(line)
+            return {"base":before["id"] if before else "", "id":item["id"],"text":"\n".join(output)}
+        except (OSError,ValueError):
+            raise HTTPException(404,"请检查版本") from None
+
+    @app.post("/v1/skills/{name}/{version}/publish")
+    async def publish(name:str,version:int,base:str,ident:str,action:str):
+        manager.reload()
+        try:
+            active=versions.active(manager,name)
+            if (active["id"] if active else "")!=base or versions.get(manager,name,version)["id"]!=ident:
+                raise ValueError
+            versions.publish(manager,name,version,action)
+        except (OSError,ValueError):
+            raise HTTPException(409,"版本发生变化，请重新核对") from None
+        return {"ok":True}
+
     @app.post("/v1/extensions/install", status_code=201)
-    async def install(request: Request):
+    async def install(request: Request, draft: bool=False):
         raw = bytearray()
         async for chunk in request.stream():
             raw.extend(chunk)
@@ -89,6 +127,10 @@ def mount(app, manager, store):
             body = json.loads(raw)
             source = body.get("github")
             files = await github_archive(source) if source else await asyncio.to_thread(unpack, body)
+            manager.reload()
+            if draft:
+                name,v=versions.propose(manager,files,source or "本机草稿")
+                return {"name":name,"version":v}
             manager.install(files, source or "本机")
         except httpx.HTTPError:
             raise HTTPException(422, "请检查公开仓库地址与网络。") from None

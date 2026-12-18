@@ -113,7 +113,7 @@ class ExamplePluginsTest(unittest.TestCase):
         referenced = tuple(name for plugin in plugins for name in plugin.skill_refs)
         catalog = SkillCatalog((), include_bundled=True, required=referenced)
         self.assertEqual(set(catalog.names), {
-            "data-analysis", "research-synthesis", "brief", "pptx", "static-site", "image-assets",
+            "data-analysis", "research-synthesis", "brief", "pptx", "static-site", "image-assets", "skill-creator",
         })
         staged = catalog.workspace_files({}, extra_trees=tuple(tree for plugin in plugins for tree in plugin.files))
         self.assertTrue(all(f"{name}/SKILL.md" in staged for name in catalog.names))
