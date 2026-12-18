@@ -223,6 +223,8 @@ class RunStore:
         )
         if changed.rowcount != 1:
             return
+        from agent_cook.server.memory import capture
+        capture(db,run_id,status)
         db.execute("UPDATE cards SET status=?,updated=? WHERE run_id=? AND status='running'",
                    ({"succeeded":"review","cancelled":"cancelled"}.get(status,"blocked"), stamp, run_id))
         if event is None:

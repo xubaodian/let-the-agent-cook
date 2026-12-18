@@ -115,6 +115,9 @@ async def run_task(
             if image_model is not None:
                 image_tool = register_image_tool(registry, OpenRouterImageGenerator(client, image_model))
                 tool_names = (*tool_names, image_tool)
+        if events.control and events.control.memory:
+            events.control.memory(registry)
+            tool_names += ("memory",)
         servers = mcp_servers + tuple(
             server for plugin in plugins if mcp_tools is not None or plugin.connect_mcp_by_default
             for server in plugin.mcp_servers

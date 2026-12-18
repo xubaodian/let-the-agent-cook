@@ -138,13 +138,25 @@ def mount(app, store):
                 "SELECT 1 FROM projects WHERE id=? AND archived=0", (body.project_id,),
             ).fetchone():
                 raise HTTPException(404, "项目不存在或已归档。")
-            db.execute("INSERT INTO memories VALUES (?,?,?)", (key, body.text, body.project_id))
+            from agent_cook.server.memory import Change, validate, revise
+            change = Change(text=body.text, kind="preference")
+            try:
+                validate(db, body.project_id, change)
+            except ValueError as error:
+                raise HTTPException(422,str(error)) from None
+            revise(db, body.project_id, change, "user", [], key=key)
         return {"id": key}
 
     @app.delete("/v1/memories/{key}")
     async def forget(key: str):
         with store.connection(write=True) as db:
+            from agent_cook.server.memory import index
             db.execute("DELETE FROM memories WHERE id=?", (key,))
+            db.execute("DELETE FROM memory_versions WHERE id=?", (key,))
+            db.execute("DELETE FROM memory_stats WHERE id=?", (key,))
+            db.execute("DELETE FROM memory_proposals WHERE id IN (SELECT p.id FROM memory_proposals p,"
+                       "json_each(p.payload,'$.targets') t WHERE t.key=?)", (key,))
+            index(db,key,None)
         return {"id": key}
 
     @app.post("/v1/findings/{item}/reminder")

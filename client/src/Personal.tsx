@@ -1,3 +1,4 @@
+import {Memories} from "./Memories"
 import {useEffect,useState,type FormEvent} from "react"
 import {ExternalLink,RefreshCw,Check,MailCheck} from "lucide-react"
 import {api,type Project} from "./api"
@@ -6,7 +7,7 @@ type Goal={id:string;text:string;project_id:string|null;deadline?:string}
 type Rule={waiting?:number;id:string;goal_id:string;keyword:string;source:string;mode:string;checked?:string;error?:string}
 type Item={reminder?:string;id:string;mode:string;title:string;detail:string;link:string;text?:string;session_id?:string;closed:number;follow_at?:string}
 type Draft={id:string;item:string;recipient:string;subject:string;body:string;expires:string;status:string;digest:string}
-type Dashboard={memories?:Goal[];goals:Goal[];rules:Rule[];items:Item[];drafts:Draft[];
+type Dashboard={learning?:boolean;memories?:Goal[];goals:Goal[];rules:Rule[];items:Item[];drafts:Draft[];
   connections:{local?:boolean;manageGoogle?:boolean;manageGitHub?:boolean;temporary?:boolean;locked?:boolean;google:boolean;oauth:boolean;github:boolean;recipients:string[]}}
 const labels:Record<string,string>={notify:"只提醒",suggest:"整理建议",prepare:"起草邮件",semantic:"按描述主动筛选"}
 const states:Record<string,string>={pending:"待批准",sent:"已发送",sending:"发送中",unknown:"结果未知，请核对发件箱",rejected:"已拒绝",expired:"已过期"}
@@ -146,7 +147,8 @@ export function Personal({projects,visit}:{projects:Project[];visit:(id:string)=
         </>}
       </section>)}
     </>}
-    {tab===5&&<>
+    {tab===5&&data.learning&&<Memories projects={projects}/>}
+    {tab===5&&!data.learning&&<>
       <p>把希望助理记住的偏好写在这里。普通任务会使用最近 12 条适用的记忆。外部资料审阅不读取这些内容。删除后不再注入新请求，已有会话记录保留。</p>
       <form onSubmit={e=>submit(e,"memories")}>
         <label>偏好或背景<textarea required name="text" maxLength={750} placeholder="例如，周报先给结论，再列风险和负责人。"/></label>
