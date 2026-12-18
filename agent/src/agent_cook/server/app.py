@@ -114,6 +114,8 @@ class RunQueue:
             self.store.finish(job.id, "succeeded", result=result, event=terminal,
                               session=save_history(job, events.control))
         finally:
+            if getattr(self.store, "learning", None):
+                self.store.learning.wake.set()
             self.active.pop(job.id, None)
             self.controls.pop(job.id, None)
 
@@ -124,7 +126,7 @@ def create_app(
     image_choices: tuple[str, ...] = (), workspace: bool = False,
     local_workspace: Path | None = None,
     client_dir: Path | None = None, preview_factory: SandboxFactory | None = None,
-    capabilities: dict | None = None, extension_manager=None,
+    capabilities: dict | None = None, extension_manager=None, memory_complete=None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
     if not token.strip() or concurrency < 1:
@@ -140,6 +142,8 @@ def create_app(
     scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
     embedded = local_workspace is not None and os.getenv("AGENT_COOK_DESKTOP_READY") == "port-v1"
     personal = Personal(store, queue, chat_default, Connectors(directory, desktop=embedded))
+    from agent_cook.server import memory
+    store.learning = memory.Learning(store, memory_complete)
     bearer = HTTPBearer(auto_error=False)
 
     @asynccontextmanager
@@ -156,6 +160,8 @@ def create_app(
             workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
             workers.append(asyncio.create_task(scheduler.serve(personal.tick)))
             workers.append(asyncio.create_task(personal.serve()))
+            if memory_complete:
+                workers.append(asyncio.create_task(store.learning.serve()))
             try:
                 yield
             finally:
@@ -181,6 +187,7 @@ def create_app(
     mount_sessions(app, store, queue)
     scheduler.mount(app)
     personal.mount(app)
+    memory.mount(app,store)
     from agent_cook.server import projects
     projects.mount(app, store, queue, chat_models, image_default if workspace else None, workspace)
 
@@ -188,7 +195,7 @@ def create_app(
     async def features():
         with store.connection() as db:
             busy = db.execute("SELECT 1 FROM runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
-        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy), "projects": True}
+        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy), "projects": True, "memory": True}
 
     def get_run(run_id: str) -> dict:
         record = store.get(run_id)

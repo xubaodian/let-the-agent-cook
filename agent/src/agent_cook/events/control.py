@@ -13,6 +13,7 @@ class RunControl:
         self.instructions = ""
         self.restricted = False
         self.local = None
+        self.memory = None
         self.budget: int | None = None
         self.pending: list[str] = []
         self.ready = asyncio.Event()

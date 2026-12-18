@@ -53,6 +53,8 @@ class Personal:
         self.lock = asyncio.Lock()
         with store.connection() as db:
             review.initialize(db)
+            from agent_cook.server import memory
+            memory.initialize(db)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS goals (
                     id TEXT PRIMARY KEY, text TEXT, project_id TEXT, deadline TEXT, reminded INTEGER DEFAULT 0
@@ -232,6 +234,7 @@ class Personal:
                     return [dict(r) for r in db.execute(sql)]
                 return {
                     "goals": rows("SELECT * FROM goals ORDER BY rowid DESC"),
+                    "learning": True,
                     "memories": rows("SELECT * FROM memories ORDER BY rowid DESC"),
                     "rules": rows("SELECT w.*, (SELECT count(*) FROM review_items i WHERE i.rule=w.id "
                                   "AND i.batch IS NULL) AS waiting FROM watches w ORDER BY w.rowid DESC"),

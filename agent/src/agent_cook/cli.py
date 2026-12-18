@@ -614,8 +614,18 @@ def _serve(args, catalog: ModelCatalog) -> int:
             **{**options, **override, "image_model": job.image_model},
         )
 
+    async def reflect(system, payload):
+        from openai import AsyncOpenAI
+        from agent_cook.runner import _OpenRouterModels, OPENROUTER_BASE_URL
+        from agent_cook.state.session import Message
+        async with AsyncOpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, max_retries=0, timeout=80) as client:
+            adapter = _OpenRouterModels(client, options.get("model_api"), options.get("model_apis"))
+            result = await adapter.next_turn(model=spec.model, tools=(), messages=[
+                Message("system",system),Message("user",payload)])
+            return result.message.content or ""
+
     app = create_app(
-        args.data_dir, token=token, execute=execute, concurrency=args.concurrency,
+        args.data_dir, token=token, execute=execute, memory_complete=reflect, concurrency=args.concurrency,
         local_workspace=args.workspace if args.local else None,
         client_dir=args.client_dir, preview_factory=factory if not args.sandbox_network else None,
         chat_default=spec.model, image_default=options["image_model"] if factory is not None else None,
