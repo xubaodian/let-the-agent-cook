@@ -15,6 +15,8 @@ import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
 import {Desktop,desktop} from "./Setup"
 
+import {Workflow} from "lucide-react"
+import {Workflows} from "./Workflows"
 import {Workspace} from "./Workspace"
 
 function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
@@ -40,6 +42,7 @@ function App({settings}:{settings?:()=>void}){
   const [files,attach]=useState<File[]>([])
   const [preview,open]=useState<Asset|null>(null)
   const [error,warn]=useState("")
+  const [planning,plan]=useState(false)
   const [sending,lock]=useState(false)
   const [side,toggle]=useState(innerWidth>760)
   const [modal,show]=useState(remoteDesktop?"personal":"")
@@ -80,7 +83,7 @@ function App({settings}:{settings?:()=>void}){
     current.current=key
     setExtensionDraft(undefined)
     if(models&&(!key||parent!==project))choose(models.chat.default||"")
-    group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
+    plan(false);group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
     if(innerWidth<=760)toggle(false)
     pinned.current=true
     if(key)reload(key).catch(report)
@@ -127,7 +130,7 @@ function App({settings}:{settings?:()=>void}){
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
           setExtensionDraft(undefined)
         }
-        const turn={session_id:key,task:message,file_ids,model,image_model:image||null}
+        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null}
         const id=crypto.randomUUID()
         await api("runs",turn,"POST",id).catch(e=>{
           if(e instanceof TypeError)return api("runs",turn,"POST",id)
@@ -179,6 +182,7 @@ function App({settings}:{settings?:()=>void}){
       {remoteDesktop&&<div className="server-label">远程工作台</div>}
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
       <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
+      {features?.workflows&&<button onClick={()=>show("workflows")}><Workflow/>工作流</button>}
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
@@ -198,6 +202,8 @@ function App({settings}:{settings?:()=>void}){
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
         {remoteDesktop&&<small>远程 / </small>}
         {folder&&<button title="项目首页" onClick={()=>visit("",folder.id)}>{folder.name} /</button>}<b>{selected?.name||"新会话"}</b>
+        {features?.workflows&&selected&&!selected.archived&&!running&&runs.length>0&&
+          <button className="make-flow" aria-label="生成工作流" title="从对话生成工作流" onClick={()=>show("extract")}><Workflow/><span>生成工作流</span></button>}
         {desktop&&selected?.revision&&<button title={"agent-cook resume "+session} onClick={()=>
           navigator.clipboard.writeText("agent-cook resume "+session).then(()=>warn("已复制终端续接命令")).catch(report)
         }>复制续接命令</button>}
@@ -237,6 +243,7 @@ function App({settings}:{settings?:()=>void}){
               <input type="file" multiple hidden ref={el=>{if(dir)el?.setAttribute("webkitdirectory","")}}
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
             {features?.extensions&&!running&&<button title="选择会话扩展" onClick={()=>show("choices")}><Puzzle/>扩展</button>}
+            {features?.planning&&!running&&<button aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}>协作</button>}
             <select aria-label="对话模型" disabled={!!running} value={model} onChange={e=>choose(e.target.value)}>
               {models.chat.available.map(m=><option key={m}>{m}</option>)}</select>
             <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>
@@ -258,6 +265,9 @@ function App({settings}:{settings?:()=>void}){
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
     {["extensions","choices"].includes(modal)&&<Dialog title="扩展中心" close={()=>show("")}>
       <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"}/></Dialog>}
+    {features?.workflows&&["workflows","extract"].includes(modal)&&<Dialog title="工作流" close={()=>show("")}>
+      <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
+    </Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}

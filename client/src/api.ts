@@ -2,12 +2,13 @@ export type Project = {id:string; name:string; instructions:string; archived:num
 export type Thread = {directory?:string; revision?:number; id:string; name:string; project_id:string|null; archived:number}
 export type Artifact = {id:string; path:string; media_type:string}
 export type Asset = Artifact & {run:string; name:string; version:number}
-export type Run = {origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
+export type Run = {planning?:boolean;origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
+export type PlanStep={id:string;owner:string;task:string;status:"waiting"|"blocked"|"queued"|"ready"|"running"|"done"|"cancelled"|"failed";after:string[];attempts:number;result:string;files:string[]}
 export type Log = {seq:number; run_id?:string; type:string; parent_run_id?:string; timestamp:string; data:{
-  name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
+  steps?:PlanStep[]; remaining?:number; verified?:string; from?:string; to?:string; name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
 }}
 export type Models = Record<"chat"|"image",{default:string|null; available:string[]}>
-export type Features = {memory?:boolean; projects?:boolean; extensions?:boolean; workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
+export type Features = {workflows?:boolean;planning?:boolean;memory?:boolean; projects?:boolean; extensions?:boolean; workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
 
 export const remoteDesktop=location.protocol==="cook:"&&location.hostname==="remote"
 export async function request(path:string, init:RequestInit = {}) {

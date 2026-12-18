@@ -44,6 +44,7 @@ class Submission(BaseModel):
     model: str | None = None
     image_model: str | None = None
     extensions: extension_api.Choice | None = None
+    planning: bool = False
 
 
 class RunQueue:
@@ -83,6 +84,15 @@ class RunQueue:
             result = await self.execute(
                 job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
+            if events.control.workflow_file is not None:
+                reason = None
+                if result.text.lstrip().startswith("[BLOCKED]"):
+                    reason = result.text.lstrip()[9:].strip()[:1000] or "请检查本步所需资料。"
+                elif events.control.workflow_file and not result.artifacts:
+                    reason = "该步骤未提交约定的文件。"
+                if reason:
+                    terminal = None
+                    raise AgentRunError("工作流已停止。" + reason)
             if self.store.local:
                 try:
                     self.store.local.save(job, events.control, result)
@@ -146,6 +156,10 @@ def create_app(
     store.learning = memory.Learning(store, memory_complete)
     bearer = HTTPBearer(auto_error=False)
 
+    def tick(now):
+        personal.tick(now)
+        projects.advance(store,queue,chat_models,image_default if workspace else None)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         with store.serve():
@@ -158,7 +172,7 @@ def create_app(
                     except SandboxError:
                         log.warning("Could not reclaim the Docker sandbox for interrupted run %s.", run_id)
             workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
-            workers.append(asyncio.create_task(scheduler.serve(personal.tick)))
+            workers.append(asyncio.create_task(scheduler.serve(tick)))
             workers.append(asyncio.create_task(personal.serve()))
             if memory_complete:
                 workers.append(asyncio.create_task(store.learning.serve()))
@@ -188,14 +202,15 @@ def create_app(
     scheduler.mount(app)
     personal.mount(app)
     memory.mount(app,store)
-    from agent_cook.server import projects
+    from agent_cook.server import projects, workflows
+    workflows.mount(app, store, queue, chat_models, image_default if workspace else None, workspace)
     projects.mount(app, store, queue, chat_models, image_default if workspace else None, workspace)
 
     @app.get("/v1/capabilities")
     async def features():
         with store.connection() as db:
             busy = db.execute("SELECT 1 FROM runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
-        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy), "projects": True, "memory": True}
+        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy), "projects": True, "memory": True, "planning": True, "workflows": True}
 
     def get_run(run_id: str) -> dict:
         record = store.get(run_id)
@@ -259,7 +274,7 @@ def create_app(
                     chosen = values
         job = Job(
             uuid4().hex, body.task, tuple(body.file_ids), body.model or chat_default,
-            body.image_model or (image_default if workspace else None), body.session_id, chosen,
+            body.image_model or (image_default if workspace else None), body.session_id, chosen, body.planning,
         )
         try:
             if store.local and job.session_id:
@@ -272,6 +287,18 @@ def create_app(
             raise HTTPException(422, str(error)) from error
         queue.ready.set()
         return get_run(run_id)
+
+    @app.post("/v1/runs/{run_id}/team/{step}/{action}")
+    async def manage_worker(run_id:str, step:str, action:str):
+        from agent_cook.tools.spec import ToolError
+        events=queue.controls.get(run_id)
+        if not events or not events.team or events.control.closed or events.team.closing:
+            raise HTTPException(409,"任务已结束")
+        try:
+            events.team.manage(action,step)
+        except ToolError as error:
+            raise HTTPException(409,"子任务状态已变化") from error
+        return {"ok":True}
 
     @app.get("/v1/runs/{run_id}")
     async def status(run_id: str):

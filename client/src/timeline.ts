@@ -11,6 +11,13 @@ export function append(history:Log[],batch:Log[]){
     const last=next.at(-1)
     if(last&&e.seq<=last.seq)continue
     if(e.parent_run_id&&!e.type.startsWith("tool."))continue
+    if(e.type==="team.updated"||e.type==="team.message"){
+      if(e.type==="team.updated"){
+        const prev=next.findIndex(x=>x.type===e.type)
+        if(prev>=0)next.splice(prev,1)
+      }
+      next.push(e);continue
+    }
     if(e.type==="message.delta"&&last?.type==="message.delta"&&last.data.turn===e.data.turn){
       next[next.length-1]={...e,data:{turn:e.data.turn,text:(last.data.text||"")+(e.data.text||"")}}
     }else if(["model.started","model.finished","message.delta","tool.started","tool.finished","run.steering","run.submission_required"].includes(e.type)){
@@ -28,6 +35,7 @@ export function timeline(history:Log[]){
   let turn:number|undefined
   for(const e of history){
     const {seq,type,data}=e
+    if(type.startsWith("team."))continue
     if(type==="run.steering"){
       rows.push({seq,user:true,text:data.text||"",tools:[]})
       row=undefined

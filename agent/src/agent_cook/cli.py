@@ -125,7 +125,7 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
         getattr(args, "session_image_model", None) or catalog.image.default,
     )
     spec = AgentSpec(
-        model=chat_model, max_model_turns=args.max_turns,
+        model=chat_model, max_model_turns=args.max_turns, planning=getattr(args,'swarm',False),
         require_submission=False if args.sandbox == "native" else None,
     )
     if request.web.browser_origins and args.sandbox not in ("docker", "e2b"):
@@ -211,6 +211,7 @@ def _parser(mode: str) -> argparse.ArgumentParser:
     if mode in ("local", "exec"):
         parser.add_argument("--json", action="store_true", help="Stream JSONL run events on stdout")
     if mode in ("local", "exec", "resume"):
+        parser.add_argument("--swarm", action="store_true", help="Enable planning and isolated parallel workers")
         parser.add_argument(
             "--no-model-trace", dest="model_trace", action="store_false",
             help="Skip the local model request, response and tool diagnostic log",
@@ -597,8 +598,9 @@ def _serve(args, catalog: ModelCatalog) -> int:
     async def execute(job, inputs, events, artifact_dir):
         control = getattr(events, "control", None)
         extra = control.instructions if control else ""
-        limits = replace(spec, model=job.model, instructions=(spec.instructions + "\n" + extra).strip(),
-                         require_submission=bool(job.file_ids))
+        limits = replace(spec, model=job.model, planning=job.planning and not control.restricted, instructions=(spec.instructions + "\n" + extra).strip(),
+                         require_submission=(control.workflow_file if control and control.workflow_file is not None
+                                             else bool(job.file_ids)))
         if control and control.budget:
             limits = replace(limits, max_model_turns=min(spec.max_model_turns or control.budget, control.budget))
         override = {}

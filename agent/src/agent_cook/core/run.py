@@ -39,7 +39,7 @@ async def run_agent(
 
     events = events if events is not None else RunEvents()
     tools = tools if tools is not None else ToolRegistry()
-    if subagents:
+    if subagents and not spec.planning:
         tools = tools.copy()
         register_delegate(tools, subagents, spec, model)
         spec = replace(spec, tool_names=(*spec.tool_names, DELEGATE_TOOL))
@@ -77,9 +77,24 @@ async def run_agent(
                 events.run_id, frozenset(spec.tool_names), get_sandbox, events, hook,
                 current_sandbox=lambda: sandbox,
             )
-            result = await run_loop(
-                spec, session, model=model, tools=tools, tool_context=tool_context, events=events,
-            )
+            team = None
+            if spec.planning and not (events.control and events.control.restricted):
+                from agent_cook.core.team import Team, definition, GUIDE
+                tools = tools.copy()
+                team = Team(spec, model, subagents, tools.copy(), events, sandbox_factory, inputs, tool_context)
+                events.team = team
+                tools.register(definition(team.profiles), team.invoke)
+                spec = replace(spec, tool_names=(*spec.tool_names, "team"),
+                               instructions=spec.instructions+"\n"+GUIDE)
+                tool_context = replace(tool_context, allowed_tools=frozenset(spec.tool_names))
+            try:
+                result = await run_loop(
+                    spec, session, model=model, tools=tools, tool_context=tool_context, events=events,
+                )
+            finally:
+                # Workers may still be transferring results into the lazily opened lead sandbox.
+                if team is not None:
+                    await team.close()
     except asyncio.CancelledError:
         events.emit("run.cancelled")
         raise

@@ -16,6 +16,7 @@ class AgentSpec:
     context_policy: ContextPolicy = DEFAULT_CONTEXT_POLICY
     require_submission: bool | None = None
     web_enabled: bool = False
+    planning: bool = False
 
     def __post_init__(self) -> None:
         if not self.model.strip():

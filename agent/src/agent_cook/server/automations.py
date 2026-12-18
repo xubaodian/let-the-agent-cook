@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_cook.server import workflows
 from agent_cook.server.sessions import Name
 from agent_cook.server.extensions import Choice, snapshot
 from agent_cook.server.store import Job, _now
@@ -29,6 +30,7 @@ class Schedule(BaseModel):
     enabled: bool = True
     budget: int = Field(default=40, ge=1, le=300)
     extensions: Choice | None = None
+    workflow: workflows.Binding | None = None
 
 
 def next_time(rule: Schedule, after: datetime):
@@ -81,6 +83,8 @@ class Scheduler:
             """)
 
     def save(self, rule, key=None):
+        if rule.workflow and rule.extensions is not None:
+            raise HTTPException(422, "工作流仅使用已保存版本的扩展授权。")
         if rule.extensions is not None:
             values = snapshot(getattr(self.store, "extension_manager", None), rule.extensions)
             rule = rule.model_copy(update={"extensions": Choice(**values)})
@@ -91,6 +95,13 @@ class Scheduler:
         if rule.enabled and not due:
             raise HTTPException(422, "请设置将来的有效时间。")
         with self.store.connection(write=True) as db:
+            if rule.workflow:
+                try:
+                    template, steps = workflows.resolve(db, rule.workflow, rule.timezone, preview=True)
+                except ValueError as error:
+                    raise HTTPException(409, str(error)) from None
+                rule = rule.model_copy(update={"project_id": template.project_id,
+                                               "task": "\n\n".join(s["task"] for s in steps)})
             if rule.project_id is not None and not db.execute(
                 "SELECT 1 FROM projects WHERE id=? AND archived=0", (rule.project_id,),
             ).fetchone():
@@ -110,6 +121,12 @@ class Scheduler:
             (key,),
         ).fetchone():
             return None
+        if rule.workflow:
+            _, run_id = workflows.start(db, self.store, rule.workflow, rule.timezone, rule.budget,
+                                        self.image, scheduled=True)
+            db.execute("INSERT INTO firings(rule_id,slot,run_id,name,budget) VALUES (?,?,?,?,?)",
+                       (key, slot, run_id, rule.name, rule.budget))
+            return run_id
         session_id, run_id = uuid4().hex, uuid4().hex
         if rule.project_id and not db.execute(
             "SELECT 1 FROM projects WHERE id=? AND archived=0", (rule.project_id,),
@@ -140,7 +157,7 @@ class Scheduler:
                         continue
                     due = None if rule.frequency == "once" else next_time(rule, now)
                 except (ValueError, ZoneInfoNotFoundError):
-                    notify(db, key + slot, rule.name, "计划已暂停，请检查项目和时区。")
+                    notify(db, key + slot, rule.name, "计划已暂停，请检查项目、工作流版本和时区。")
                     due = None
                 rule.enabled = due is not None
                 db.execute("UPDATE schedules SET due=?,config=? WHERE id=?", (due, rule.model_dump_json(), key))
@@ -189,7 +206,7 @@ class Scheduler:
                 try:
                     run_id = self.fire(db, key, Schedule.model_validate_json(row[0]), uuid4().hex)
                 except ValueError:
-                    raise HTTPException(409, "请先恢复项目。") from None
+                    raise HTTPException(409, "请检查项目及工作流授权。") from None
                 if not run_id:
                     raise HTTPException(409, "该任务正在执行中。")
             self.queue.ready.set()

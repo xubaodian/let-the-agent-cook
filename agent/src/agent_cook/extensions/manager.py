@@ -149,6 +149,8 @@ class ExtensionManager:
         packages = self.state.setdefault("packages", [])
         packages.append(item)
         try:
+            if item["kind"] == "skills" and self.state.get("skill_history", {}).get(item["name"]):
+                raise ValueError("请通过版本审批安装同名的 Skill。")
             self.refresh()
             self.save()
         except Exception:

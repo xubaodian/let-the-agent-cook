@@ -30,3 +30,13 @@
 .mem label:has(textarea){display:block}
 .mem form,.mem section{margin:14px 0;display:grid;gap:9px}
 .mem summary{cursor:pointer}
+.plan{margin:16px 0;padding:16px;border-radius:12px;background:var(--paper);border:1px solid var(--line);overflow-wrap:anywhere}
+.plan .row{margin-bottom:10px}
+.plan .row small:last-child{margin-left:auto}
+.plan-step{display:flex;align-items:baseline;border-top:1px solid var(--line);padding:8px 0}
+.plan-step details{flex:1;min-width:0}
+.plan-step summary b,.plan p b{color:var(--accent)}
+.plan p{margin:6px 0;white-space:pre-wrap;font-size:13px;line-height:1.6}
+.plan summary{cursor:pointer}
+.plan-step button{font-size:12px;padding:4px 6px}
+.controls button[aria-pressed=true]{background:var(--tint);color:var(--accent)}

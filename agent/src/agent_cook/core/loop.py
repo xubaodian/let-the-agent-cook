@@ -41,11 +41,14 @@ async def run_loop(
     needs_submission = require_submission
     workspace_state = partial(_checkpoint_workspace, tool_context, submitted)
 
+    completion_failures = 0
     turn_number = 0
     while True:
         control = events.control
         if control:
             await control.boundary(events)
+            if events.team and control.pending:
+                events.team.invalidate()
             for note in control.pending:
                 session.messages.append(Message("user", note))
                 events.emit("run.steered", text=note)
@@ -88,6 +91,8 @@ async def run_loop(
             text = message.content
             if turn.finish_reason == "tool_calls" or text is None or not text.strip():
                 raise AgentRunError("The model returned neither a final answer nor valid tool calls.")
+            if control and control.workflow_file is not None and text.lstrip().startswith("[BLOCKED]"):
+                raise AgentRunError("工作流已停止。" + (text.lstrip()[9:].strip()[:1000] or "请检查本步所需资料。"))
             session.messages.append(message)
             feedback = None
             if needs_submission:
@@ -102,13 +107,19 @@ async def run_loop(
                         f"These submissions changed or are missing in the workspace: {', '.join(stale)}. "
                         "Verify the current deliverables and call submit_results before answering."
                     )
+            if not feedback and events.team:
+                feedback = events.team.completion()
             if control and control.pending and turn_number != spec.max_model_turns:
                 continue
             if feedback:
-                if turn_number == spec.max_model_turns:
+                completion_failures += 1
+                if turn_number == spec.max_model_turns or (events.team and completion_failures >= 3):
                     raise AgentRunError(feedback)
                 session.messages.append(Message("user", f"Runtime completion check. {feedback}"))
-                events.emit("run.submission_required", turn=turn_number)
+                if events.team and not needs_submission:
+                    events.emit("team.verification_required")
+                else:
+                    events.emit("run.submission_required", turn=turn_number)
                 continue
             if control:
                 control.closed = True
@@ -117,6 +128,7 @@ async def run_loop(
                 final_artifacts += tuple(artifact for key, artifact in artifacts.items() if key not in delivery_artifacts)
             return RunResult(tool_context.run_id, text, final_artifacts)
 
+        completion_failures = 0
         if not definitions:
             raise AgentRunError("The model requested a tool while the run had no enabled tools.")
         call_ids = {call.id for call in message.tool_calls}
@@ -136,6 +148,8 @@ async def run_loop(
                     "tool.call", source_run_id=events.run_id, tool_call_id=call.id,
                     name=call.name, arguments=call.arguments,
                 )
+            if events.team and call.name not in ("team", "ls", "read_file", "search_files", SUBMIT_RESULTS):
+                events.team.invalidate()
             result = await tools.invoke(call, tool_context)
             session.messages.append(
                 Message(role="tool", content=result.model_content, tool_call_id=call.id)

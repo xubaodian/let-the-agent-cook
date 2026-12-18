@@ -14,6 +14,7 @@ class RunControl:
         self.restricted = False
         self.local = None
         self.memory = None
+        self.workflow_file: bool | None = None
         self.budget: int | None = None
         self.pending: list[str] = []
         self.ready = asyncio.Event()

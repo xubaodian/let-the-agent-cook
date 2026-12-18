@@ -3,7 +3,8 @@ import {Bell,CalendarClock,ChevronRight,Play,Plus} from "lucide-react"
 import {ScheduleExtensions,type Selection} from "./Extensions"
 import {api,type Project} from "./api"
 
-type Schedule={
+export type Schedule={
+  workflow?:{id:string;revision:number;values:Record<string,string>}|null
   extensions?:Selection|null
   id:string; name:string; task:string; project_id:string|null; frequency:string; timezone:string;
   clock:string; weekday:number; day:string|null; enabled:boolean; budget:number; due:string|null
@@ -69,9 +70,9 @@ export function Inbox({data,visit,follow}:{data:ReturnType<typeof useInbox>;visi
 const defaults={frequency:"weekdays",timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,
   clock:"09:00",weekday:0,day:null,enabled:true,name:"",task:"",budget:40,project_id:null}
 const labels:Record<string,string>={once:"仅一次",daily:"每天",weekdays:"工作日",weekly:"每周"}
-export function Automations({projects,visit,project,extensions}:{extensions?:boolean;projects:Project[];visit:Visit;project:string}){
+export function Automations({projects,visit,project,extensions,initial}:{initial?:Partial<Schedule>;extensions?:boolean;projects:Project[];visit:Visit;project:string}){
   const [rows,list]=useState<Schedule[]>([])
-  const [edit,change]=useState<Partial<Schedule>>()
+  const [edit,change]=useState<Partial<Schedule>|undefined>(initial?{...defaults,...initial}:undefined)
   const [error,warn]=useState("")
   const [busy,lock]=useState(false)
   function refresh(){return api<Schedule[]>("schedules").then(list).catch(e=>warn(String(e)))}
@@ -91,9 +92,10 @@ export function Automations({projects,visit,project,extensions}:{extensions?:boo
     {error&&<p role="alert">{error}</p>}
     {edit?<form className="schedule" onSubmit={e=>{e.preventDefault();save(edit)}}>
       <label>任务名称<input required maxLength={160} value={edit.name} onChange={e=>field("name",e.target.value)}/></label>
-      <label>任务说明<textarea required value={edit.task} onChange={e=>field("task",e.target.value)}
+      {edit.workflow&&<p>使用工作流 v{edit.workflow.revision} 的步骤、模型、扩展和参数。后续编辑不会改变此计划。服务需保持运行。</p>}
+      <label>任务说明<textarea required readOnly={!!edit.workflow} value={edit.task} onChange={e=>field("task",e.target.value)}
         placeholder="例如，整理过去一天的 AI 推理框架发布动态，附上来源。"/></label>
-      <label>所属项目<select value={edit.project_id||""} onChange={e=>field("project_id",e.target.value||null)}>
+      <label>所属项目<select disabled={!!edit.workflow} value={edit.project_id||""} onChange={e=>field("project_id",e.target.value||null)}>
         <option value="">独立会话</option>
         {projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>
@@ -106,8 +108,8 @@ export function Automations({projects,visit,project,extensions}:{extensions?:boo
         <label>运行时间<input required type="time" value={edit.clock} onChange={e=>field("clock",e.target.value)}/></label>
       </div>
       <div className="schedule-fields"><label>时区<input required value={edit.timezone} onChange={e=>field("timezone",e.target.value)}/></label>
-        <label>主循环轮次上限<input required type="number" min="1" max="300" value={edit.budget} onChange={e=>field("budget",+e.target.value)}/></label></div>
-      {extensions&&<ScheduleExtensions value={edit.extensions} change={v=>field("extensions",v)}/>}
+        <label>{edit.workflow?'每步模型轮次上限':'主循环轮次上限'}<input required type="number" min="1" max="300" value={edit.budget} onChange={e=>field("budget",+e.target.value)}/></label></div>
+      {extensions&&!edit.workflow&&<ScheduleExtensions value={edit.extensions} change={v=>field("extensions",v)}/>}
       <div className="row schedule-actions">
         <label><input type="checkbox" checked={edit.enabled} onChange={e=>field("enabled",e.target.checked)}/>启用计划</label>
         <button type="button" onClick={()=>change(undefined)}>返回</button><button disabled={busy} className="solid">保存计划</button>
@@ -116,7 +118,7 @@ export function Automations({projects,visit,project,extensions}:{extensions?:boo
       <button className="accent" onClick={()=>change({...defaults,project_id:project||null})}><Plus/>新建定时任务</button>
       <p>每次运行会新建会话。客户端可关闭，服务需保持运行。</p>
       {rows.map(s=><section key={s.id}>
-        <b>{s.name}</b><p>{s.task}</p>
+        <b>{s.name}</b>{s.workflow?<details><summary>工作流 v{s.workflow.revision} · 查看步骤</summary><p>{s.task}</p></details>:<p>{s.task}</p>}
         <small><CalendarClock/> {labels[s.frequency]} {s.clock} · {s.timezone}</small>
         <p>{s.due?"下次运行（本地时间） "+when(s.due):"未启用"}</p>
         <div className="row">

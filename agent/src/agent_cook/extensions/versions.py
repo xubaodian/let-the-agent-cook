@@ -4,7 +4,6 @@ import asyncio
 import difflib
 import json
 import shutil
-import sys
 from copy import copy, deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -91,7 +90,7 @@ def propose(m,data,src,expected=None):
     if not m.local or "SKILL.md" not in data or {"plugin.json","mcp.json"}&data.keys():
         raise ValueError("只接受独立 Skill")
     item=stage(m.root,data)
-    previous=deepcopy(m.state)
+    previous,original=deepcopy(m.state),m.raw
     try:
         name=item["name"]
         if expected and (name!=expected or not active(m,name)):
@@ -109,7 +108,8 @@ def propose(m,data,src,expected=None):
         m.save()
         return name,len(items)+1
     except Exception:
-        m.state=previous
+        if m.raw==original:
+            m.state=previous
         shutil.rmtree(m.root/"packages"/item["id"],ignore_errors=True)
         raise
 
@@ -129,7 +129,7 @@ def publish(m,name,v,action):
         raise ValueError("已拒绝该版本")
     if item.get("hash") and item["hash"]!=fingerprint(files(m,item)):
         raise ValueError("快照内容已变化")
-    previous=deepcopy(m.state)
+    previous,original=deepcopy(m.state),m.raw
     try:
         if action=="reject":
             item["state"]="rejected"
@@ -146,8 +146,9 @@ def publish(m,name,v,action):
             m.refresh()
         m.save()
     except Exception:
-        m.state=previous
-        m.refresh()
+        if m.raw==original:
+            m.state=previous
+            m.refresh()
         raise
 
 

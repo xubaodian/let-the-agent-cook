@@ -27,6 +27,7 @@ class Job:
     image_model: str | None
     session_id: str | None = None
     extensions: dict | None = None
+    planning: bool = False
 
 
 def _now() -> str:
@@ -72,6 +73,8 @@ class RunStore:
 
             from agent_cook.server.projects import initialize
             initialize(db)
+            from agent_cook.server import workflows
+            workflows.initialize(db)
 
     @contextmanager
     def connection(self, *, write: bool = False):
@@ -129,6 +132,8 @@ class RunStore:
     def enqueue_in(db, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
+        if not job.planning:
+            request.pop("planning")
         if job.extensions is None:
             request.pop("extensions")
         if job.session_id is None:
@@ -233,3 +238,5 @@ class RunStore:
             kind = "completed" if status == "succeeded" else status
             event = RunEvent(run_id, run_id, None, seq, stamp, f"run.{kind}", details)
         cls._append(db, event)
+        from agent_cook.server.workflows import advance
+        advance(db, run_id, status)
