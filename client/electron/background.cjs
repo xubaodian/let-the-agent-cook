@@ -59,7 +59,6 @@ function attach(win){
     try{enable()}catch{/* Keep the window openable if the OS has no usable tray. */}
   }
   app.on("before-quit",()=>{quitting=true})
-  app.on("before-quit-for-update",()=>{quitting=true})
   app.on("activate",show)
   win.on("close",event=>{
     if(!quitting&&tray){event.preventDefault();win.hide()}

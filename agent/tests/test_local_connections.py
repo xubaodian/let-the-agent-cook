@@ -1,16 +1,15 @@
 import os
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-from fastapi import FastAPI
-
-from agent_cook.server.connectors import Connectors
 
 
+@unittest.skipUnless(find_spec("fastapi"), "Requires the server extra")
 class LocalConnectionsTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         root = TemporaryDirectory()
@@ -25,6 +24,9 @@ class LocalConnectionsTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("agent_cook.server.desktop_connections._keyring", return_value=self.vault))
 
     async def client(self, desktop=True):
+        from fastapi import FastAPI
+        from agent_cook.server.connectors import Connectors
+
         def respond(request):
             if request.url.host == "api.github.com":
                 self.assertEqual(request.headers["authorization"], "Bearer test-token")
