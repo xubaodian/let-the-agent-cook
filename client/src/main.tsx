@@ -15,6 +15,8 @@ import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
 import {Desktop,desktop} from "./Setup"
 
+import {Workspace} from "./Workspace"
+
 function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
 function Dialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
   return <dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
@@ -77,6 +79,7 @@ function App({settings}:{settings?:()=>void}){
   function visit(key="",parent=""){
     current.current=key
     setExtensionDraft(undefined)
+    if(models&&(!key||parent!==project))choose(models.chat.default||"")
     group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
     if(innerWidth<=760)toggle(false)
     pinned.current=true
@@ -93,10 +96,10 @@ function App({settings}:{settings?:()=>void}){
   useEffect(()=>{
     const node=feed.current
     if(!node)return
-    const observer=new ResizeObserver(()=>{if(pinned.current)node.scrollTop=node.scrollHeight})
+    const observer=new ResizeObserver(()=>{if(pinned.current&&(!project||!!session))node.scrollTop=node.scrollHeight})
     observer.observe(node.firstElementChild!)
     return ()=>observer.disconnect()
-  },[models,session])
+  },[models,session,project])
   function add(incoming:File[]){
     const next=[...files,...incoming]
     const names=next.map(f=>f.webkitRelativePath||f.name)
@@ -194,7 +197,7 @@ function App({settings}:{settings?:()=>void}){
     <main>
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
         {remoteDesktop&&<small>远程 / </small>}
-        {folder&&<small>{folder.name} / </small>}<b>{selected?.name||"新会话"}</b>
+        {folder&&<button title="项目首页" onClick={()=>visit("",folder.id)}>{folder.name} /</button>}<b>{selected?.name||"新会话"}</b>
         {desktop&&selected?.revision&&<button title={"agent-cook resume "+session} onClick={()=>
           navigator.clipboard.writeText("agent-cook resume "+session).then(()=>warn("已复制终端续接命令")).catch(report)
         }>复制续接命令</button>}
@@ -205,7 +208,9 @@ function App({settings}:{settings?:()=>void}){
         const el=e.currentTarget;pinned.current=el.scrollHeight-el.clientHeight-el.scrollTop<90
       }}>
         <div className="column">
-          {runs.length===0&&!session&&<div className="intro">
+          {folder&&!session&&features?.projects?<Workspace key={project} project={folder} threads={threads} features={features}
+            choose={choose} models={models.chat.available} jump={jump} dialog={show} edit={()=>editor("projects",folder)}/>:
+          runs.length===0&&!session&&<div className="intro">
             <div className="mark"><Sparkles/></div>
             <h1>{folder?"在「"+folder.name+"」里开始":"今天，想完成什么？"}</h1>
             <p>给我一个目标，或带上你的资料。</p>

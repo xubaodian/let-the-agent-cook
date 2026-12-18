@@ -49,6 +49,7 @@ async function command(event,input){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
       event.senderFrame.url!==page)throw Error("Invalid renderer")
   switch(input.action){
+    case "directory":return (await require("electron").dialog.showOpenDialog(win,{properties:["openDirectory"]})).filePaths[0]
     case "background":return background.configure(input)
     case "remoteStatus":return remote.status()
     case "remoteConnect":return remote.pair(input)
