@@ -8,12 +8,14 @@ import "./workspace.css"
 const states={backlog:"待安排",todo:"待执行",running:"执行中",review:"待验收",blocked:"受阻",done:"已完成",cancelled:"已取消"}
 type Card={id:string;title:string;details:string;status:keyof typeof states;goal_id:string|null;session_id:string|null;run_id:string|null}
 type Config={paths:string[];directory:string;model:string;file_ids:string[]}
-type Home={tasks:Card[];goals:{id:string;text:string;deadline:string|null}[];local:boolean;config:Config
+type Home={sequences?:{goal:string;run_id:string}[];tasks:Card[];goals:{id:string;text:string;deadline:string|null}[];local:boolean;config:Config
   inputs:{id:string;name:string}[];deliveries:{session_id:string;name:string;path:string}[];schedules:{id:string;name:string;due:string}[]}
 type Props={project:Project;features:Features;threads:Thread[];models:string[];jump:(id:string)=>void
   choose:(model:string)=>void;dialog:(name:string)=>void;edit:()=>void}
 
 export function Workspace({project,features,threads,models,jump,choose,dialog,edit}:Props){
+  const [planning,plan]=useState(false)
+  const [roadmap,preview]=useState<{goal:string;steps:{title:string;details:string}[]}>()
   const url="projects/"+project.id
   const [data,set]=useState<Home>(), [tab,show]=useState("概览"), [error,warn]=useState("")
   const [loading,busy]=useState(false),[card,editCard]=useState<Card>(),[cfg,config]=useState<Config>()
@@ -26,7 +28,7 @@ export function Workspace({project,features,threads,models,jump,choose,dialog,ed
       .catch(e=>{if(live)warn(e.message)})
     return ()=>{live=false}
   },[url])
-  const live=data?.tasks.some(t=>t.status==="running")
+  const live=!!data?.sequences?.length||data?.tasks.some(t=>t.status==="running")
   useEffect(()=>{if(live){const t=setInterval(()=>refresh().catch(e=>warn(e.message)),3000);return ()=>clearInterval(t)}},[live])
   async function act(fn:()=>Promise<unknown>){
     busy(true);warn("")
@@ -46,11 +48,30 @@ export function Workspace({project,features,threads,models,jump,choose,dialog,ed
       <div className="progress"><div style={{width:100*done/Math.max(data.tasks.length,1)+"%"}}/></div>
       <h3>项目目标</h3>
       {data.goals.map(g=><div className="line" key={g.id}><span>{g.text}</span><small>{g.deadline?.slice(0,10)}</small>
+        {data.sequences?.some(s=>s.goal===g.id)&&<button disabled={loading} onClick={()=>act(()=>api(url+"/goals/"+g.id+"/sequence",{},"DELETE"))}>停止后续任务</button>}
+        {features.planning&&!readOnly&&<button disabled={loading} title="使用默认模型拆解，确认后加入看板" onClick={()=>act(async()=>{
+          const r=await api<{steps:{title:string;details:string}[]}>(url+"/goals/"+g.id+"/plan",{})
+          preview({goal:g.id,steps:r.steps})
+        })}>拆解目标</button>}
         {!readOnly&&<button onClick={()=>act(()=>api("goals/"+g.id,{},"DELETE"))}>移除</button>}</div>)}
       {!readOnly&&<form className="line" onSubmit={e=>{e.preventDefault();const f=e.currentTarget,d=new FormData(f)
         act(async()=>{await api("goals",{project_id:project.id,text:d.get("goal"),deadline:d.get("date")?new Date(String(d.get("date"))).toISOString():null});f.reset()})}}>
         <input name="goal" required maxLength={2000} placeholder="给项目设定一个长期目标"/><input type="date" name="date" aria-label="目标期限"/>
         <button disabled={loading}><Plus/>添加目标</button></form>}
+      {roadmap&&<section><b>建议计划 · {roadmap.steps.length} 项</b>
+        {roadmap.steps.map((s,i)=><p key={i}>{i+1}. {s.title}　{s.details}</p>)}
+        <div className="row"><button onClick={()=>preview(undefined)}>关闭计划</button>
+        <button className="solid" disabled={loading||!roadmap.steps.length} onClick={()=>act(async()=>{
+          await api(url+"/goals/"+roadmap.goal+"/adopt",{steps:roadmap.steps})
+          preview(undefined);show("任务")
+        })}>加入看板</button>
+        <button disabled={loading||!roadmap.steps.length} onClick={()=>{
+          if(confirm("按顺序启动以上任务，使用项目授权的工具、共享资料和模型。前序任务的交付文件会传给后续任务。每项最多并发 5 个子助理，会产生模型费用。继续？"))
+            act(async()=>{
+              await api(url+"/goals/"+roadmap.goal+"/adopt?execute=true",{steps:roadmap.steps})
+              preview(undefined);show("任务")
+            })
+        }}>加入并依次执行</button></div></section>}
       <h3>下一步</h3>
       {data.tasks.filter(t=>!["done","cancelled"].includes(t.status)).slice(0,4).map(t=>
         <button className="line" key={t.id} onClick={()=>show("任务")}><span>{t.title}</span><small>{states[t.status]}</small></button>)}
@@ -59,6 +80,8 @@ export function Workspace({project,features,threads,models,jump,choose,dialog,ed
       {data.schedules.map(s=><small key={s.id}>{s.name} · {s.due?new Date(s.due).toLocaleString():"未启用"}　</small>)}
     </>}
     {tab==="任务"&&<>
+      {features.planning&&<label><input type="checkbox" checked={planning} onChange={e=>plan(e.target.checked)}/>
+        执行时启用规划与协作，最多并行 5 个子助理，可能增加模型费用</label>}
       {!readOnly&&<form className="cardform" key={card?.id||"new"} onSubmit={e=>{
         e.preventDefault();const f=e.currentTarget,d=Object.fromEntries(new FormData(f));act(async()=>{
           await api(url+"/tasks"+(card?"/"+card.id:""),{...d,status:card?.status||"todo",goal_id:d.goal_id||null},card?"PUT":"POST")
@@ -84,7 +107,7 @@ export function Workspace({project,features,threads,models,jump,choose,dialog,ed
                 {Object.entries(states).filter(([s])=>s!=="running").map(([s,n])=><option key={s} value={s}>{n}</option>)}</select>
               <button onClick={()=>editCard(t)}>编辑</button>
               <button className="accent" disabled={loading||!!card} onClick={()=>act(async()=>{
-                const result=await api<{session_id:string}>(url+"/tasks/"+t.id+"/start",{})
+                const result=await api<{session_id:string}>(url+"/tasks/"+t.id+"/start"+(planning?"?planning=true":""),{})
                 jump(result.session_id)
               })}><Play/>{t.run_id?"再次执行":"执行"}</button></>}
             </div>

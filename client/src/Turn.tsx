@@ -1,3 +1,4 @@
+import {Plan} from "./Plan"
 import {memo, useEffect, useMemo, useRef, useState} from "react"
 import {Check, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
 import {type Log, type Run, type Asset, active, stream} from "./api"
@@ -7,7 +8,7 @@ import {append, timeline, type Tool} from "./timeline"
 
 const Progress=memo(Message)
 const labels:Record<string,string>={
-  web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
+  team:"规划与协作",memory:"查阅与整理记忆",web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
   copy_file:"复制文件",delegate:"分配子任务",ls:"查看目录",search_files:"搜索文件",run_command:"运行命令",
   generate_image:"生成图片",playwright:"浏览页面",submit_results:"提交成果",install_dependencies:"安装依赖"
 }
@@ -43,7 +44,8 @@ export function Turn({run,assets,open,finish,signalState}:{
     stream(run.run_id,stop.signal,items=>{
       if(stop.signal.aborted)return
       set(old=>append(old,items))
-      if(busy)for(const {type} of items){
+      if(busy)for(const {type,parent_run_id} of items){
+        if(parent_run_id)continue
         if(type==="run.pausing"||type==="run.paused"||type==="run.resumed"||type==="run.started")signalState(type)
       }
     },show,busy).then(()=>{
@@ -63,6 +65,7 @@ export function Turn({run,assets,open,finish,signalState}:{
       {busy&&current&&" · 第 "+current+" 轮"}
       {!!count&&" · "+count+" 次工具调用"}<small>{run.model}</small>
     </div>
+    {run.planning&&<Plan logs={logs} id={run.run_id} busy={busy}/>}
     {lost&&<p aria-live="polite">{lost}</p>}
     {rows.map(row=>row.user?<div key={row.seq} className="question">{row.text}</div>:
       <section key={row.seq} className="step">

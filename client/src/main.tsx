@@ -40,6 +40,7 @@ function App({settings}:{settings?:()=>void}){
   const [files,attach]=useState<File[]>([])
   const [preview,open]=useState<Asset|null>(null)
   const [error,warn]=useState("")
+  const [planning,plan]=useState(false)
   const [sending,lock]=useState(false)
   const [side,toggle]=useState(innerWidth>760)
   const [modal,show]=useState(remoteDesktop?"personal":"")
@@ -80,7 +81,7 @@ function App({settings}:{settings?:()=>void}){
     current.current=key
     setExtensionDraft(undefined)
     if(models&&(!key||parent!==project))choose(models.chat.default||"")
-    group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
+    plan(false);group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
     if(innerWidth<=760)toggle(false)
     pinned.current=true
     if(key)reload(key).catch(report)
@@ -127,7 +128,7 @@ function App({settings}:{settings?:()=>void}){
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
           setExtensionDraft(undefined)
         }
-        const turn={session_id:key,task:message,file_ids,model,image_model:image||null}
+        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null}
         const id=crypto.randomUUID()
         await api("runs",turn,"POST",id).catch(e=>{
           if(e instanceof TypeError)return api("runs",turn,"POST",id)
@@ -237,6 +238,7 @@ function App({settings}:{settings?:()=>void}){
               <input type="file" multiple hidden ref={el=>{if(dir)el?.setAttribute("webkitdirectory","")}}
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
             {features?.extensions&&!running&&<button title="选择会话扩展" onClick={()=>show("choices")}><Puzzle/>扩展</button>}
+            {features?.planning&&!running&&<button aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}>协作</button>}
             <select aria-label="对话模型" disabled={!!running} value={model} onChange={e=>choose(e.target.value)}>
               {models.chat.available.map(m=><option key={m}>{m}</option>)}</select>
             <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>

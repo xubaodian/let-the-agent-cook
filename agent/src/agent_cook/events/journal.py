@@ -25,6 +25,7 @@ class RunEvents:
         self._root = parent._root if parent is not None else self
         self.diagnostics = diagnostics
         self.control: RunControl | None = None
+        self.team = None
 
     def child(self) -> "RunEvents":
         return RunEvents(self._sink, parent=self, diagnostics=self.diagnostics)

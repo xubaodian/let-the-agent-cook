@@ -27,6 +27,7 @@ class Job:
     image_model: str | None
     session_id: str | None = None
     extensions: dict | None = None
+    planning: bool = False
 
 
 def _now() -> str:
@@ -129,6 +130,8 @@ class RunStore:
     def enqueue_in(db, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
+        if not job.planning:
+            request.pop("planning")
         if job.extensions is None:
             request.pop("extensions")
         if job.session_id is None:
