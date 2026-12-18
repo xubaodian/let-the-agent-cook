@@ -1,0 +1,23 @@
+.work{padding:4px 0 36px;overflow-wrap:anywhere}
+.work h2{font-size:23px;letter-spacing:-.04em;flex:1;margin:12px 0}
+.work h3{font-size:14px;margin:24px 0 10px}
+.work .tabs{border-bottom:1px solid var(--line);gap:3px}
+.work .tabs button{border-radius:0;padding:10px 14px;color:var(--muted);border-bottom:2px solid transparent}
+.work .tabs [aria-pressed=true]{color:var(--accent);border-color:var(--accent);font-weight:600}
+.work .progress{height:5px;border-radius:4px;overflow:hidden;background:var(--line);margin:16px 0}
+.work .progress div{height:100%;background:var(--accent)}
+.work .line{display:flex;gap:8px;align-items:center;width:100%;padding:8px 0;border-bottom:1px solid var(--line)}
+.work .line span,.work .line input:first-child{flex:1}
+.work .line input[type=date]{width:150px}
+.work p{color:var(--muted);line-height:1.65;white-space:pre-wrap;font-size:13px;margin:6px 0}
+.work .row{flex-wrap:wrap}
+.work section,.work .cardform{border-radius:12px;border:1px solid var(--line);margin:9px 0;padding:14px}
+.work section .row{justify-content:end}
+.work .cardform{display:grid;gap:8px;background:var(--paper)}
+.work select{max-width:65%;border:1px solid var(--line);background:var(--surface)}
+.work .cardform select{margin-right:auto}
+.work .pathlist{max-height:240px;overflow:auto;margin:12px 0}
+.work label{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:13px}
+.work label input[type=file]{flex:1}
+.work label input[type=checkbox]{flex:none}
+@media(max-width:640px){.work .line{flex-wrap:wrap}.work .line input:first-child{flex-basis:100%}.work .tabs button{padding:9px}}

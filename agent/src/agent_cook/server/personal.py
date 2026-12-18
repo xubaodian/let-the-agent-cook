@@ -259,6 +259,7 @@ class Personal:
             with self.store.connection(write=True) as db:
                 db.execute("DELETE FROM review_items WHERE rule IN (SELECT id FROM watches WHERE goal_id=?)", (key,))
                 db.execute("DELETE FROM watches WHERE goal_id=?", (key,))
+                db.execute("UPDATE cards SET goal_id=NULL WHERE goal_id=?", (key,))
                 db.execute("DELETE FROM goals WHERE id=?", (key,))
             return {"id": key}
 

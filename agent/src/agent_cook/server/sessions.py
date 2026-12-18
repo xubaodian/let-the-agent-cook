@@ -62,6 +62,17 @@ def restore(store, job, control):
                 "Return plain text only. Never claim actions were performed. Flag uncertainty."
             )
             return {}
+        from agent_cook.server.projects import config, project_files
+        pid = db.execute("SELECT project_id FROM sessions WHERE id=?", (job.session_id,)).fetchone()[0]
+        if pid:
+            cfg = config(db, pid)
+            if cfg.directory or cfg.file_ids:
+                shared = project_files(store, cfg)
+                if shared.keys() & files.keys():
+                    raise ValueError("Attachment duplicates a shared file.")
+                files = {**shared, **files}
+                from agent_cook.server.local import checked
+                checked(files)
         notes = db.execute(
             "SELECT text FROM memories WHERE project_id IS NULL OR project_id="
             "(SELECT project_id FROM sessions WHERE id=?) ORDER BY rowid DESC LIMIT 12", (job.session_id,),

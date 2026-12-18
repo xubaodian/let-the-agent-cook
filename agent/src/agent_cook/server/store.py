@@ -70,6 +70,9 @@ class RunStore:
                 );
             """)
 
+            from agent_cook.server.projects import initialize
+            initialize(db)
+
     @contextmanager
     def connection(self, *, write: bool = False):
         with closing(sqlite3.connect(self.database)) as db, db:
@@ -220,6 +223,8 @@ class RunStore:
         )
         if changed.rowcount != 1:
             return
+        db.execute("UPDATE cards SET status=?,updated=? WHERE run_id=? AND status='running'",
+                   ({"succeeded":"review","cancelled":"cancelled"}.get(status,"blocked"), stamp, run_id))
         if event is None:
             seq = db.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE run_id = ?", (run_id,)).fetchone()[0]
             details = {"message": error} if error is not None else {}
