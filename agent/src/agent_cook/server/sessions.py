@@ -62,6 +62,8 @@ def restore(store, job, control):
                 "Return plain text only. Never claim actions were performed. Flag uncertainty."
             )
             return {}
+        from agent_cook.server.workflows import prepare
+        prepare(db, job, control)
         if job.planning:
             related=db.execute("""
                 SELECT c.title,substr(r.text,1,1200) FROM cards c JOIN runs r ON r.id=c.run_id
@@ -171,7 +173,7 @@ def restore(store, job, control):
             continue
         size += len(content)
         files[name] = content
-    if any(name.startswith("goal-results/") for name in skipped):
+    if (skipped and control.workflow_file is not None) or any(name.startswith("goal-results/") for name in skipped):
         raise ValueError("Could not load prerequisite deliverables.")
     if skipped:
         control.history.messages.append(Message("user", "Workspace files unavailable this turn: " + _json(skipped)))

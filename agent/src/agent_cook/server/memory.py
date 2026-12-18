@@ -185,6 +185,7 @@ def capture(db,run,status):
         WHERE r.id=? AND NOT EXISTS(SELECT 1 FROM reviews WHERE session_id=s.id)
         AND NOT EXISTS(SELECT 1 FROM findings WHERE session_id=s.id)
         AND NOT EXISTS(SELECT 1 FROM firings WHERE run_id=r.id)
+        AND NOT EXISTS(SELECT 1 FROM workflow_runs WHERE run_id=r.id)
         AND (SELECT enabled FROM memory_options)=1
     """,(run,))
 

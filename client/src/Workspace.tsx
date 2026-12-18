@@ -76,6 +76,7 @@ export function Workspace({project,features,threads,models,jump,choose,dialog,ed
       {data.tasks.filter(t=>!["done","cancelled"].includes(t.status)).slice(0,4).map(t=>
         <button className="line" key={t.id} onClick={()=>show("任务")}><span>{t.title}</span><small>{states[t.status]}</small></button>)}
       <div className="row"><button className="accent" onClick={()=>show("任务")}>打开任务看板 <ArrowUpRight/></button>
+      {features.workflows&&<button onClick={()=>dialog("workflows")}>工作流</button>}
       <button onClick={()=>dialog("schedules")}>管理自动化 · {data.schedules.length}</button></div>
       {data.schedules.map(s=><small key={s.id}>{s.name} · {s.due?new Date(s.due).toLocaleString():"未启用"}　</small>)}
     </>}

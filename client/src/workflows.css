@@ -1,0 +1,17 @@
+dialog:has(.flows){width:min(640px,94vw)}
+.flows{overflow-wrap:anywhere}
+.flows fieldset{border:0;padding:0;margin:12px 0;min-width:0}
+.flows .row{flex-wrap:wrap;justify-content:flex-start}
+.flows .row small{margin-left:auto}
+.flows form{margin-top:16px}
+.flows .flow-step{background:var(--paper);padding:12px 16px;border:1px solid var(--line);border-radius:12px;display:grid;gap:10px}
+.flows .flow-step b{color:var(--accent);margin-right:auto}
+.flows .flow-step textarea{height:78px}
+.flows ol{padding-left:22px;line-height:1.7}
+.flows .flow-preview{margin:0;background:var(--paper);padding:12px 16px 12px 36px;border-radius:12px}
+.flows .flow-preview li+li{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.flows .flow-preview p{margin:2px 0}
+.flows li::marker{color:var(--accent);font-weight:600}
+.flows summary{cursor:pointer;margin-top:10px}
+.flows h3{margin:0}
+@media(max-width:760px){.make-flow span{display:none}}

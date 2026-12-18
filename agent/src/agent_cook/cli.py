@@ -599,7 +599,8 @@ def _serve(args, catalog: ModelCatalog) -> int:
         control = getattr(events, "control", None)
         extra = control.instructions if control else ""
         limits = replace(spec, model=job.model, planning=job.planning and not control.restricted, instructions=(spec.instructions + "\n" + extra).strip(),
-                         require_submission=bool(job.file_ids))
+                         require_submission=(control.workflow_file if control and control.workflow_file is not None
+                                             else bool(job.file_ids)))
         if control and control.budget:
             limits = replace(limits, max_model_turns=min(spec.max_model_turns or control.budget, control.budget))
         override = {}

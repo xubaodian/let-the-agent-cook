@@ -84,6 +84,15 @@ class RunQueue:
             result = await self.execute(
                 job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
+            if events.control.workflow_file is not None:
+                reason = None
+                if result.text.lstrip().startswith("[BLOCKED]"):
+                    reason = result.text.lstrip()[9:].strip()[:1000] or "请检查本步所需资料。"
+                elif events.control.workflow_file and not result.artifacts:
+                    reason = "该步骤未提交约定的文件。"
+                if reason:
+                    terminal = None
+                    raise AgentRunError("工作流已停止。" + reason)
             if self.store.local:
                 try:
                     self.store.local.save(job, events.control, result)
@@ -193,14 +202,15 @@ def create_app(
     scheduler.mount(app)
     personal.mount(app)
     memory.mount(app,store)
-    from agent_cook.server import projects
+    from agent_cook.server import projects, workflows
+    workflows.mount(app, store, queue, chat_models, image_default if workspace else None, workspace)
     projects.mount(app, store, queue, chat_models, image_default if workspace else None, workspace)
 
     @app.get("/v1/capabilities")
     async def features():
         with store.connection() as db:
             busy = db.execute("SELECT 1 FROM runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
-        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy), "projects": True, "memory": True, "planning": True}
+        return {**(capabilities or {}), "workspace": workspace, "busy": bool(busy), "projects": True, "memory": True, "planning": True, "workflows": True}
 
     def get_run(run_id: str) -> dict:
         record = store.get(run_id)

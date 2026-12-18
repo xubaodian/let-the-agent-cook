@@ -91,6 +91,8 @@ async def run_loop(
             text = message.content
             if turn.finish_reason == "tool_calls" or text is None or not text.strip():
                 raise AgentRunError("The model returned neither a final answer nor valid tool calls.")
+            if control and control.workflow_file is not None and text.lstrip().startswith("[BLOCKED]"):
+                raise AgentRunError("工作流已停止。" + (text.lstrip()[9:].strip()[:1000] or "请检查本步所需资料。"))
             session.messages.append(message)
             feedback = None
             if needs_submission:

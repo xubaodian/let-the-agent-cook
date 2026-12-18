@@ -73,6 +73,8 @@ class RunStore:
 
             from agent_cook.server.projects import initialize
             initialize(db)
+            from agent_cook.server import workflows
+            workflows.initialize(db)
 
     @contextmanager
     def connection(self, *, write: bool = False):
@@ -236,3 +238,5 @@ class RunStore:
             kind = "completed" if status == "succeeded" else status
             event = RunEvent(run_id, run_id, None, seq, stamp, f"run.{kind}", details)
         cls._append(db, event)
+        from agent_cook.server.workflows import advance
+        advance(db, run_id, status)

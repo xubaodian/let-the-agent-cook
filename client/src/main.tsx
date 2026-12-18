@@ -15,6 +15,8 @@ import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
 import {Desktop,desktop} from "./Setup"
 
+import {Workflow} from "lucide-react"
+import {Workflows} from "./Workflows"
 import {Workspace} from "./Workspace"
 
 function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
@@ -180,6 +182,7 @@ function App({settings}:{settings?:()=>void}){
       {remoteDesktop&&<div className="server-label">远程工作台</div>}
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
       <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
+      {features?.workflows&&<button onClick={()=>show("workflows")}><Workflow/>工作流</button>}
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
@@ -199,6 +202,8 @@ function App({settings}:{settings?:()=>void}){
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
         {remoteDesktop&&<small>远程 / </small>}
         {folder&&<button title="项目首页" onClick={()=>visit("",folder.id)}>{folder.name} /</button>}<b>{selected?.name||"新会话"}</b>
+        {features?.workflows&&selected&&!selected.archived&&!running&&runs.length>0&&
+          <button className="make-flow" aria-label="生成工作流" title="从对话生成工作流" onClick={()=>show("extract")}><Workflow/><span>生成工作流</span></button>}
         {desktop&&selected?.revision&&<button title={"agent-cook resume "+session} onClick={()=>
           navigator.clipboard.writeText("agent-cook resume "+session).then(()=>warn("已复制终端续接命令")).catch(report)
         }>复制续接命令</button>}
@@ -260,6 +265,9 @@ function App({settings}:{settings?:()=>void}){
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
     {["extensions","choices"].includes(modal)&&<Dialog title="扩展中心" close={()=>show("")}>
       <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"}/></Dialog>}
+    {features?.workflows&&["workflows","extract"].includes(modal)&&<Dialog title="工作流" close={()=>show("")}>
+      <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
+    </Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
