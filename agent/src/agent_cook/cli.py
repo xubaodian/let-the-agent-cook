@@ -162,12 +162,21 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
         )
         if factory is None and skills.names:
             raise ValueError("Mounted skills, plugin files, and hooks require --sandbox.")
-    return spec, factory, {
+    options = {
         "model_api": model_api, "model_apis": catalog.chat_apis,
         "image_model": image_model, "skills": skills, "plugins": plugins,
         "mcp_tools": request.mcp_tools, "web": request.web, "browser_factory": browser_factory,
         "exa_api_key": args.config.api_key("exa"),
     }
+    if (args.sandbox == "native" and not getattr(args, "service", False)
+            and not (request.plugins or request.skill_directories)
+            and request.mounted_skills is None and request.mcp_tools is None):
+        root = args.config.path.parent / "extensions"
+        if (root / "registry.json").is_file():
+            from agent_cook.extensions.manager import ExtensionManager
+            manager = ExtensionManager(root, options, local=True)
+            options.update(manager.resolve(manager.defaults()[0]))
+    return spec, factory, options
 
 
 def _parser(mode: str) -> argparse.ArgumentParser:
@@ -580,6 +589,11 @@ def _serve(args, catalog: ModelCatalog) -> int:
     except ModuleNotFoundError as error:
         raise ValueError("Install agent-cook[server] or use ./cook serve.") from error
 
+    from agent_cook.extensions.manager import ExtensionManager
+    embedded = args.local and args.port == 0 and os.getenv("AGENT_COOK_DESKTOP_READY") == "port-v1"
+    root = (args.config.path.parent if embedded else args.data_dir) / "extensions"
+    manager = ExtensionManager(root, options, local=embedded)
+
     async def execute(job, inputs, events, artifact_dir):
         control = getattr(events, "control", None)
         extra = control.instructions if control else ""
@@ -587,11 +601,17 @@ def _serve(args, catalog: ModelCatalog) -> int:
                          require_submission=bool(job.file_ids))
         if control and control.budget:
             limits = replace(limits, max_model_turns=min(spec.max_model_turns or control.budget, control.budget))
+        override = {}
+        if job.extensions is not None and not (control and control.restricted):
+            try:
+                override = manager.resolve(job.extensions)
+            except ValueError as error:
+                raise AgentRunError("请检查任务的扩展授权。" + str(error)) from error
         return await run_task(
             limits, job.task, api_key, factory, inputs,
             events=events, artifact_dir=artifact_dir,
             session=control.history if control else None,
-            **{**options, "image_model": job.image_model},
+            **{**options, **override, "image_model": job.image_model},
         )
 
     app = create_app(
@@ -600,8 +620,9 @@ def _serve(args, catalog: ModelCatalog) -> int:
         client_dir=args.client_dir, preview_factory=factory if not args.sandbox_network else None,
         chat_default=spec.model, image_default=options["image_model"] if factory is not None else None,
         chat_choices=catalog.chat.available, image_choices=catalog.image.available,
+        extension_manager=manager,
         capabilities={
-            "sandbox": args.sandbox, "skills": options["skills"].names if options["skills"] else (),
+            "extensions": True, "sandbox": args.sandbox, "skills": options["skills"].names if options["skills"] else (),
             "plugins": [p.name for p in options["plugins"]], "mcp": options["mcp_tools"] or (),
             "search": bool(options["exa_api_key"]),
         },

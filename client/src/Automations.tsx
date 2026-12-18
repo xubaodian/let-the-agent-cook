@@ -1,8 +1,10 @@
 import {useEffect,useState,useRef} from "react"
 import {Bell,CalendarClock,ChevronRight,Play,Plus} from "lucide-react"
+import {ScheduleExtensions,type Selection} from "./Extensions"
 import {api,type Project} from "./api"
 
 type Schedule={
+  extensions?:Selection|null
   id:string; name:string; task:string; project_id:string|null; frequency:string; timezone:string;
   clock:string; weekday:number; day:string|null; enabled:boolean; budget:number; due:string|null
   history:{id:string;session_id:string;created_at:string;status:string}[]
@@ -67,7 +69,7 @@ export function Inbox({data,visit,follow}:{data:ReturnType<typeof useInbox>;visi
 const defaults={frequency:"weekdays",timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,
   clock:"09:00",weekday:0,day:null,enabled:true,name:"",task:"",budget:40,project_id:null}
 const labels:Record<string,string>={once:"仅一次",daily:"每天",weekdays:"工作日",weekly:"每周"}
-export function Automations({projects,visit,project}:{projects:Project[];visit:Visit;project:string}){
+export function Automations({projects,visit,project,extensions}:{extensions?:boolean;projects:Project[];visit:Visit;project:string}){
   const [rows,list]=useState<Schedule[]>([])
   const [edit,change]=useState<Partial<Schedule>>()
   const [error,warn]=useState("")
@@ -105,6 +107,7 @@ export function Automations({projects,visit,project}:{projects:Project[];visit:V
       </div>
       <div className="schedule-fields"><label>时区<input required value={edit.timezone} onChange={e=>field("timezone",e.target.value)}/></label>
         <label>主循环轮次上限<input required type="number" min="1" max="300" value={edit.budget} onChange={e=>field("budget",+e.target.value)}/></label></div>
+      {extensions&&<ScheduleExtensions value={edit.extensions} change={v=>field("extensions",v)}/>}
       <div className="row schedule-actions">
         <label><input type="checkbox" checked={edit.enabled} onChange={e=>field("enabled",e.target.checked)}/>启用计划</label>
         <button type="button" onClick={()=>change(undefined)}>返回</button><button disabled={busy} className="solid">保存计划</button>

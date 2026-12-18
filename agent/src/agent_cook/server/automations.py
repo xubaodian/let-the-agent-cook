@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_cook.server.sessions import Name
+from agent_cook.server.extensions import Choice, snapshot
 from agent_cook.server.store import Job, _now
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ class Schedule(BaseModel):
     weekday: int = Field(default=0, ge=0, le=6)
     enabled: bool = True
     budget: int = Field(default=40, ge=1, le=300)
+    extensions: Choice | None = None
 
 
 def next_time(rule: Schedule, after: datetime):
@@ -79,6 +81,9 @@ class Scheduler:
             """)
 
     def save(self, rule, key=None):
+        if rule.extensions is not None:
+            values = snapshot(getattr(self.store, "extension_manager", None), rule.extensions)
+            rule = rule.model_copy(update={"extensions": Choice(**values)})
         try:
             due = next_time(rule, datetime.now(UTC)) if rule.enabled else None
         except (ValueError, ZoneInfoNotFoundError, OverflowError):
@@ -112,7 +117,8 @@ class Scheduler:
             raise ValueError("Project unavailable")
         db.execute("INSERT INTO sessions(id,project_id,name,updated_at) VALUES (?,?,?,?)",
                    (session_id, rule.project_id, rule.name, _now()))
-        self.store.enqueue_in(db, Job(run_id, rule.task, (), self.model, self.image, session_id), None)
+        chosen = rule.extensions.model_dump(exclude_none=True) if rule.extensions else None
+        self.store.enqueue_in(db, Job(run_id, rule.task, (), self.model, self.image, session_id, chosen), None)
         db.execute("INSERT INTO firings(rule_id,slot,run_id,name,budget) VALUES (?,?,?,?,?)",
                    (key, slot, run_id, rule.name, rule.budget))
         return run_id

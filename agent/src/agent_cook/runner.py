@@ -12,7 +12,7 @@ from agent_cook.core.types import AgentSpec, RunResult
 from agent_cook.events.diagnostics import model_http_hooks
 from agent_cook.events.journal import RunEvents
 from agent_cook.extensions.hooks import HookRunner
-from agent_cook.extensions.mcp import register_mcp_tools
+from agent_cook.extensions.mcp import McpServer, register_mcp_tools
 from agent_cook.extensions.plugins import Plugin
 from agent_cook.extensions.skills import SkillCatalog
 from agent_cook.model.catalog import MODEL_APIS
@@ -65,6 +65,8 @@ async def run_task(
     skills: SkillCatalog | None = None,
     plugins: tuple[Plugin, ...] = (),
     mcp_tools: tuple[str, ...] | None = None,
+    mcp_servers: tuple[McpServer, ...] = (),
+    extension_versions: dict[str, str] | None = None,
     web: WebOptions = WebOptions(),
     exa_api_key: str | None = None,
     browser_factory: SandboxFactory | None = None,
@@ -113,7 +115,7 @@ async def run_task(
             if image_model is not None:
                 image_tool = register_image_tool(registry, OpenRouterImageGenerator(client, image_model))
                 tool_names = (*tool_names, image_tool)
-        servers = tuple(
+        servers = mcp_servers + tuple(
             server for plugin in plugins if mcp_tools is not None or plugin.connect_mcp_by_default
             for server in plugin.mcp_servers
         )
@@ -152,6 +154,7 @@ async def run_task(
                 "extensions.loaded", plugins=[plugin.name for plugin in plugins],
                 skills=list(skills.names) if skills is not None else [],
                 mcp_tools=list(mcp_names),
+                **({"versions": extension_versions} if extension_versions else {}),
             )
         return await run_agent(
             spec,

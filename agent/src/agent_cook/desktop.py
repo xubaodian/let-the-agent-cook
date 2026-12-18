@@ -28,7 +28,7 @@ def status(config):
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
         "chatLocked": bool(os.getenv("OPENROUTER_MODEL")), "imageLocked": bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
         "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
-        "office": bool(office_executable()),
+        "office": bool(office_executable()), "extension_center": True,
     }
 
 

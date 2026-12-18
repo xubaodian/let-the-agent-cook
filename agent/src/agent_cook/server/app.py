@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_cook.core.types import AgentRunError, RunResult
 from agent_cook.events.control import RunControl
 from agent_cook.server.automations import Scheduler
+from agent_cook.server import extensions as extension_api
 from agent_cook.server.personal import Personal
 from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
@@ -40,6 +41,7 @@ class Submission(BaseModel):
     file_ids: list[str] = Field(default_factory=list, max_length=256)
     model: str | None = None
     image_model: str | None = None
+    extensions: extension_api.Choice | None = None
 
 
 class RunQueue:
@@ -120,7 +122,7 @@ def create_app(
     image_choices: tuple[str, ...] = (), workspace: bool = False,
     local_workspace: Path | None = None,
     client_dir: Path | None = None, preview_factory: SandboxFactory | None = None,
-    capabilities: dict | None = None,
+    capabilities: dict | None = None, extension_manager=None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
     if not token.strip() or concurrency < 1:
@@ -128,6 +130,7 @@ def create_app(
     chat_models = tuple(dict.fromkeys((chat_default, *chat_choices)))
     image_models = tuple(dict.fromkeys(model for model in (image_default, *image_choices) if model and workspace))
     store = RunStore(directory)
+    store.extension_manager = extension_manager
     if local_workspace is not None:
         from agent_cook.server.local import LocalBridge
         store.local = LocalBridge(store, local_workspace)
@@ -170,6 +173,8 @@ def create_app(
         if not (client_dir / "index.html").is_file() or store.database.resolve().is_relative_to(client_dir.resolve()):
             raise ValueError("Provide a built client directory separate from server data.")
         app.mount("/app", StaticFiles(directory=client_dir, html=True))
+    if extension_manager is not None:
+        extension_api.mount(app, extension_manager, store)
     mount_sessions(app, store, queue)
     scheduler.mount(app)
     personal.mount(app)
@@ -226,9 +231,23 @@ def create_app(
             raise HTTPException(422, "Select a chat model from /v1/models.")
         if body.image_model is not None and body.image_model not in image_models:
             raise HTTPException(422, "Select an image model from /v1/models.")
+        chosen = None
+        if body.extensions is not None and extension_manager is None:
+            raise HTTPException(409, "此服务未启用扩展管理。")
+        if extension_manager is not None:
+            with store.connection() as db:
+                row = db.execute("SELECT project_id FROM sessions WHERE id=?", (body.session_id,)).fetchone()
+                restricted = db.execute("SELECT 1 FROM findings WHERE session_id=? UNION SELECT 1 FROM reviews "
+                                        "WHERE session_id=?", (body.session_id, body.session_id)).fetchone()
+            if not restricted and body.extensions is not None:
+                chosen = extension_api.snapshot(extension_manager, body.extensions)
+            elif not restricted:
+                values, _ = extension_manager.defaults(row[0] if row else None, body.session_id)
+                if extension_manager.local or "versions" in values:
+                    chosen = values
         job = Job(
             uuid4().hex, body.task, tuple(body.file_ids), body.model or chat_default,
-            body.image_model or (image_default if workspace else None), body.session_id,
+            body.image_model or (image_default if workspace else None), body.session_id, chosen,
         )
         try:
             if store.local and job.session_id:

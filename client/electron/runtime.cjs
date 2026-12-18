@@ -50,6 +50,7 @@ function bridge(runner,input){
       try{
         const data=JSON.parse(result)
         if(data.error)reject(Error(data.error))
+        else if(runner.id&&input.action==="status"&&!data.extension_center)reject(Error("CLI 版本尚不支持扩展中心。"))
         else resolve(data)
       }catch{reject(Error("本地运行环境未响应，请重试或重新安装。"))}
     })

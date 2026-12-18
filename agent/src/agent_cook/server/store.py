@@ -26,6 +26,7 @@ class Job:
     model: str
     image_model: str | None
     session_id: str | None = None
+    extensions: dict | None = None
 
 
 def _now() -> str:
@@ -125,6 +126,8 @@ class RunStore:
     def enqueue_in(db, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
+        if job.extensions is None:
+            request.pop("extensions")
         if job.session_id is None:
             request.pop("session_id")
         payload = _json(request)

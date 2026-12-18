@@ -136,3 +136,18 @@ Python 脚本在任务沙箱里执行，工作目录是工作区根目录。从 
 把示例 URL 换成实际服务。任务请求中的 `project-data/lookup` 使用 `mcpServers` 下的服务名 `project-data`，以及服务端公布的工具名 `lookup`。`stdio` 由宿主启动选中的本地服务，支持 `command`、`args`、`env` 和插件内的 `cwd`。运行时在首轮模型调用前发现工具，把文本或结构化结果交回 Agent，并在任务退出时关闭连接。
 
 宿主直接连接 `localhost`、`127.0.0.1` 和 `::1` 上的 HTTP MCP 服务。[本地 MCP 示例](../examples/README.md)
+
+## 从工作台管理扩展
+
+在侧栏打开「扩展中心」。本机安装支持单个目录、ZIP、公开 GitHub 仓库或子目录、直接编写 SKILL.md、MCP 表单和 mcpServers JSON。目录根部应有 SKILL.md 或 plugin.json。GitHub 子目录链接使用 /tree/分支/路径，分支名不含斜线。导入上限 512 个文件、16 MiB，GitHub 压缩包也受 16 MiB 限制。目录会复制到用户配置旁的 extensions 下。更新包时先移除再导入，重新核对权限。只安装自己信任的内容。
+
+- 导入完成后，选择要用的 Skill 和 Plugin。Plugin 的外部 Skill 依赖需一并勾选，详情会显示它提供的子助理、Hook 数量及内部 Skill。默认仅启用内置 Skill。
+- 在 MCP 页确认目标，点击「测试连接并发现工具」。stdio 会在主机上实际启动命令，需要预先安装依赖。命令和参数可见，切勿在其中填写密钥。HTTP 远端使用 HTTPS，本机可用回环 HTTP。headers 与 env 通过系统凭据库保存。密钥库不可用时，含凭据的导入会失败。发现工具后逐项勾选，保存前不会用于任务。
+- 范围可选全局、当前项目和会话。优先使用最具体的一份完整选择。输入框旁的「扩展」直接打开当前或下一次新会话配置。「恢复继承」会删除覆盖。原生 CLI 未指定扩展参数时读取本机全局选择。独立服务使用自己的目录，客户端仅能选择已部署的能力。
+- 在「定时任务」展开「任务扩展」单独选择。未指定时沿用服务启动配置，聊天中的全局、项目、会话设置不会加入。更新或移除依赖后请重新保存计划。外部资料审阅继续隔离。
+
+### 服务接口
+
+GET /v1/extensions 查看目录和当前选择。用相同地址 PUT 保存 skills、plugins 与 mcp_tools 数组，传 null 恢复继承。可带 project 或 session 查询参数。POST /v1/runs 可附加 extensions 对象覆盖单次执行。任务入队保存选择，执行前复核授权，extensions.loaded 记录加载结果和导入版本。
+
+POST /v1/extensions/test 需要 name、revision 和 confirmed。仅嵌入式本机服务支持 POST /v1/extensions/install 以及 DELETE /v1/extensions/{id}。远程服务通过部署参数或请求文件预先配置扩展，建议用 --mcp-tool 明确限定可用工具。

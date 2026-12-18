@@ -2,6 +2,8 @@ import {useEffect, useRef, useState, type ReactNode} from "react"
 import {Personal} from "./Personal"
 import {Automations, Inbox, useInbox} from "./Automations"
 import {Inbox as InboxIcon, CalendarClock} from "lucide-react"
+import {Extensions,type Selection} from "./Extensions"
+import {Puzzle} from "lucide-react"
 import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
@@ -32,6 +34,7 @@ function App({settings}:{settings?:()=>void}){
   const [runs,load]=useState<Run[]>([])
   const [status,signal]=useState("")
   const [draft,type]=useState("")
+  const [extensionDraft,setExtensionDraft]=useState<Selection>()
   const [files,attach]=useState<File[]>([])
   const [preview,open]=useState<Asset|null>(null)
   const [error,warn]=useState("")
@@ -73,6 +76,7 @@ function App({settings}:{settings?:()=>void}){
   }
   function visit(key="",parent=""){
     current.current=key
+    setExtensionDraft(undefined)
     group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
     if(innerWidth<=760)toggle(false)
     pinned.current=true
@@ -115,6 +119,10 @@ function App({settings}:{settings?:()=>void}){
         if(!key){
           const created=await api<{id:string}>("sessions",{name:Array.from(message).slice(0,38).join(""),project_id:project||null})
           key=created.id;current.current=key;select(key)
+        }
+        if(extensionDraft){
+          await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
+          setExtensionDraft(undefined)
         }
         const turn={session_id:key,task:message,file_ids,model,image_model:image||null}
         const id=crypto.randomUUID()
@@ -181,6 +189,7 @@ function App({settings}:{settings?:()=>void}){
         {!projects.length&&<button className="hint" onClick={()=>editor("projects")}>按项目整理会话</button>}
         <div className="label">独立会话</div>{children("")}
       </div>
+      {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("settings")}><Settings2/>设置与连接<i/></button>
     </nav>}
     <main>
@@ -223,6 +232,7 @@ function App({settings}:{settings?:()=>void}){
               {dir?<Folder/>:<Paperclip/>}
               <input type="file" multiple hidden ref={el=>{if(dir)el?.setAttribute("webkitdirectory","")}}
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
+            {features?.extensions&&!running&&<button title="选择会话扩展" onClick={()=>show("choices")}><Puzzle/>扩展</button>}
             <select aria-label="对话模型" disabled={!!running} value={model} onChange={e=>choose(e.target.value)}>
               {models.chat.available.map(m=><option key={m}>{m}</option>)}</select>
             <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>
@@ -241,7 +251,9 @@ function App({settings}:{settings?:()=>void}){
       {desktop&&<p>本机仅在应用打开时检查。<button className="accent" onClick={()=>show("remote")}>连接常驻服务</button></p>}
       <Personal projects={projects} visit={jump}/></Dialog>}
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
-    {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations projects={projects} project={project} visit={jump}/></Dialog>}
+    {["extensions","choices"].includes(modal)&&<Dialog title="扩展中心" close={()=>show("")}>
+      <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"}/></Dialog>}
+    {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
       {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
@@ -249,7 +261,7 @@ function App({settings}:{settings?:()=>void}){
       {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>
         {!models.image.default&&<option value="">不使用图像模型</option>}
         {models.image.available.map(m=><option key={m}>{m}</option>)}</select></label>}
-      {(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
+      {features?.extensions?<button onClick={()=>show("extensions")}><Puzzle/>管理扩展</button>:(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
       <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>
       <label><input type="checkbox" checked={archive} onChange={e=>archived(e.target.checked)}/> 显示归档内容</label>
       {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>}{notice}
