@@ -67,6 +67,13 @@ class SkillCatalog:
     def names(self) -> tuple[str, ...]:
         return tuple(sorted(self._skills))
 
+    def subset(self, names):
+        if set(names) - self._skills.keys():
+            raise ValueError("选择了不可用的 Skill。")
+        selected = SkillCatalog(())
+        selected._skills = {name: self._skills[name] for name in names}
+        return selected
+
     def bundled_prefix(
         self, inputs: Iterable[str], extra_trees: Iterable[FileTree],
     ) -> str:

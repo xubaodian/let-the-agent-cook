@@ -187,23 +187,7 @@ async def call_mcp_tool(server: McpServer, name: str, arguments: dict[str, Any])
 async def _discover_tools(
     session: Any, registry: ToolRegistry, server: str, wanted: set[str] | None,
 ) -> list[str]:
-    from mcp.types import PaginatedRequestParams
-
-    initialized = await session.initialize()
-    tools = []
-    if initialized.capabilities.tools is not None:
-        cursor = None
-        seen_cursors = set()
-        while True:
-            page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
-            tools.extend(tool for tool in page.tools if wanted is None or tool.name in wanted)
-            cursor = page.nextCursor
-            if cursor is None:
-                break
-            if cursor in seen_cursors:
-                raise ValueError("The MCP server repeated a tool discovery cursor.")
-            seen_cursors.add(cursor)
-
+    tools = await _listed_tools(session, wanted)
     if wanted is not None and (missing := wanted - {tool.name for tool in tools}):
         refs = ", ".join(f"{server}/{name}" for name in sorted(missing))
         raise SandboxError(f"MCP tools not found: {refs}.")
@@ -232,3 +216,29 @@ async def _call_tool(session: Any, name: str, arguments: dict[str, Any]) -> Tool
     else:
         content = "\n".join(block.text for block in result.content if block.type == "text")
     return ToolResult(content or "The MCP tool returned no text or structured content.", is_error=result.isError)
+
+
+async def _listed_tools(session, wanted=None):
+    from mcp.types import PaginatedRequestParams
+
+    initialized = await session.initialize()
+    tools = []
+    if initialized.capabilities.tools is not None:
+        cursor = None
+        seen_cursors = set()
+        while True:
+            page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+            tools.extend(tool for tool in page.tools if wanted is None or tool.name in wanted)
+            cursor = page.nextCursor
+            if cursor is None:
+                break
+            if cursor in seen_cursors:
+                raise ValueError("The MCP server repeated a tool discovery cursor.")
+            seen_cursors.add(cursor)
+    return tools
+
+
+async def inspect_tools(server: McpServer) -> list[str]:
+    async with asyncio.timeout(_TIMEOUT_SECONDS), AsyncExitStack() as stack:
+        session = await _open_session(stack, server)
+        return sorted({t.name for t in await _listed_tools(session)})

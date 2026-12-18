@@ -14,8 +14,10 @@
 .setup details label{margin:14px 4px}
 .setup .stage{display:grid;grid-template-columns:2fr 1fr auto;align-items:center;border-bottom:1px solid var(--line);padding-bottom:7px}
 .setup .stage button{background:var(--paper)}
-.health{position:fixed;bottom:60px;left:14px;background:#fff5d9;color:#705b18;font-size:12px;z-index:2}
-nav:has(~ .health){padding-bottom:45px}
+.health{position:fixed;bottom:12px;left:14px;background:#fff5d9;color:#705b18;font-size:12px;z-index:2}
+.shell:has(~ .health) nav{padding-bottom:58px}
+.shell:not(:has(>nav))~.health{display:none}
+@media(max-width:1100px){.shell.opened~.health{display:none}}
 @media(max-width:670px){.setup section{grid-template-columns:1fr}.setup-side{flex-direction:row;padding:12px}.setup-side small,.setup-side h2{display:none}.setup-content{padding:18px;min-height:0}}
 .model-picker{display:grid;gap:6px;min-width:0}
 .model-picker .refresh{font-size:12px;padding:5px 7px;gap:5px;color:var(--accent)}

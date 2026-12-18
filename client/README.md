@@ -92,3 +92,7 @@ gh secret set MACOS_NOTARY_ISSUER --repo "$repo"
 ```
 
 在 [Agent Cook desktop installers](https://github.com/xubaodian/let-the-agent-cook/actions/workflows/desktop.yml) 点击 Run workflow，选择 main，勾选 `verify_signed_mac`。只构建 macOS，校验 Developer ID 签名、加固运行时、公证票据及 Gatekeeper，产物保存在 Actions，不创建 Release。此流程会把应用提交给 Apple 公证。正式发布整个项目时还需要[其他平台和 CLI 的签名配置](../agent/docs/install.md)。
+
+### 配置扩展
+
+侧栏「扩展中心」支持安装和选择 Skill、Plugin 及 MCP 工具。聊天框旁的「扩展」可覆盖当前会话的设置。定时任务单独选择允许在无人值守时调用的工具。远程工作台仅展示部署者提供的选项。[导入、权限与配置范围](../agent/docs/plugins.md#从工作台管理扩展)

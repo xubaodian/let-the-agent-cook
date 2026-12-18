@@ -1,0 +1,12 @@
+.extensions fieldset{border:0;padding:0;margin:0;min-width:0}
+.extensions form,.extensions details,details.extensions{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+.extensions .ex-tabs{background:var(--paper);padding:4px;margin:14px 0 8px;border-radius:12px}
+.extensions .ex-tabs button{flex:1;justify-content:center}
+.extensions .ex-tabs .chosen{font-weight:600}
+.extensions .ex-item{padding:11px 2px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.extensions .ex-item label{overflow-wrap:anywhere;flex:1}
+.extensions [role=status]{color:var(--accent);display:flex;align-items:center;gap:6px}
+.extensions .ex-actions{position:sticky;bottom:-24px;background:var(--surface);padding:14px 0;border-top:1px solid var(--line)}
+.extensions summary{cursor:pointer;font-size:13px}
+.extensions input[type=file]{max-width:100%}
+.extensions label:first-child select{width:100%}

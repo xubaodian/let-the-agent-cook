@@ -7,7 +7,7 @@ export type Log = {seq:number; run_id?:string; type:string; parent_run_id?:strin
   name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
 }}
 export type Models = Record<"chat"|"image",{default:string|null; available:string[]}>
-export type Features = {workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
+export type Features = {extensions?:boolean; workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}
 
 export const remoteDesktop=location.protocol==="cook:"&&location.hostname==="remote"
 export async function request(path:string, init:RequestInit = {}) {
