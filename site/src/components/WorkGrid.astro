@@ -1,0 +1,23 @@
+---
+import { labels, type Work } from "../lib/works"
+import { url } from "../lib/links"
+import "../styles/works.css"
+
+interface Props { entries: Work[] }
+const { entries } = Astro.props
+---
+<div class="work-grid">
+  {entries.map(({ id, data }) => (
+    <a href={url("works/" + id + "/")} class="work-link" data-kind={data.kind}>
+      <div class="work-art">
+        <img src={url(data.cover)} alt="" width="800" height="450" loading="lazy" />
+        <span>{labels[data.kind]}</span>
+      </div>
+      <div class="work-copy">
+        <h3>{data.title}</h3>
+        <p>{data.summary}</p>
+        <span aria-hidden="true">↗</span>
+      </div>
+    </a>
+  ))}
+</div>

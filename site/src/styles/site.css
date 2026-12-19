@@ -530,3 +530,11 @@ h1, h2, h3, p { margin: 0; }
   .lab-return { margin-right: 0; }
   .context-layers { grid-template-columns: 1fr; }
 }
+
+.slide-viewer:fullscreen { background: var(--paper); grid-template-rows: minmax(0,1fr) auto auto; }
+.slide-viewer:fullscreen img { height: 100%; max-width: none; }
+@media (max-width: 510px) {
+  .site-header .github-link { display: none; }
+  .header-inner { gap: .5rem; flex-wrap: wrap; padding-block: .8rem; }
+  .slide-controls { gap: .4rem; }
+}

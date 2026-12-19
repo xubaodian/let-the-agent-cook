@@ -1,0 +1,10 @@
+{
+  "kind": "website",
+  "title": "深夜小巷的两种结局",
+  "summary": "跟上去，还是先问清楚？在互动剧情中选一次。",
+  "cover": "replays/nigerundayo/story/assets/scene.jpg",
+  "featured": true,
+  "order": 1,
+  "replay": "nigerundayo",
+  "output": "story"
+}
