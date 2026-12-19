@@ -31,13 +31,13 @@ def check(root, binary="agent-cook"):
         node = engine.parents[2] / "MacOS/Agent Cook Desktop"
     else:
         node = engine.parents[2] / ("Agent Cook Desktop.exe" if sys.platform == "win32" else "agent-cook-desktop")
-    scopes = subprocess.check_output([node, wrangler, "login", "--scopes-list"], timeout=50,
-                                     env={**os.environ, "ELECTRON_RUN_AS_NODE": "1", "WRANGLER_SEND_METRICS": "false"})
-    assert b"workers_scripts:write" in scopes
     # Exercise Electron's Node runtime and Wrangler's OS-specific config lookup without a real account.
     sys.path.insert(0, str(RELEASE.parent.parent / "agent/src"))
-    from agent_cook.server.publish_login import authorize
+    from agent_cook.server.publish_login import authorize, command
     os.environ.update(AGENT_COOK_OAUTH_NODE=str(node), AGENT_COOK_OAUTH_TOOLS=str(oauth))
+    scopes = subprocess.check_output([*command("cloudflare"), "login", "--scopes-list"], timeout=50,
+                                     env={**os.environ, "ELECTRON_RUN_AS_NODE": "1", "WRANGLER_SEND_METRICS": "false"})
+    assert b"workers_scripts:write" in scopes
     profile = ('oauth_token = "offline-test"\nexpiration_time = "2099-01-01T00:00:00.000Z"\n'
                'refresh_token = "offline-refresh"\nscopes = ["account:read", "workers_scripts:write"]\n')
     if asyncio.run(authorize("cloudflare", profile=profile)).token != "offline-test":

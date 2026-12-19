@@ -63,12 +63,18 @@ def stage(root):
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
     subprocess.run([npm, "install", "--prefix", str(root), "--no-audit", "--no-fund", "--no-bin-links",
                     "--ignore-scripts", "--include=optional", "--save-exact", f"wrangler@{WRANGLER}"], cwd=root, check=True)
+    # Electron in Node mode passes [executable, script, ...args]. yargs otherwise
+    # treats this as a packaged GUI app and parses the script as a subcommand.
+    preload = root / "node-argv.cjs"
+    preload.write_text('if (process.versions.electron && !process.defaultApp) {\n'
+                       '  Object.defineProperty(process, "defaultApp", {value:true});\n}\n')
     main = root / "node_modules/wrangler/wrangler-dist/cli.js"
+    command = ["node", "--require", preload, main]
     env = {**os.environ, "WRANGLER_SEND_METRICS": "false", "NO_COLOR": "1"}
-    output = subprocess.check_output(["node", main, "login", "--scopes-list"], env=env, cwd=root)
+    output = subprocess.check_output([*command, "login", "--scopes-list"], env=env, cwd=root)
     if not all(scope in output for scope in (b"workers_scripts:write", b"account:read")):
         raise ValueError("Wrangler does not support the required OAuth scopes")
-    subprocess.run(["node", main, "auth", "token", "--help"], cwd=root, env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([*command, "auth", "token", "--help"], cwd=root, env=env, check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

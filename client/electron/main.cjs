@@ -60,7 +60,7 @@ async function command(event,input){
       const url=new URL(input.url)
       const allowed=input.provider==="github"?url.href==="https://github.com/login/device":
         input.provider==="cloudflare"&&url.origin==="https://dash.cloudflare.com"&&!url.username&&!url.password&&
-        !url.hash&&/^[?]user_code=[A-Z0-9-]{6,25}$/.test(url.search)
+        !url.hash&&/^[?]user_code=[A-Za-z0-9-]{6,25}$/.test(url.search)
       if(!allowed)throw Error("授权地址无效。")
       return shell.openExternal(url.href)
     }

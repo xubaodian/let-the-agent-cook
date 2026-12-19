@@ -48,12 +48,12 @@ def command(provider):
     if provider == GITHUB:
         cmd = [root / ("gh.exe" if sys.platform == "win32" else "gh")]
     elif provider == CLOUDFLARE:
-        cmd = [node, root / "node_modules/wrangler/wrangler-dist/cli.js"]
+        cmd = [node, root / "node-argv.cjs", root / "node_modules/wrangler/wrangler-dist/cli.js"]
     else:
         raise ValueError("不支持的登录平台。")
     if not all(p.is_absolute() and p.is_file() for p in cmd):
         raise ValueError("缺少官方登录工具，请更新桌面版或改用手动配置。")
-    return cmd
+    return [node, "--require", *cmd[1:]] if provider == CLOUDFLARE else cmd
 
 
 def environment(home: Path, provider=CLOUDFLARE):
@@ -65,7 +65,8 @@ def environment(home: Path, provider=CLOUDFLARE):
     env.update(GH_CONFIG_DIR=str(home / "gh"), NO_COLOR="1", GH_PROMPT_DISABLED="1",
                GH_NO_UPDATE_NOTIFIER="1", GH_NO_EXTENSION_UPDATE_NOTIFIER="1", GH_TELEMETRY="0",
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(home / "gitconfig"), ELECTRON_RUN_AS_NODE="1",
-               WRANGLER_SEND_METRICS="false", WRANGLER_LOG_SANITIZE="true", WRANGLER_LOG_PATH=str(home / "log"))
+               CLOUDFLARE_AUTH_USE_KEYRING="false", WRANGLER_SEND_METRICS="false",
+               WRANGLER_LOG_SANITIZE="true", WRANGLER_LOG_PATH=str(home / "log"))
     if provider == GITHUB:
         # gh uses shared system keyring entries even with a custom config directory.
         # Use its normal credential management, without modifying git protocol or helpers.
@@ -116,7 +117,7 @@ async def authorize(provider, prompt=None, profile=None):
         if provider == GITHUB:
             if not profile:
                 output = await run(provider, home, ["auth", "login", "--web", "--hostname", "github.com",
-                                                    "--skip-ssh-key"], prompt)
+                                                    "--skip-ssh-key", "--clipboard=false"], prompt)
                 match = re.search(r"Logged in as ([a-zA-Z0-9_-]{1,100})\s*$", output, re.MULTILINE)
                 if not prompt.url or not match:
                     raise ValueError("未收到有效的 GitHub 授权。")
