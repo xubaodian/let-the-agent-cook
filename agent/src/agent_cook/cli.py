@@ -672,6 +672,9 @@ def main(argv: list[str] | None = None) -> int:
         if is_revision(revision):
             with version_lease(installation_directory(), revision):
                 return main(words)
+    if words[:1] == ["publish"]:
+        from agent_cook.publishing.cli import main as publish_cli
+        return publish_cli(words[1:])
     if words[:1] == ["skill"]:
         from agent_cook.extensions.versions import main as skill_cli
         return skill_cli(words[1:])

@@ -21,7 +21,7 @@ ENV = {
     "OPENROUTER_API_KEY": "fixture-key", "OPENROUTER_MODEL": "fixture/model",
     "OPENROUTER_IMAGE_MODEL": "", "AGENT_COOK_SANDBOX": "", "EXA_API_KEY": "",
 }
-BUILTIN_SKILLS = ["brief", "data-analysis", "image-assets", "pptx", "research-synthesis", "skill-creator", "static-site"]
+BUILTIN_SKILLS = ["brief", "data-analysis", "deploy", "image-assets", "pptx", "research-synthesis", "skill-creator", "static-site"]
 
 
 def sdk(create):
@@ -93,7 +93,7 @@ class CliEntryTest(unittest.TestCase):
 
     def test_enabling_a_bundled_studio_resolves_references_without_connecting_sample_mcp(self):
         for studio, skills in (
-            ("reporting-studio", [s for s in BUILTIN_SKILLS if s != "skill-creator"]),
+            ("reporting-studio", [s for s in BUILTIN_SKILLS if s not in {"skill-creator", "deploy"}]),
             ("project-reporting-studio", ["brief", "data-analysis", "image-assets", "pptx"]),
         ):
             with self.subTest(studio=studio), TemporaryDirectory() as directory:

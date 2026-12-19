@@ -10,7 +10,7 @@ const Progress=memo(Message)
 const labels:Record<string,string>={
   team:"规划与协作",memory:"查阅与整理记忆",web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
   copy_file:"复制文件",delegate:"分配子任务",ls:"查看目录",search_files:"搜索文件",run_command:"运行命令",
-  generate_image:"生成图片",playwright:"浏览页面",submit_results:"提交成果",install_dependencies:"安装依赖"
+  generate_image:"生成图片",playwright:"浏览页面",publish_artifact:"准备发布包",submit_results:"提交成果",install_dependencies:"安装依赖"
 }
 function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
   const groups:(Tool&{count:number})[]=[]
