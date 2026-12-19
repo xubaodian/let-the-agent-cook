@@ -20,6 +20,19 @@ def check(root, binary="agent-cook"):
     result = subprocess.run([engine, "__desktop"], input=b'{"action":"status"}',
                             cwd=root, stdout=subprocess.PIPE, check=True, timeout=60)
     status = json.loads(result.stdout)
+    oauth = engine.parent / "oauth"
+    gh = oauth / ("gh.exe" if sys.platform == "win32" else "gh")
+    wrangler = oauth / "node_modules/wrangler/wrangler-dist/cli.js"
+    if not gh.is_file() or not wrangler.is_file() or not status.get("publish_oauth"):
+        raise RuntimeError("Missing official OAuth clients or connection support")
+    subprocess.run([gh, "auth", "login", "--help"], check=True, stdout=subprocess.DEVNULL, timeout=30)
+    if sys.platform == "darwin":
+        node = engine.parents[2] / "MacOS/Agent Cook Desktop"
+    else:
+        node = engine.parents[2] / ("Agent Cook Desktop.exe" if sys.platform == "win32" else "agent-cook-desktop")
+    scopes = subprocess.check_output([node, wrangler, "login", "--scopes-list"], timeout=50,
+                                     env={**os.environ, "ELECTRON_RUN_AS_NODE": "1", "WRANGLER_SEND_METRICS": "false"})
+    assert b"workers_scripts:write" in scopes
     if status.get("protocol") != 1 or status.get("ready") != "port-v1":
         raise RuntimeError("Incompatible local engine")
 

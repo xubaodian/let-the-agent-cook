@@ -62,7 +62,7 @@ async function inspect(){
   for(const candidate of candidates()){
     try{
       const data=await bridge(candidate,{action:"status"})
-      if((candidate.id&&!data.personal_local)||data.protocol!==1||data.ready!=="port-v1")continue
+      if((candidate.id&&(!data.personal_local||!data.publish_oauth))||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}
@@ -79,7 +79,9 @@ async function start(){
   if(endpoint)return
   const token=randomBytes(32).toString("hex")
   const args=["serve","--local","--port","0","--data-dir",path.join(app.getPath("userData"),"service")]
-  const job=spawnEngine(engine,args,{AGENT_COOK_SERVER_TOKEN:token,AGENT_COOK_DESKTOP_READY:"port-v1"})
+  const oauth=app.isPackaged?path.join(process.resourcesPath,"engine","oauth"):path.resolve(__dirname,"../engine/oauth")
+  const job=spawnEngine(engine,args,{AGENT_COOK_SERVER_TOKEN:token,AGENT_COOK_DESKTOP_READY:"port-v1",
+    AGENT_COOK_OAUTH_TOOLS:oauth,AGENT_COOK_OAUTH_NODE:process.execPath})
   child=job
   job.stdin.end()
   job.stderr.resume()

@@ -4,10 +4,20 @@
 
 ## 第一次使用
 
-1. 在 [Cloudflare 控制台](https://dash.cloudflare.com/) 选择目标账号，在 Workers & Pages 中启用该账号的 workers.dev 子域。记录 32 位 Account ID。创建 API Token，将 Workers Scripts 的 Edit 权限限定到该账号。建议使用单独的作品账号。
-2. 如要收录到本仓库的「作品展」，在 GitHub 创建独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)，仅选择目标仓库，授予 Contents 与 Pull requests 读写权限。填写仓库名 `xubaodian/let-the-agent-cook`。不要复用读通知的连接。目标仓库须包含本项目的站点目录。
-3. 在含本功能的桌面版中，点交付卡上的「发布」，再点「发布连接」设置以上信息。桌面端优先使用系统凭据库，不可用时会提示仅在本次进程有效。可以断开连接。若要撤销令牌，还需到提供方删除。
-4. 仓库管理员按[主站说明](../../site/README.md#使用-github-pages-发布)启用 Pages，每个收录 PR 合并后由 Personal site 构建并发布。若已合并才启用，手动在 main 上运行一次该工作流。
+### 桌面版
+
+1. 打开「设置与连接 → 发布与部署」。已完成任务也可以从交付卡「发布」右上角的设置按钮进入同一面板。
+2. 点「连接 Cloudflare」，在系统浏览器核对设备码并授权 Wrangler。返回客户端，选择账号并确认绑定。自动读取 Account ID、检查 workers.dev 子域。没有子域时先在 [Workers & Pages](https://dash.cloudflare.com/) 中启用。
+3. 要同步作品展时，点「连接 GitHub」，前往 GitHub 官方授权页输入客户端显示的短码，授权 GitHub CLI。返回后搜索并选择自己的站点仓库，例如 xubaodian/let-the-agent-cook，再确认绑定。仓库须具有写权限，并包含本项目的 site/ 目录。
+4. 「检测连接」只读取账号、子域或仓库写入资格，实际上传或创建 PR 仍需在发布时确认。切换目标可复用现有授权。授权失效时点「重新授权」。关闭面板或取消不会用未确认的登录替换原有绑定。
+
+安装包随附两家官方命令行工具，使用各自的 OAuth 设备授权。授权页会显示 GitHub CLI 和 Wrangler。GitHub CLI 的默认权限包括 repo、read:org、gist，范围可能涉及私有仓库。选择仓库限制本客户端的发布目标，不会缩小 GitHub 授权范围。Wrangler 请求 account:read、workers_scripts:write 和离线续期权限。授权信息通过本机服务保存，优先使用系统凭据库，无法持久保存时会提示。登录及续期时官方工具使用独立临时目录，正常结束会清理。请保护本机用户账户。断开仅移除本机发布连接。如要撤销平台授权，请在对应账号的应用授权设置中操作，注意同一官方工具的其他授权可能受影响。
+
+### 手动配置与独立服务
+
+若只希望 GitHub 授权单一仓库，在「手动配置 GitHub」填写 owner/repo 与独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)。只选目标仓库，允许 Contents、Pull requests 读写。请勿复用读取通知的连接。Cloudflare 手动配置使用 32 位 Account ID 及限定此账号的 Workers Scripts Edit API Token。
+
+仓库管理员按[主站说明](../../site/README.md#使用-github-pages-发布)启用 Pages，每个收录 PR 合并后由 Personal site 构建并发布。若已合并才启用，手动在 main 上运行一次该工作流。
 
 CLI 和独立服务用下列宿主环境变量。在运行发布命令的终端或服务管理器中注入密钥。使用环境变量时，桌面表单只读。服务部署应为可信的单用户实例，持有其服务令牌的人可以确认发布。
 
