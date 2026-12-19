@@ -60,9 +60,11 @@ npm run new -- note tool-call-draft \
 
 ## 收录到作品展
 
+作品由站点所有者主动收录。生成素材、添加案例回放或单独发布网址都不会自动进入作品展。没有收录记录时，作品展保留导航和空白提示，首页隐藏精选区。
+
 「作品展」位于 `/works/`，每个作品在 `src/content/works/<短名>.json` 有一条记录。复用现有案例时，填写 replay 和 output 对应的回放与产物 ID，封面相对 public/。构建时校验回放、类型和封面。可用 featured 指定首页精选，order 控制顺序。
 
-外部作品通过[发布流程](../agent/docs/publishing.md)提交 PR。以游戏为例，提交包含一张 `public/covers/maze.png` 与下列目录记录。示例域名需换成实际 Worker 地址。每个新作品使用独立的短名。主站在新标签页打开作品。
+客户端仅在勾选「收录到作品展」时为该作品提交[收录 PR](../agent/docs/publishing.md)。手动维护目录时，可将多件作品的记录和封面放在同一个 PR 中。以游戏为例，提交包含一张 `public/covers/maze.png` 与下列目录记录。示例域名需换成实际 Worker 地址。每个新作品使用独立的短名。主站在新标签页打开作品。
 
 ~~~json
 {
