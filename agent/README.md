@@ -43,6 +43,7 @@ Agent Cook 是一个接入 OpenRouter 的终端助手。你可以用它对话、
 | `agent-cook exec "任务"` | 执行一次任务。用 `--input "路径"` 添加文件或文件夹，可重复传入。 |
 | `agent-cook resume --last` | 继续当前工作目录的最近一次会话。 |
 | `agent-cook update` | 更新全局源码版，等同于交互模式的 `/update`。 |
+| `agent-cook publish 作品.publish.zip --dry-run` | 检查发布内容、目标和历史版本。[发布作品与收录](docs/publishing.md) |
 | `agent-cook doctor` | 检查模型配置和本机沙箱。 |
 | `agent-cook --list-plugins` | 查看两个 Studio 及其引用的 Skill。 |
 
@@ -50,7 +51,7 @@ Agent Cook 是一个接入 OpenRouter 的终端助手。你可以用它对话、
 
 每个任务默认最多 **300 轮模型调用**，一次模型响应计一轮。用 `agent-cook --max-turns 500` 或 `agent-cook exec --max-turns 500 "任务"` 调整，也可在 `agent-cook.json` 中设置 `run.max_turns`，命令行参数优先。任务没有总执行时限。 [单次调用时限](docs/workspace-tools.md#输出与上限)
 
-默认可用 PPT、网站构建、数据分析、汇报材料、资料调研和视觉素材 6 个 Skill。需要 Studio 的工作流程时，可用 `agent-cook --plugin reporting-studio` 或 `agent-cook --plugin project-reporting-studio` 启动。 [Skill 和 Plugin 用法](docs/plugins.md)
+默认可用 PPT、网站构建、数据分析、汇报材料、资料调研、视觉素材、技能创建和作品发布 8 个 Skill。需要 Studio 的工作流程时，可用 `agent-cook --plugin reporting-studio` 或 `agent-cook --plugin project-reporting-studio` 启动。 [Skill 和 Plugin 用法](docs/plugins.md)
 
 需要额外的 Python 或 Node.js 库时，Agent 可以用 `install_dependencies` 安装到当前任务环境。 [预装库和按需安装](docs/workspace-tools.md#办公与数据处理依赖)
 

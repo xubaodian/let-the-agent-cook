@@ -4,6 +4,7 @@ import io
 import json
 import re
 import stat
+import zlib
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import PurePosixPath
@@ -32,7 +33,10 @@ def check_asset(path: str, data: bytes) -> None:
         raise ValueError(f"不允许发布这个文件：{path}")
     if len(data) > MAX_FILE_BYTES:
         raise ValueError(f"文件超过 16 MiB：{path}")
-    if PurePosixPath(path).suffix.lower() in TEXT:
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in IMAGES and image_type(data) != suffix[1:].replace("jpeg", "jpg"):
+        raise ValueError(f"图片格式与扩展名不一致：{path}")
+    if suffix in TEXT:
         if SECRET.search(data):
             raise ValueError(f"检测到疑似凭据，请移除后重试：{path}")
         data.decode("utf-8")
@@ -44,7 +48,7 @@ def check_page(files: dict[str, bytes]) -> None:
     if not files.get("index.html", b"").strip():
         raise ValueError("缺少入口 index.html。")
     for name, data in files.items():
-        if not name.endswith(".html"):
+        if not name.lower().endswith(".html"):
             continue
         for ref in REFERENCE.findall(data.decode()):
             parsed = urlsplit(html.unescape(ref))
@@ -83,6 +87,8 @@ class Bundle:
                 or not 1 <= len(self.title.strip()) <= 100 or not 1 <= len(self.summary.strip()) <= 300
                 or self.kind not in ("slides", "game", "website")):
             raise ValueError("请检查作品类型、标题、简介与英文短名。")
+        if SECRET.search((self.title + " " + self.summary).encode()):
+            raise ValueError("标题或简介中疑似包含凭据。")
         if len(self.cover) > 4 * 1024**2:
             raise ValueError("封面超过 4 MiB，请压缩图片。")
         image_type(self.cover)
@@ -134,7 +140,7 @@ class Bundle:
                     raise ValueError("请检查作品清单。")
                 return cls(**info, files={n[5:]: z.read(n) for n in z.namelist() if n.startswith("site/")},
                            cover=z.read("cover"), original=z.read("original.pptx") if "original.pptx" in names else None)
-        except (BadZipFile, KeyError, RuntimeError, EOFError, RecursionError) as exc:
+        except (BadZipFile, KeyError, RuntimeError, EOFError, UnicodeError, json.JSONDecodeError, zlib.error) as exc:
             raise ValueError("发布包损坏或缺少必要文件。") from exc
 
     def assets(self, original: bool) -> dict[str, bytes]:

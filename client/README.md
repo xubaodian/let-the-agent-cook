@@ -24,6 +24,10 @@ codesign --verify --deep --strict --verbose=2 "/Applications/Agent Cook Desktop.
 
 在「模型与密钥」中分别获取对话模型和图像模型。按供应商或模型名搜索，用方向键选择并按回车确认。也可以直接填写模型 ID。刷新列表不会修改已保存的设置，清空图像模型并保存可停用默认生图模型。
 
+## 发布作品
+
+在含此功能的客户端中，已完成任务的 HTML、PPTX 和 .publish.zip 交付卡提供「发布」。可先在本地检查封面、公开文件和目标，再确认上线。作品公开访问、原件下载和提交作品展收录 PR 分开选择。参阅[连接配置、回滚与下架](../agent/docs/publishing.md)。
+
 ## 开发者从源码启动
 
 在 `agent/` 完成[安装](../agent/docs/install.md)。使用 Node 24，在 `client/` 执行

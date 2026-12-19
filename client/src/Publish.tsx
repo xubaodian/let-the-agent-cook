@@ -8,12 +8,12 @@ type Settings={account:string;repo:string;cloud:boolean;gallery:boolean;editable
 type Version={revision:string;title:string;created:string;original:number}
 type Draft={
   slug:string;title:string;summary:string;kind:"website"|"game"|"slides";ticket:string;cover:string;
-  revision:string;withOriginal:string|null;files:{name:string;bytes:number}[];versions:Version[];current:string|null;url:string|null
+  revision:string;withOriginal:string|null;omittedOriginal?:boolean;files:{name:string;bytes:number}[];versions:Version[];current:string|null;url:string|null
 }
-type Receipt={status:keyof typeof messages;url:string;revision:string;pr?:string;error?:string}
+type Receipt={status:keyof typeof messages;url:string;revision:string;pr?:string;detail?:string;error?:string}
 const messages={
   published:"作品已上线，已验证首页",pending:"作品展变更已提交，等待合并",
-  merged:"目录已合并，请检查主站部署",absent:"作品不在主站目录中",
+  listed:"作品展已收录，已验证详情页",merged:"目录已合并，请检查主站部署",absent:"作品不在主站目录中",
   listing_failed:"作品已上线，收录请求未完成",unverified:"已上传，尚未验证首页，请稍后重试"
 }
 const root="publications/"
@@ -49,7 +49,7 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
   useEffect(()=>{
     const el=modal.current!
     el.showModal()
-    api<Settings>(root+"settings").then(s=>{setSettings(s);configure(!s.cloud&&!!window.cook&&s.editable)})
+    api<Settings>(root+"settings").then(setSettings)
       .catch(()=>fail("连接发布服务失败，请检查服务版本。"))
     return ()=>{release();el.close()}
   },[])
@@ -67,7 +67,7 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
       })
       if(!modal.current){void api(root+data.ticket,{},"DELETE").catch(()=>{});return}
       ticket.current=data.ticket
-      preview(data);restore(historical?.revision||"");unlist(false);include(false);list(false)
+      preview(data);restore(historical?.revision||"");unlist(false);include(Boolean(historical?.original&&data.withOriginal));list(false)
     })
   }
   const revision=original?draft?.withOriginal:draft?.revision
@@ -95,6 +95,7 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
       <label>仓库发布令牌<input autoComplete="off" type="password" name="github" placeholder={settings.gallery?"留空保留当前令牌":"仅授权内容和 PR 读写"}/></label>
       <small>凭据优先保存在系统凭据库，仅由本机发布服务使用。更换账号或仓库时请重新填写对应令牌。</small>
       <div className="row">
+        <button type="button" disabled={!!busy} onClick={()=>configure(false)}>返回</button>
         {settings.cloud&&<button type="button" disabled={!!busy} onClick={()=>void perform("正在断开…",async()=>{
           setSettings(await api<Settings>(root+"settings",{},"DELETE"));configure(false)
         })}>断开发布连接</button>}
@@ -106,6 +107,8 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
         <button aria-label="复制作品链接" onClick={()=>navigator.clipboard.writeText(receipt.url).then(()=>copy(true)).catch(()=>fail("请手动复制链接。"))}>{copied?<Check/>:<Copy/>}</button>
       </div>
       {receipt.pr&&<a href={receipt.pr} target="_blank" rel="noreferrer">查看 GitHub PR <ExternalLink/></a>}
+      {receipt.detail&&<a href={receipt.detail} target="_blank" rel="noreferrer">打开作品展详情 <ExternalLink/></a>}
+      <small>版本 {receipt.revision?.slice(0,12)}</small>
       {receipt.error&&<p>{receipt.error}</p>}
       {remove&&<p>此操作仅移除展览条目，作品网址仍然可用。</p>}
       <button className="accent" onClick={reset}>返回发布与版本管理</button>
@@ -124,9 +127,10 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
       <strong>{draft.title}</strong><p>{draft.summary}</p>
       <small>Cloudflare · {settings.account||"未连接"} · {draft.slug}</small>
       {draft.url&&<a href={draft.url} target="_blank" rel="noreferrer">当前作品 {draft.url}</a>}
-      <details><summary>公开文件 · {draft.files.length} 项</summary>
-        <ul>{draft.files.map(f=><li key={f.name}>{f.name} · {Math.ceil(f.bytes/1024)} KB</li>)}</ul>
+      <details><summary>公开文件 · {draft.files.length+(original?1:0)} 项</summary>
+        <ul>{draft.files.map(f=><li key={f.name}>{f.name} · {Math.ceil(f.bytes/1024)} KB</li>)}{original&&<li>slides.pptx · 原始文稿</li>}</ul>
       </details>
+      {draft.omittedOriginal&&<small>原件和预览合计超过限制，本次只可发布渲染后的页面。</small>}
       {draft.withOriginal&&<label><input type="checkbox" checked={original} disabled={remove} onChange={e=>include(e.target.checked)}/>公开原始 PPTX（请检查隐藏页、备注和嵌入数据）</label>}
       {settings.gallery?<label><input type="checkbox" disabled={remove} checked={listing} onChange={e=>list(e.target.checked)}/>收录到作品展 · {settings.repo}</label>:
         <small>配置 GitHub 发布连接后可提交作品展收录。</small>}
@@ -136,7 +140,8 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
         {draft.versions.map(v=><div key={v.revision} className="row"><small>{v.created} UTC · {v.revision.slice(0,8)}</small>
           {v.revision===draft.current?<small>当前版本</small>:<button disabled={!!busy} onClick={()=>void review(v)}>预览此版本</button>}</div>)}
       </details>}
-      {!settings.cloud&&<p>请在本机设置发布连接，或在服务端配置发布环境变量。</p>}
+      {!settings.cloud&&(editable?<button disabled={!!busy} onClick={()=>{reset();configure(true)}}>设置发布连接</button>:
+        <p>请在服务端配置发布环境变量。</p>)}
       {!remove&&<small>{changing?"此操作将覆盖当前线上作品。":""}任何获得链接的人都能查看网页和其中的资源。</small>}
       <div className="row"><button disabled={!!busy} onClick={reset}>返回</button>
         <button className="solid" disabled={!settings.cloud||!!busy} onClick={()=>void perform(remove?"正在提交…":"正在发布并验证首页…", async()=>{

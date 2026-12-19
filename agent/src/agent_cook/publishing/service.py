@@ -3,7 +3,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from secrets import token_hex
 
@@ -93,11 +93,12 @@ class Publisher:
                 return {"url": url, "revision": revision, "verified": bool(site["verified"]), **result}
             files = work.assets(original)
             if site["current"] != revision:
+                payload = (work if original else replace(work, original=None)).encode()
                 url = await providers.deploy(client, target.account, target.token, site["worker"], files)
                 # Save before verification or PR creation so retries only finish the missing steps.
                 with self.db() as db:
                     db.execute("INSERT OR IGNORE INTO releases(account,slug,revision,title,payload,original) "
-                               "VALUES(?,?,?,?,?,?)", (*key, revision, work.title, work.encode(), original))
+                               "VALUES(?,?,?,?,?,?)", (*key, revision, work.title, payload, original))
                     db.execute("UPDATE sites SET current=?, url=?, verified=0 WHERE account=? AND slug=?",
                                (revision, url, *key))
             verified = await providers.verify(client, url, files["index.html"])

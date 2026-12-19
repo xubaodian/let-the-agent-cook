@@ -58,6 +58,24 @@ npm run new -- note tool-call-draft \
 
 例如，开始做 vLLM 服务实验后，在仓库根目录添加 **vllm-serving/**，与 **agent/** 和 **site/** 同级。原理笔记放进文章目录，实验记录放进案例目录，案例的 **sourcePath** 指向该项目。
 
+## 收录到作品展
+
+「作品展」位于 `/works/`，每个作品在 `src/content/works/<短名>.json` 有一条记录。复用现有案例时，填写 replay 和 output 对应的回放与产物 ID，封面相对 public/。构建时校验回放、类型和封面。可用 featured 指定首页精选，order 控制顺序。
+
+外部作品通过[发布流程](../agent/docs/publishing.md)提交 PR。以游戏为例，提交包含一张 `public/covers/maze.png` 与下列目录记录。示例域名需换成实际 Worker 地址。每个新作品使用独立的短名。主站在新标签页打开作品。
+
+~~~json
+{
+  "kind": "game",
+  "title": "迷宫",
+  "summary": "用方向键或触控移动，找到出口。",
+  "cover": "covers/maze.png",
+  "launchUrl": "https://cook-maze-example.owner.workers.dev/"
+}
+~~~
+
+自动提交还会写入 revision。合并前检查封面与公开内容，打开独立链接验证页面、键盘和触屏交互。仅移除目录记录不会关闭独立网址。
+
 ## 使用 GitHub Pages 发布
 
 1. 在 [仓库 Pages 设置](https://github.com/xubaodian/let-the-agent-cook/settings/pages) 的 **Build and deployment → Source** 选择 **GitHub Actions**。

@@ -337,7 +337,8 @@ class WorkspaceCliTest(unittest.TestCase):
         self.assertEqual(stdout.getvalue(), "Delivered.\n")
         tools = create.call_args_list[0].kwargs["tools"]
         names = [tool["function"]["name"] for tool in tools]
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 9)
+        self.assertIn("publish_artifact", names)
         self.assertIn("ls", names)
         self.assertNotIn("list_files", names)
         self.assertEqual(factory.closed, 1)

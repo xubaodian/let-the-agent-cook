@@ -2,7 +2,7 @@
 import asyncio
 import base64
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from secrets import token_urlsafe
 from time import monotonic
 from uuid import uuid4
@@ -58,6 +58,7 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
     publisher = Publisher(store.database.parent, transport)
     tickets = {}
     lock = asyncio.Lock()
+    renderers = asyncio.Semaphore(2)
 
     def target():
         return Target.load(desktop.data if desktop else None)
@@ -109,22 +110,32 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
         if path.stat().st_size > MAX_FILE_BYTES:
             raise HTTPException(413, "单个文件不能超过 16 MiB。")
         current_target = target()
+        omitted_original = False
         try:
-            if body.version and body.slug:
+            if body.version:
+                if not body.slug:
+                    raise ValueError("请选择历史版本对应的作品短名。")
                 work, _ = publisher.restore(current_target.account, body.slug, body.version)
             elif path.name.endswith(".publish.zip"):
                 work = await asyncio.to_thread(Bundle.decode, path.read_bytes())
             elif preview_factory and path.suffix.lower() in (".html", ".htm", ".pptx") and body.slug:
                 kind = "slides" if path.suffix.lower() == ".pptx" else ("game" if body.game else "website")
-                async with preview_factory.open(uuid4().hex) as box:
+                async with renderers, preview_factory.open(uuid4().hex) as box:
                     entry = "source" + path.suffix.lower()
                     await box.put_file(entry, path.read_bytes())
                     work = await prepare(box, entry=entry, slug=body.slug, title=body.title,
                                          summary=body.summary, kind=kind, include_original=kind == "slides")
+                # Allow the rendered slides alone when the optional original would overflow the archive.
+                try:
+                    await asyncio.to_thread(Bundle.decode, await asyncio.to_thread(work.encode))
+                except ValueError:
+                    if not work.original:
+                        raise
+                    work = replace(work, original=None)
+                    omitted_original = True
+                    await asyncio.to_thread(Bundle.decode, await asyncio.to_thread(work.encode))
             else:
                 raise ValueError("请选择发布包，或在有离线预览环境时选择单文件 HTML、PPTX。")
-            # Apply archive limits to manually selected files too, before any upload.
-            await asyncio.to_thread(Bundle.decode, await asyncio.to_thread(work.encode))
         except (SandboxError, TimeoutError, OSError):
             raise HTTPException(422, "预览失败，请检查离线浏览器或 LibreOffice 运行环境。") from None
         except ValueError as exc:
@@ -139,6 +150,7 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
         tickets[ticket] = Ticket(work, current_target, history["current"], monotonic() + 900)
         mime = {"png": "png", "jpg": "jpeg", "webp": "webp"}[image_type(work.cover)]
         return {**work.metadata, **history, "ticket": ticket, "revision": work.revision(False),
+                "omittedOriginal": omitted_original,
                 "withOriginal": work.revision(True) if work.original else None,
                 "files": [{"name": k, "bytes": len(v)} for k, v in work.files.items()],
                 "cover": f"data:image/{mime};base64," + base64.b64encode(work.cover).decode()}

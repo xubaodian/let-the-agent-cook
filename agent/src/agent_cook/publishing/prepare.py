@@ -12,7 +12,7 @@ import sys, pypdfium2 as pdf
 doc = pdf.PdfDocument(sys.argv[1]+'.pdf')
 assert 0 < len(doc) <= 100
 for i, page in enumerate(doc):
-    page.render(scale=1440/page.get_width()).to_pil().convert('RGB').save(sys.argv[1]+str(i)+'.jpg',quality=84)
+    page.render(scale=min(1440/page.get_width(), 2160/page.get_height())).to_pil().convert('RGB').save(sys.argv[1]+str(i)+'.jpg',quality=84)
 print(len(doc))
 """
 
@@ -83,7 +83,9 @@ async def prepare(box: Sandbox, *, entry: str, slug: str, title: str, summary: s
                 raise ValueError("静态资源超过 32 MiB。")
         if not cover:
             cover = prefix + ".png"
-            await box.request("playwright", {"path": entry, "screenshot": cover}, timeout_seconds=65)
+            result = await box.request("playwright", {"path": entry, "screenshot": cover}, timeout_seconds=65)
+            if result.get("page_errors"):
+                raise ValueError("网页预览出现脚本错误，请修复后再发布。")
     if cover:
         shot = await box.get_file(cover)
     return Bundle(slug, title, summary, kind, files, shot, data if include_original else None)

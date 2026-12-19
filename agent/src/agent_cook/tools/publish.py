@@ -29,7 +29,7 @@ async def draft(arguments, context):
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     path = bundle.slug + ".publish.zip"
-    await sandbox.put_file(path, archive, overwrite=True)
+    await sandbox.put_file(path, archive)
     return ToolResult(f"Local draft only. Submit {path} with submit_results. The owner must confirm publishing.")
 
 

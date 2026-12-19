@@ -39,7 +39,11 @@ async def deploy(client: httpx.AsyncClient, account: str, token: str, name: str,
         encoded = base64.b64encode(data)
         key = sha256(encoded + path.rsplit(".", 1)[-1].encode()).hexdigest()[:32]
         manifest["/" + path] = {"hash": key, "size": len(data)}
-        mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        # The Windows registry can associate browser assets with non-web MIME types.
+        mime = {"js": "text/javascript", "mjs": "text/javascript", "html": "text/html",
+                "css": "text/css", "wasm": "application/wasm", "pptx":
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"}.get(
+                    path.rsplit(".", 1)[-1].lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
         parts[key] = (key, encoded, mime)
     session = await cloud("POST", script + "/assets-upload-session", json={"manifest": manifest})
     completion = session["jwt"]
@@ -76,6 +80,27 @@ async def verify(client, address, expected):
     return False
 
 
+async def listing_status(client, repo: str, slug: str, revision: str):
+    # Only claim inclusion after a public Pages response for the exact version.
+    owner, name = repo.lower().split("/")
+    host = owner + ".github.io"
+    base = "/" if name == host else "/" + repo.split("/")[1] + "/"
+    url = f"https://{host}{base}works/{slug}/"
+    try:
+        async with client.stream("GET", url, timeout=10) as response:
+            if response.status_code == 200:
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    data.extend(chunk)
+                    if len(data) > 1024 * 1024:
+                        break
+                if f'data-revision="{revision}"'.encode() in data:
+                    return {"status": "listed", "detail": url}
+    except httpx.HTTPError:
+        pass
+    return {"status": "merged"}
+
+
 async def gallery(client, repo: str, token: str, work: Bundle, url: str, revision: str, *, remove=False):
     """Propose only a raster cover and a validated record. Never push to the default branch."""
     root = "https://api.github.com/repos/" + repo
@@ -98,8 +123,11 @@ async def gallery(client, repo: str, token: str, work: Bundle, url: str, revisio
         if prior.get("launchUrl") != url:
             raise ValueError("同名展品属于其他发布地址，请换一个短名。")
         if not remove and prior.get("revision") == revision:
-            return {"status": "merged"}
+            return await listing_status(client, repo, work.slug, revision)
         old_cover = prior.get("cover")
+        for field in ("order", "featured"):
+            if field in prior:
+                record[field] = prior[field]
     elif remove:
         return {"status": "absent"}
     action = "remove" if remove else "add"

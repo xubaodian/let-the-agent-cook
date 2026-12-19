@@ -1,0 +1,56 @@
+# 从 Agent Cook 发布作品
+
+主站用 GitHub Pages，作品用 Cloudflare Workers Static Assets。每个作品有独立的公开地址。主站只收录封面、说明和链接。只想分享一个网址时，跳过 GitHub 配置即可。
+
+## 第一次使用
+
+1. 在 [Cloudflare 控制台](https://dash.cloudflare.com/) 选择目标账号，在 Workers & Pages 中启用该账号的 workers.dev 子域。记录 32 位 Account ID。创建 API Token，将 Workers Scripts 的 Edit 权限限定到该账号。建议使用单独的作品账号。
+2. 如要收录到本仓库的「作品展」，在 GitHub 创建独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)，仅选择目标仓库，授予 Contents 与 Pull requests 读写权限。填写仓库名 `xubaodian/let-the-agent-cook`。不要复用读通知的连接。目标仓库须包含本项目的站点目录。
+3. 在含本功能的桌面版中，点交付卡上的「发布」，再点「发布连接」设置以上信息。桌面端优先使用系统凭据库，不可用时会提示仅在本次进程有效。可以断开连接。若要撤销令牌，还需到提供方删除。
+4. 仓库管理员按[主站说明](../../site/README.md#使用-github-pages-发布)启用 Pages，每个收录 PR 合并后由 Personal site 构建并发布。若已合并才启用，手动在 main 上运行一次该工作流。
+
+CLI 和独立服务用下列宿主环境变量。在运行发布命令的终端或服务管理器中注入密钥。使用环境变量时，桌面表单只读。服务部署应为可信的单用户实例，持有其服务令牌的人可以确认发布。
+
+| 变量 | 用途 |
+| --- | --- |
+| `AGENT_COOK_PUBLISH_ACCOUNT` | Cloudflare Account ID |
+| `AGENT_COOK_PUBLISH_TOKEN` | Cloudflare API Token |
+| `AGENT_COOK_PUBLISH_REPO` | 收录时使用的 owner/repo |
+| `AGENT_COOK_PUBLISH_GITHUB` | 收录时使用的 GitHub 令牌 |
+
+请勿把令牌写入任务、工作区、网页或仓库。发布操作使用宿主端的连接。无需在 Pages 工作流中配置这两个令牌。
+
+## 生成并检查作品
+
+可以直接告诉 Agent「做一个可以用键盘和手机操作的迷宫游戏，验证开局、移动和重新开始，生成发布包，准备收录到作品展。」也可以让它把已经完成的作品打包。
+
+- 网站和浏览器游戏需要静态 HTML 入口。多文件项目先在工作区构建，显式选择入口目录内的依赖和封面。发布后不提供后端、私有 API 密钥或构建环境。
+- 演示文稿由工作区内的 LibreOffice 转 PDF，再由 pypdfium2 逐页生成 JPEG，最多 100 页。支持键盘、触屏和浏览器全屏。请检查替代字体、版式和敏感信息。动画和嵌入视频不会随静态页播放。
+- `publish_artifact` 只会在任务中生成本地 `.publish.zip`，通过 `submit_results` 交付。包里含 work.json、cover、site/ 下的资源，以及可选的 original.pptx。需要提供下载时，明确要求包含原始 PPTX，发布前还需勾选公开原件。
+- 单个文件和压缩包各限 16 MiB，展开合计 32 MiB，封面限 4 MiB，最多 256 个站点文件。支持 PNG、JPEG、WebP 封面。预检会拒绝越界路径、重复文件、部分敏感配置、常见凭据和缺失的 HTML 静态资源。它无法识别全部隐私数据或动态依赖。请人工检查所有公开内容，包括备注、外链、脚本和内嵌数据。
+
+## 在交付卡发布
+
+1. 选择已完成任务的发布包。有离线预览环境时也可直接选择单文件 HTML 或 PPTX，填写标题、简介和作品短名。短名为不超过 40 个字符的小写英文、数字和分隔用的连字符，例如 `maze-01`。
+2. 点「检查发布内容」。检查封面、文件、账号及是否覆盖已有版本。预览有效期 15 分钟，最多保留最近 4 份，关闭可取消。检查无需云端凭据。
+3. 点「确认公开发布」后，服务才向 [Cloudflare 上传](https://developers.cloudflare.com/workers/static-assets/direct-upload/)。作品地址形如 `https://cook-maze-01-<随机后缀>.<账号子域>.workers.dev/`。任何人都可能访问所有静态文件。复制链接前请确认首页验证成功，并实际试用交互。
+4. 若勾选「收录到作品展」，服务在验证首页后为封面和目录记录创建 PR。公开仓库的 PR 内容也公开可见。合并且 Pages 部署成功后，主站才能看到变更。已有作品更新会先变更独立网址的内容，审核 PR 仅控制目录信息。
+
+## 从终端发布
+
+将路径替换成实际交付包。在交互终端输入作品短名确认，取消或非交互执行不会上传。检查和历史查询可用 dry-run。
+
+~~~bash
+agent-cook publish ./maze-01.publish.zip --dry-run
+agent-cook publish ./maze-01.publish.zip
+agent-cook publish ./maze-01.publish.zip --gallery
+agent-cook publish ./slides.publish.zip --original --gallery
+~~~
+
+## 更新、回滚与下架
+
+- 在同一发布环境、同一账号下沿用短名可以复用网址。发布历史存于本地 publications.sqlite3，CLI 使用设置目录下的 publish/，桌面与服务使用各自的服务数据目录。请保留并保护相应目录。切换设备、从 CLI 切换到另一服务或丢失数据库，可能分配新网址。
+- 合并后用同一版本再次选择收录，可检查默认 GitHub Pages 详情页。只有页面上的版本匹配时才返回 `listed` 和详情链接。自定义域名或尚未完成部署时会停在 `merged`，可打开主站手动确认。
+- 若显示 `unverified`，作品可能已公开。检查域名、访问策略和网络后重试相同包。若显示 `listing_failed`，作品已上线，请修复 GitHub 连接后用相同选项重试。已记录的同一版本会重新验证并补交收录，无需重复上传。
+- 打开「发布历史」预览旧版本，确认后将旧内容重新发布到原地址。CLI 可在 dry-run 输出中查找完整 revision，执行 `agent-cook publish ./maze-01.publish.zip --restore REVISION --gallery`。恢复时会沿用当时的原件公开设置，请再次检查。
+- 在当前版本选择「仅从 … 下架」或运行 `agent-cook publish ./maze-01.publish.zip --unlist`，原先公开了 PPTX 时附带 `--original`。合并下架 PR 后只会移除展览条目。若要立即停止公开，请在 Cloudflare 中禁用对应 Worker 的公开访问或删除该 Worker，并检查已分享的副本。
