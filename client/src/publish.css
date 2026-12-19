@@ -13,3 +13,10 @@
 .publish a svg{vertical-align:middle}
 .publish [role=alert],.publish [role=status]{margin-top:12px;padding:10px 14px;border-radius:8px;background:var(--paper)}
 .publish [role=alert]{background:var(--warning);color:var(--danger)}
+.publication-card{display:grid;gap:10px;margin:16px 0;padding:16px 18px;border:1px solid var(--line);background:var(--paper);border-radius:14px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.publication-card a,.publication-heading>svg{color:var(--accent)}
+.publication-card small{color:var(--muted)}
+.publication-heading{display:flex;align-items:center;gap:10px}
+.publication-heading strong{flex:1;min-width:0}
+.publication-heading button{flex-shrink:0}
+.publication-card .row:empty{display:none}

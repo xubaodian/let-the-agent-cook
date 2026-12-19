@@ -154,4 +154,7 @@ async def gallery(client, repo: str, token: str, work: Bundle, url: str, revisio
         await github("POST", "/git/refs", json={"ref": "refs/heads/" + branch, "sha": commit["sha"]})
     pr = await github("POST", "/pulls", json={"title": subject, "head": branch, "base": default,
                                              "body": f"Agent Cook · {url}\n\n版本 `{revision}`"})
-    return {"status": "pending", "pr": pr["html_url"]}
+    result = {"status": "pending", "pr": pr["html_url"]}
+    if not ref and not remove:
+        result["_created"] = (pr.get("number"), branch, default, commit["sha"], [c["path"] for c in changes])
+    return result

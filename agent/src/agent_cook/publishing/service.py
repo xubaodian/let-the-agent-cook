@@ -9,7 +9,7 @@ from secrets import token_hex
 
 import httpx
 
-from . import providers
+from . import providers, merges
 from .bundle import Bundle
 
 
@@ -39,6 +39,7 @@ class Publisher:
         self.database = directory / "publications.sqlite3"
         self.transport = transport
         with self.db() as db:
+            merges.init(db)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS sites (
                     account TEXT, slug TEXT, worker TEXT, current TEXT, url TEXT, verified INTEGER,
@@ -89,6 +90,9 @@ class Publisher:
             if remove:
                 if not url or site["current"] != revision:
                     raise ValueError("只能下架当前版本的展览条目。")
+                with self.db() as db:
+                    db.execute("UPDATE gallery_checks SET state='changed' WHERE repo=? AND account=? AND slug=? "
+                               "AND state='pending'", (target.repo, *key))
                 result = await providers.gallery(client, target.repo, target.github, work, url, revision, remove=True)
                 return {"url": url, "revision": revision, "verified": bool(site["verified"]), **result}
             files = work.assets(original)
@@ -109,7 +113,15 @@ class Publisher:
                       "status": "published" if verified else "unverified"}
             if verified and listing:
                 try:
-                    result.update(await providers.gallery(client, target.repo, target.github, work, url, revision))
+                    with self.db() as db:
+                        prior = db.execute("SELECT pr FROM gallery_checks WHERE account=? AND slug=? AND repo=? "
+                                           "AND revision=? AND state='pending'", (*key, target.repo, revision)).fetchone()
+                    if prior:
+                        result.update(status="pending", pr=prior["pr"], automatic=True)
+                    else:
+                        result.update(await providers.gallery(client, target.repo, target.github, work, url, revision))
+                        with self.db() as db:
+                            merges.track(db, target, work.slug, revision, result)
                 except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
                     result.update(status="listing_failed",
                                   error=str(error) if type(error) is ValueError else "GitHub 未确认收录，请重试。")
