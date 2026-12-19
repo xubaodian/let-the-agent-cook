@@ -5,39 +5,44 @@ import { labels, works } from "../../lib/works"
 
 const entries = await works()
 const filters = Object.entries(labels).filter(([key]) => entries.some(entry => entry.data.kind === key))
-const description = "由 Agent Cook 制作。打开一件作品，看看它是怎么完成的。"
+const description = entries.length ? "由 Agent Cook 制作。打开一件作品，看看它是怎么完成的。" : "暂无展出作品。"
 ---
 <SiteLayout title="作品展" description={description} current="works">
   <div class="container listing">
     <header class="page-heading"><h1>作品展</h1><p>{description}</p></header>
-    <div role="group" aria-label="作品分类" class="work-filters" hidden>
-      <button data-filter="" aria-pressed="true">全部</button>
-      {filters.map(([key, label]) => <button data-filter={key} aria-pressed="false">{label}</button>)}
-      <span aria-live="polite">{entries.length} 件作品</span>
-    </div>
-    <WorkGrid entries={entries} />
+    {entries.length > 0 && <>
+      <div role="group" aria-label="作品分类" class="work-filters" hidden>
+        <button data-filter="" aria-pressed="true">全部</button>
+        {filters.map(([key, label]) => <button data-filter={key} aria-pressed="false">{label}</button>)}
+        <span aria-live="polite">{entries.length} 件作品</span>
+      </div>
+      <WorkGrid entries={entries} />
+    </>}
   </div>
 </SiteLayout>
 <script>
-  const bar = document.querySelector<HTMLElement>(".work-filters")!
-  const buttons = Array.from(bar.querySelectorAll("button"))
-  const cards = Array.from(document.querySelectorAll<HTMLElement>(".work-link"))
-  function filter() {
-    const key = new URL(location.href).searchParams.get("kind")
-    const chosen = buttons.find(b => b.dataset.filter === key) ?? buttons[0]
-    buttons.forEach(b => b.setAttribute("aria-pressed", String(b === chosen)))
-    cards.forEach(c => c.hidden = !!chosen.dataset.filter && c.dataset.kind !== chosen.dataset.filter)
-    bar.querySelector("span")!.textContent = cards.filter(c => !c.hidden).length + " 件作品"
-  }
-  for (const button of buttons) button.addEventListener("click", () => {
-    const link = new URL(location.href)
-    const key = button.dataset.filter
-    if (key) link.searchParams.set("kind", key)
-    else link.searchParams.delete("kind")
-    history.pushState(null, "", link)
+  function initFilters(bar: HTMLElement) {
+    const buttons = Array.from(bar.querySelectorAll("button"))
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(".work-link"))
+    function filter() {
+      const key = new URL(location.href).searchParams.get("kind")
+      const chosen = buttons.find(b => b.dataset.filter === key) ?? buttons[0]
+      buttons.forEach(b => b.setAttribute("aria-pressed", String(b === chosen)))
+      cards.forEach(c => c.hidden = !!chosen.dataset.filter && c.dataset.kind !== chosen.dataset.filter)
+      bar.querySelector("span")!.textContent = cards.filter(c => !c.hidden).length + " 件作品"
+    }
+    for (const button of buttons) button.addEventListener("click", () => {
+      const link = new URL(location.href)
+      const key = button.dataset.filter
+      if (key) link.searchParams.set("kind", key)
+      else link.searchParams.delete("kind")
+      history.pushState(null, "", link)
+      filter()
+    })
+    window.addEventListener("popstate", filter)
     filter()
-  })
-  window.addEventListener("popstate", filter)
-  filter()
-  bar.hidden = false
+    bar.hidden = false
+  }
+  const bar = document.querySelector<HTMLElement>(".work-filters")
+  if (bar) initFilters(bar)
 </script>
