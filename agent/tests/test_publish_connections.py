@@ -26,6 +26,21 @@ class ProviderTools(unittest.IsolatedAsyncioTestCase):
                                      "NODE_OPTIONS": "ignore", "AGENT_COOK_SERVER_TOKEN": "ignore"}):
             self.assertNotIn("ignore", login.environment(Path("isolated")).values())
 
+    async def test_github_token_pinned_to_approved_user(self):
+        async def run(provider, home, args, prompt=None):
+            if prompt:
+                self.assertNotIn("--insecure-storage", args)
+                self.assertNotIn("--git-protocol", args)
+                prompt.parse("github", "First copy your one-time code: ABCD-1234")
+                return "✓ Logged in as cook-user\n! You were already logged in to this account"
+            self.assertEqual(args, ["auth", "token", "--hostname", "github.com", "--user", "cook-user"])
+            return "opaque"
+
+        with patch.object(login, "run", run):
+            session = await login.authorize("github", prompt=login.Prompt())
+            self.assertEqual(session.profile, "cook-user")
+            self.assertEqual((await login.authorize("github", profile=session.profile)).token, "opaque")
+
     async def test_refresh_only_in_private_home(self):
         folders = []
 

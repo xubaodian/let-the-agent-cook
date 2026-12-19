@@ -62,7 +62,7 @@ def stage(root):
     (root / "package.json").write_text('{"name":"agent-cook-publishing","private":true}')
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
     subprocess.run([npm, "install", "--prefix", str(root), "--no-audit", "--no-fund", "--no-bin-links",
-                    "--ignore-scripts", "--omit=optional", "--save-exact", f"wrangler@{WRANGLER}"], cwd=root, check=True)
+                    "--ignore-scripts", "--include=optional", "--save-exact", f"wrangler@{WRANGLER}"], cwd=root, check=True)
     main = root / "node_modules/wrangler/wrangler-dist/cli.js"
     env = {**os.environ, "WRANGLER_SEND_METRICS": "false", "NO_COLOR": "1"}
     output = subprocess.check_output(["node", main, "login", "--scopes-list"], env=env, cwd=root)

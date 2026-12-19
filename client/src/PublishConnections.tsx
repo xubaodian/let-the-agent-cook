@@ -121,7 +121,7 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
             }}>断开</button>
           </div>}
           {!readonly&&<div className="binding-note">
-            <small>{gh?"GitHub CLI 会请求仓库、组织读取和 Gist 权限。仅授权一个仓库时请选择手动配置。":
+            <small>{gh?"登录将切换本机 GitHub CLI 的当前账号，并请求仓库、组织读取和 Gist 权限。仅授权单个仓库可用手动配置。":
               "Wrangler 会请求查看账号和编辑 Workers 脚本的权限。"}</small>
             <button disabled={locked} onClick={()=>{reset();edit(provider)}}>手动配置 {name}</button>
           </div>}
