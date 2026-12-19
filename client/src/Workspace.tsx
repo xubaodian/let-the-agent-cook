@@ -1,3 +1,4 @@
+import {SearchSelect,modelOptions} from "./Select"
 import {Memories} from "./Memories"
 import {useEffect,useState} from "react"
 import {ArrowUpRight, CheckCircle2, FolderOpen, Play, Plus} from "lucide-react"
@@ -146,11 +147,14 @@ export function Workspace({project,features,threads,models,jump,choose,dialog,ed
     {tab==="设置"&&<>
       <h3>项目指令</h3><p>{project.instructions||"暂无项目指令"}</p>
       <div className="row"><button onClick={edit}>编辑项目信息</button>
-        {features.extensions&&<button onClick={()=>dialog("extensions")}>项目扩展</button>}</div>
+        {features.extensions&&<button onClick={()=>dialog("projectExtensions")}>项目扩展</button>}</div>
       <h3>默认对话模型</h3>
-      <select disabled={loading||readOnly} value={data.config.model} onChange={e=>{const model=e.target.value
-        save({...data.config,model});choose(model||models[0])}}>
-        <option value="">跟随工作区</option>{models.map(m=><option key={m}>{m}</option>)}</select>
+      <SearchSelect label="项目默认对话模型" disabled={loading||readOnly} value={data.config.model}
+        options={[{value:"",label:"跟随工作区"},...modelOptions(models)]}
+        choose={model=>act(async()=>{
+          const saved=await api<Config>(url+"/config",{...data.config,model},"PUT")
+          config(saved);choose(saved.model||models[0])
+        })}/>
       {features.memory&&<><h3>项目记忆</h3><Memories projects={[project]} project={project.id}/></>}
     </>}
   </div>

@@ -1,16 +1,19 @@
+import "./style.css"
 import {useEffect, useRef, useState, type ReactNode} from "react"
 import {Personal} from "./Personal"
 import {Automations, Inbox, useInbox} from "./Automations"
 import {Inbox as InboxIcon, CalendarClock} from "lucide-react"
 import {Extensions,type Selection} from "./Extensions"
-import {Puzzle} from "lucide-react"
+import {BookOpen,Compass,Image as ImageIcon,MessageSquare,Puzzle,Search} from "lucide-react"
+import {Guide} from "./Guide"
+import {Memories} from "./Memories"
 import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
 import {active, api, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
-import "./style.css"
+import {SearchSelect,modelOptions} from "./Select"
 import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
 import {Desktop,desktop} from "./Setup"
@@ -21,14 +24,15 @@ import {Workspace} from "./Workspace"
 
 function Brand(){return <div className="brand"><span><Boxes/></span>Agent Cook</div>}
 function Dialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
-  return <dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
+  return <dialog aria-label={title} ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
     <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
 }
-function App({settings}:{settings?:()=>void}){
+function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
   const [models,setModels]=useState<Models>()
   const inbox=useInbox(!!models)
   const unread=inbox.items.filter(i=>!i.seen).length
   const [features,configure]=useState<Features>()
+  const [connecting,dial]=useState(false)
   const [model,choose]=useState("")
   const [image,pickImage]=useState("")
   const [projects,listProjects]=useState<Project[]>([])
@@ -44,8 +48,9 @@ function App({settings}:{settings?:()=>void}){
   const [error,warn]=useState("")
   const [planning,plan]=useState(false)
   const [sending,lock]=useState(false)
+  const [query,search]=useState("")
   const [side,toggle]=useState(innerWidth>760)
-  const [modal,show]=useState(remoteDesktop?"personal":"")
+  const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
   const [edit,change]=useState<Project|Thread>()
   const [archive,archived]=useState(false)
   const field=useRef<HTMLTextAreaElement>(null)
@@ -53,6 +58,9 @@ function App({settings}:{settings?:()=>void}){
   const pinned=useRef(true)
   const current=useRef("")
   const selected=threads.find(s=>s.id===session)
+  const keyword=query.trim().toLowerCase()
+  const matches=(name:string)=>!keyword||name.toLowerCase().includes(keyword)
+  const visibleProjects=projects.filter(p=>(archive||!p.archived)&&(matches(p.name)||threads.some(t=>t.project_id===p.id&&(archive||!t.archived)&&matches(t.name))))
   const folder=projects.find(p=>p.id===project)
   const assets=versions(runs)
   const running=runs.find(active)
@@ -60,11 +68,13 @@ function App({settings}:{settings?:()=>void}){
   const report=(e:unknown)=>warn(e instanceof Error?e.message:String(e))
 
   async function connect(){
+    if(connecting)return
+    dial(true);warn("")
     try{
       const [m,f]=await Promise.all([api<Models>("models"),api<Features>("capabilities")])
-      setModels(m);choose(m.chat.default||"");pickImage(m.image.default||"");configure(f)
+      setModels(m);choose(m.chat.default||m.chat.available[0]||"");pickImage(m.image.default||"");configure(f)
       warn("");await index()
-    }catch(e){report(e)}
+    }catch(e){report(e)}finally{dial(false)}
   }
   async function index(){
     const [p,s]=await Promise.all([api<Project[]>("projects"),api<Thread[]>("sessions")])
@@ -82,7 +92,10 @@ function App({settings}:{settings?:()=>void}){
   function visit(key="",parent=""){
     current.current=key
     setExtensionDraft(undefined)
-    if(models&&(!key||parent!==project))choose(models.chat.default||"")
+    if(models&&(!key||parent!==project)){
+      choose(models.chat.default||models.chat.available[0]||"")
+      pickImage(models.image.default||"")
+    }
     plan(false);group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
     if(innerWidth<=760)toggle(false)
     pinned.current=true
@@ -146,12 +159,12 @@ function App({settings}:{settings?:()=>void}){
     try{await api("runs/"+running.run_id+"/"+op,{});await reload(session)}catch(e){report(e)}
   }
   function editor(kind:string,item?:Project|Thread){change(item);show(kind)}
-  async function save(data:FormData){
+  async function save(data:FormData,kind=modal,item?:Project|Thread){
     try{
-      const patch={name:data.get("name"),...(modal==="projects"?{instructions:data.get("instructions")}:{})}
-      const result=await api<{id:string}>(modal+(edit?"/"+edit.id:""),patch,edit?"PATCH":"POST")
+      const patch={name:data.get("name"),...(kind==="projects"?{instructions:data.get("instructions")}:{})}
+      const result=await api<{id:string}>(kind+(item?"/"+item.id:""),patch,item?"PATCH":"POST")
       await index()
-      if(!edit)visit("",result.id)
+      if(!item){search("");visit("",result.id)}
       show("")
     }catch(e){report(e)}
   }
@@ -160,21 +173,32 @@ function App({settings}:{settings?:()=>void}){
     try{await api(modal+"/"+edit.id,{archived:!edit.archived},"PATCH");await index();visit()}catch(e){report(e)}
   }
   function children(id:string){
-    return threads.filter(t=>(t.project_id||"")===id&&(archive||!t.archived)).map(t=>
+    return threads.filter(t=>(t.project_id||"")===id&&(archive||!t.archived)&&matches(t.name)).map(t=>
       <div className={"navitem "+(t.id===session?"chosen":"")} key={t.id}>
         <button title={t.directory} disabled={sending} onClick={()=>visit(t.id,id)}>{t.directory?"CLI · ":""}{t.archived?"已归档 · ":""}{t.name}</button>
         <button aria-label={"管理 "+t.name} onClick={()=>editor("sessions",t)}><MoreHorizontal/></button>
       </div>)
   }
-  const notice=error&&<div role="alert">{error}<button onClick={()=>warn("")}><X/></button></div>
+  const pickers=(compact:boolean)=>models&&<div className={compact?"quick-models":"model-fields"}>
+    <div className="select-field">{!compact&&"对话模型"}
+      <SearchSelect label="对话模型" value={model} choose={choose} disabled={!!running||sending}
+        options={modelOptions(models.chat.available)} icon={<MessageSquare/>}/></div>
+    {!!models.image.available.length&&<div className="select-field">{!compact&&"图像模型"}
+      <SearchSelect label="图像模型" value={image} choose={pickImage} disabled={!!running||sending} icon={<ImageIcon/>}
+        options={[...(!models.image.default?[{value:"",label:"不使用图像模型"}]:[]),...modelOptions(models.image.available)]}/></div>}
+  </div>
+  const notice=error&&<div role="alert">{error}<button type="button" aria-label="关闭提示" onClick={()=>warn("")}><X/></button></div>
   if(!models&&remoteDesktop)return <div className="welcome">{error?<div>{notice}<button onClick={connect}>重试连接</button></div>:"正在连接远程助理…"}</div>
   if(!models&&settings)return <div className="welcome">{error?<div>{notice}<button onClick={settings}>检查本地设置</button></div>:"正在打开工作台…"}</div>
   if(!models)return <div className="welcome"><form onSubmit={e=>{
-    e.preventDefault();sessionStorage.setItem("cook.token",String(new FormData(e.currentTarget).get("token")).trim());connect()
+    e.preventDefault()
+    const token=String(new FormData(e.currentTarget).get("token")).trim()
+    if(!token)return warn("请输入服务令牌。")
+    if(!connecting){sessionStorage.setItem("cook.token",token);connect()}
   }}>
     <Brand/><h1>连接你的工作区</h1><p>使用 Agent Cook 服务令牌连接 {location.host}。<br/>模型密钥由服务端保管。</p>
-    <input name="token" type="password" placeholder="服务令牌 · server.token" aria-label="服务令牌" required/>
-    <button className="solid">连接工作区 <ChevronRight/></button>{notice}
+    <input name="token" disabled={connecting} autoComplete="off" type="password" placeholder="服务令牌 · server.token" aria-label="服务令牌" required/>
+    <button className="solid" disabled={connecting}>{connecting?"正在连接…":"连接工作区"} <ChevronRight/></button>{notice}
   </form></div>
   return <div className={"shell"+(side?" sidebar":"")+(preview?" opened":"")}>
     {side&&<nav>
@@ -186,17 +210,21 @@ function App({settings}:{settings?:()=>void}){
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
+      {features?.memory&&<button onClick={()=>show("memory")}><BookOpen/>记忆中心</button>}
+      <div className="nav-search"><Search/><input type="search" aria-label="查找项目和会话" placeholder="查找项目和会话" value={query} onChange={e=>search(e.target.value)}/></div>
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
-        {projects.filter(p=>archive||!p.archived).map(p=><div key={p.id} className="tree">
+        {visibleProjects.map(p=><div key={p.id} className="tree">
           <div className="row"><button className="project" disabled={sending} onClick={()=>visit("",p.id)}><Folder/>{p.archived?"已归档 · ":""}{p.name}</button>
           <button aria-label={"管理 "+p.name} onClick={()=>editor("projects",p)}><MoreHorizontal/></button></div>
           {children(p.id)}
         </div>)}
         {!projects.length&&<button className="hint" onClick={()=>editor("projects")}>按项目整理会话</button>}
         <div className="label">独立会话</div>{children("")}
+        {query.trim()&&!visibleProjects.length&&!children("").length&&<button className="hint" onClick={()=>search("")}>没有匹配项，清除搜索</button>}
       </div>
-      <button onClick={()=>show("settings")}><Settings2/>设置与连接<i/></button>
+      <div className="nav-bottom"><button onClick={()=>show("settings")}><Settings2/>设置与连接<i/></button>
+        <button title="新手引导" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/>引导</button></div>
     </nav>}
     <main>
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
@@ -220,6 +248,7 @@ function App({settings}:{settings?:()=>void}){
             <div className="mark"><Sparkles/></div>
             <h1>{folder?"在「"+folder.name+"」里开始":"今天，想完成什么？"}</h1>
             <p>给我一个目标，或带上你的资料。</p>
+            <button className="intro-guide" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/>打开新手引导<ChevronRight/></button>
           </div>}
           {runs.map(r=><Turn key={r.run_id} run={r} assets={assets.filter(a=>a.run===r.run_id)}
             open={open} signalState={signal} finish={()=>reload(session).catch(report)}/>)}
@@ -244,8 +273,7 @@ function App({settings}:{settings?:()=>void}){
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
             {features?.extensions&&!running&&<button title="选择会话扩展" onClick={()=>show("choices")}><Puzzle/>扩展</button>}
             {features?.planning&&!running&&<button aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}>协作</button>}
-            <select aria-label="对话模型" disabled={!!running} value={model} onChange={e=>choose(e.target.value)}>
-              {models.chat.available.map(m=><option key={m}>{m}</option>)}</select>
+            {pickers(true)}
             <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>
           </div>
         </div>
@@ -257,32 +285,41 @@ function App({settings}:{settings?:()=>void}){
       if(innerWidth<980)open(null)
       field.current?.focus()
     }}/>}
+    {modal==="memory"&&<Dialog title="记忆中心" close={()=>show("")}><div className="panel memory-center">
+      <Memories projects={projects} browse/></div></Dialog>}
+    {modal==="guide"&&features&&<Dialog title="新手引导" close={()=>show("")}>
+      {notice}<Guide models={models} features={features} projects={projects} project={project} session={session}
+        visit={jump} draft={extensionDraft} setDraft={setExtensionDraft} close={()=>show("")} running={!!running||sending}
+        create={data=>save(data,"projects")} compose={task=>{
+          type(draft.trim()?draft+"\n"+task:task);show("");if(innerWidth<=760)toggle(false)
+          requestAnimationFrame(()=>field.current?.focus())
+        }}/>
+    </Dialog>}
     {modal==="remote"&&<Dialog title="远程助理" close={()=>show("")}><RemoteSettings/></Dialog>}
     {modal==="personal"&&<Dialog title={remoteDesktop?"远程个人助理":"个人助理"} close={()=>show("")}>
       {desktop&&<AssistantLocation configure={()=>show("remote")}/>}
       {remoteDesktop&&<p>当前使用远程服务器。关闭此窗口即可返回本机，服务器会继续运行。</p>}
       <Personal projects={projects} visit={jump}/></Dialog>}
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
-    {["extensions","choices"].includes(modal)&&<Dialog title="扩展中心" close={()=>show("")}>
-      <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"}/></Dialog>}
+    {["extensions","choices","projectExtensions"].includes(modal)&&<Dialog title="扩展中心" close={()=>show("")}>
+      <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"} projectScope={modal==="projectExtensions"}/></Dialog>}
     {features?.workflows&&["workflows","extract"].includes(modal)&&<Dialog title="工作流" close={()=>show("")}>
       <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
     </Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
+      <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
+      {pickers(false)}
+      <p>以上选择用于当前任务。{settings?"可在模型设置里修改列表和默认值。":"可用模型由服务端提供。"}</p>
       {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
       {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
-      <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
-      {models.image.available.length>0&&<label>图像模型<select value={image} onChange={e=>pickImage(e.target.value)}>
-        {!models.image.default&&<option value="">不使用图像模型</option>}
-        {models.image.available.map(m=><option key={m}>{m}</option>)}</select></label>}
       {features?.extensions?<button onClick={()=>show("extensions")}><Puzzle/>管理扩展</button>:(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
       <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>
       <label><input type="checkbox" checked={archive} onChange={e=>archived(e.target.checked)}/> 显示归档内容</label>
       {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>}{notice}
     </Dialog>}
     {["projects","sessions"].includes(modal)&&<Dialog title={edit?"编辑"+(modal==="projects"?"项目":"会话"):"新建项目"} close={()=>show("")}>
-      <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget))}}>
+      <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget),modal,edit)}}>
         <label>名称<input name="name" defaultValue={edit?.name} maxLength={160} required autoFocus/></label>
         {modal==="projects"&&<label>项目指令<textarea name="instructions" maxLength={12000} defaultValue={(edit as Project)?.instructions} placeholder="例如，所有分析都附上数据来源"/></label>}
         {notice}<div className="row">{edit&&<button type="button" onClick={archiveItem}>{edit.archived?"恢复":"归档"}</button>}
@@ -291,4 +328,4 @@ function App({settings}:{settings?:()=>void}){
     </Dialog>}
   </div>
 }
-createRoot(document.getElementById("root")!).render(desktop?<Desktop>{settings=><App settings={settings}/>}</Desktop>:<App/>)
+createRoot(document.getElementById("root")!).render(desktop?<Desktop>{(settings,guide)=><App settings={settings} guide={guide}/>}</Desktop>:<App/>)

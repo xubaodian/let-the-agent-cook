@@ -1,0 +1,25 @@
+:is(dialog,.work) select {
+  appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:right 16px center,right 11px center;
+  background-repeat:no-repeat;background-size:5px 5px;
+  padding-right:32px;text-overflow:ellipsis;
+}
+:is(dialog,.work) select:not(:disabled):hover,.select-trigger:not(:disabled):hover{border-color:var(--accent)}
+.search-select,.select-field{min-width:0;max-width:100%}
+.select-field{display:grid;gap:7px;font-size:13px;font-weight:550}
+.select-trigger{width:100%;height:40px;background:var(--surface);border:1px solid var(--field);padding:0 11px;gap:6px;
+  font-size:14px;font-weight:400;line-height:1.4;text-align:left}
+.select-trigger span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.select-trigger svg{width:15px;color:var(--muted)}
+.select-trigger[aria-expanded=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus)}
+.select-popover,.option-list{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:7px}
+.select-popover{position:fixed;inset:auto;margin:0;padding:0;box-shadow:0 8px 32px #102d2326}
+.select-popover .option-list{border:0}
+.option-search{position:relative}
+.option-search svg{position:absolute;left:10px;top:9px;color:var(--muted)}
+.option-search input:not([type=checkbox]){height:35px;padding-left:34px;font-size:13px}
+.option-list [role=listbox]{max-height:min(235px,35dvh);overflow:auto;margin-top:6px;overscroll-behavior:contain}
+.option-list button{width:100%;text-align:left;justify-content:space-between;font-size:13px;overflow-wrap:anywhere}
+.option-list button[aria-selected=true]{color:var(--accent);font-weight:600}
+.option-list small{display:block;padding:10px}

@@ -100,6 +100,7 @@ class AgentConfig:
     def update(
         self, *, keys: dict[str, str] | None = None, model: str | None = None, catalog: ModelCatalog,
         image_model: str | None = None, secure: bool = False, max_turns: int | None = None,
+        model_changes: dict[str, dict[str, list[str]]] | None = None,
     ) -> "AgentConfig":
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -117,6 +118,18 @@ class AgentConfig:
                         model = saved_model()
             if max_turns is not None:
                 data.setdefault("run", {})["max_turns"] = max_turns
+            # Apply only the edits made in the desktop UI, preserving unrelated CLI additions.
+            if model_changes:
+                models = data.setdefault("models", _catalog_data(catalog))
+                for group, edits in model_changes.items():
+                    choices = models.setdefault(group, {"available": []})
+                    removed = set(edits["remove"])
+                    choices["available"] = list(dict.fromkeys(
+                        name for name in [*choices["available"], *edits["add"]] if name not in removed
+                    ))
+                    if group == "chat":
+                        for name in removed:
+                            models.get("chat_apis", {}).pop(name, None)
             if image_model is not None:
                 models = data.setdefault("models", _catalog_data(catalog))
                 images = models.setdefault("image", {"available": []})
@@ -152,7 +165,7 @@ class AgentConfig:
                         data.get("credential_ids", {}).pop(provider, None)
                     data.setdefault("api_keys", {})[provider] = None if ref else key
                 updated = self._parse(path, data)
-                if not exists or keys or any(x is not None for x in (model, image_model, max_turns)):
+                if not exists or keys or model_changes or any(x is not None for x in (model, image_model, max_turns)):
                     _write_private_json(path, data)
             except Exception:
                 for ref in created:

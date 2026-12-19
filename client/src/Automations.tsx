@@ -1,3 +1,4 @@
+import {SearchSelect} from "./Select"
 import {useEffect,useState,useRef} from "react"
 import {Bell,CalendarClock,ChevronRight,Play,Plus} from "lucide-react"
 import {ScheduleExtensions,type Selection} from "./Extensions"
@@ -70,7 +71,7 @@ export function Inbox({data,visit,follow}:{data:ReturnType<typeof useInbox>;visi
 const defaults={frequency:"weekdays",timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,
   clock:"09:00",weekday:0,day:null,enabled:true,name:"",task:"",budget:40,project_id:null}
 const labels:Record<string,string>={once:"仅一次",daily:"每天",weekdays:"工作日",weekly:"每周"}
-export function Automations({projects,visit,project,extensions,initial}:{initial?:Partial<Schedule>;extensions?:boolean;projects:Project[];visit:Visit;project:string}){
+export function Automations({projects,visit,project,extensions,initial,guided}:{guided?:()=>void;initial?:Partial<Schedule>;extensions?:boolean;projects:Project[];visit:Visit;project:string}){
   const [rows,list]=useState<Schedule[]>([])
   const [edit,change]=useState<Partial<Schedule>|undefined>(initial?{...defaults,...initial}:undefined)
   const [error,warn]=useState("")
@@ -80,7 +81,7 @@ export function Automations({projects,visit,project,extensions,initial}:{initial
   async function run(path:string,method:string,body:unknown={}){
     if(busy)return
     lock(true);warn("")
-    try{await api("schedules"+path,body,method);change(undefined);await refresh()}
+    try{await api("schedules"+path,body,method);if(!path&&method==="POST")guided?.();change(undefined);await refresh()}
     catch(e){warn(String(e))}finally{lock(false)}
   }
   function save(s:Partial<Schedule>){
@@ -95,10 +96,9 @@ export function Automations({projects,visit,project,extensions,initial}:{initial
       {edit.workflow&&<p>使用工作流 v{edit.workflow.revision} 的步骤、模型、扩展和参数。后续编辑不会改变此计划。服务需保持运行。</p>}
       <label>任务说明<textarea required readOnly={!!edit.workflow} value={edit.task} onChange={e=>field("task",e.target.value)}
         placeholder="例如，整理过去一天的 AI 推理框架发布动态，附上来源。"/></label>
-      <label>所属项目<select disabled={!!edit.workflow} value={edit.project_id||""} onChange={e=>field("project_id",e.target.value||null)}>
-        <option value="">独立会话</option>
-        {projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-      </select></label>
+      <div className="select-field">所属项目<SearchSelect label="所属项目" disabled={!!edit.workflow}
+        options={[{value:"",label:"独立会话"},...projects.filter(p=>!p.archived||p.id===edit.project_id).map(p=>({value:p.id,label:p.name}))]}
+        value={edit.project_id||""} choose={v=>field("project_id",v||null)}/></div>
       <div className="schedule-fields">
         <label>频率<select value={edit.frequency} onChange={e=>field("frequency",e.target.value)}>
           {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>

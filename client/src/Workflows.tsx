@@ -1,3 +1,4 @@
+import {SearchSelect,modelOptions} from "./Select"
 import {useEffect,useState} from "react"
 import {ArrowDown,ArrowUp,CalendarClock,ChevronRight,Play,Plus,Sparkles,Trash2} from "lucide-react"
 import {api,upload,type Features,type Models,type Project,type Thread} from "./api"
@@ -10,7 +11,7 @@ type Draft={name:string;steps:Step[];timing?:{frequency:string;weekday:number;cl
 type Spec={draft:Draft;source:string|null;project_id:string|null;model:string;extensions:Selection;revision:number}
 type History={session_id:string;position:number;total:number;status:string;revision:number;created:string}
 type Saved=Spec&{id:string;history:History[]}
-type Props={source?:Thread;project:string;projects:Project[];models:Models;features:Features;visit:(id:string)=>Promise<void>}
+type Props={guided?:()=>void;source?:Thread;project:string;projects:Project[];models:Models;features:Features;visit:(id:string)=>Promise<void>}
 const emptyStep=():Step=>({title:"",instructions:"",output:"",file:false})
 const token=/\{\{([\p{L}\p{N}_-]{1,40})\}\}/gu
 const keys=(draft:Draft)=>Array.from(new Set(draft.steps.flatMap(step=>
@@ -18,12 +19,12 @@ const keys=(draft:Draft)=>Array.from(new Set(draft.steps.flatMap(step=>
 const states:Record<string,string>={running:"进行中",succeeded:"已完成",failed:"失败",cancelled:"已取消",interrupted:"已中断"}
 const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"
 
-export function Workflows({source,project,projects,models,features,visit}:Props){
-  const [mode,show]=useState<"list"|"edit"|"run">(source?"edit":"list")
+export function Workflows({source,project,projects,models,features,visit,guided}:Props){
+  const [mode,show]=useState<"list"|"edit"|"run">(source||guided?"edit":"list")
   const [schedule,plan]=useState<Partial<Schedule>>()
   const [items,list]=useState<Saved[]>([])
   const [busy,lock]=useState(false),[error,warn]=useState("")
-  const [prompt,say]=useState("")
+  const [prompt,say]=useState(guided?"把 {{主题}} 的会议记录整理成摘要，再提取负责人和截止日期。缺失信息标记为待确认。":"")
   const [id,identify]=useState("")
   const [origin,link]=useState(source?.id||null)
   const [scope,assign]=useState<string|null>(source?.project_id||project||null)
@@ -70,7 +71,7 @@ export function Workflows({source,project,projects,models,features,visit}:Props)
     return act(async()=>{
       const result=await api<{id:string;revision:number}>("workflows"+(id?"/"+id:""),
         {draft,project_id:scope,source:origin,model,extensions:access,revision},id?"PUT":"POST")
-      identify(result.id);setRevision(result.revision);fill({});attach([]);go("run")
+      guided?.();identify(result.id);setRevision(result.revision);fill({});attach([]);go("run")
     })
   }
   function changeSteps(steps:Step[]){
@@ -140,11 +141,11 @@ export function Workflows({source,project,projects,models,features,visit}:Props)
       {draft&&<form onSubmit={e=>{e.preventDefault();save()}}>
         <label>工作流名称<input required maxLength={160} value={draft.name} onChange={e=>replace({...draft,name:e.target.value})}/></label>
         <div className="schedule-fields">
-          <label>所属项目<select disabled={!!origin||!!id} value={scope||""} onChange={e=>assign(e.target.value||null)}>
-            <option value="">独立会话</option>{projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-          </select></label>
-          <label>执行模型<select required value={model} onChange={e=>choose(e.target.value)}>
-            {models.chat.available.map(m=><option key={m}>{m}</option>)}</select></label>
+          <div className="select-field">所属项目<SearchSelect label="所属项目" disabled={!!origin||!!id} value={scope||""}
+            options={[{value:"",label:"独立会话"},...projects.filter(p=>!p.archived||p.id===scope).map(p=>({value:p.id,label:p.name}))]}
+            choose={v=>assign(v||null)}/></div>
+          <div className="select-field">执行模型<SearchSelect label="执行模型" options={modelOptions(models.chat.available)}
+            value={model} choose={choose}/></div>
         </div>
         <p>在步骤中写入 {"{{地区}}"} 等参数，运行前再填写。{"{{today}}"} 自动取运行当天。每步都能使用前面步骤的回答和交付文件。</p>
         {draft.steps.map((step,i)=><div className="flow-step" key={i}>

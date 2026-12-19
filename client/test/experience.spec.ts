@@ -1,0 +1,200 @@
+import {expect,test,type Page} from "@playwright/test"
+
+const catalog={
+  chat:{default:"alpha/chat",available:["alpha/chat","beta/chat"]},
+  image:{default:null,available:["art/image","studio/image"]}
+}
+const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true})
+const shot=(page:Page,name:string)=>page.screenshot({path:"test-results/views/"+name+".png"})
+
+async function workspace(page:Page,desktop=false){
+  if(!desktop)await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
+  const writes:{path:string;body:any}[]=[]
+  const selection={skills:[] as string[],plugins:[] as string[],mcp_tools:[] as string[]}
+  const data={
+    local:true,scope:"global",selection,initial:selection,skills:["analysis"],
+    plugins:[{name:"studio",description:"生成报告",skills:["analysis"],provided:[],agents:[],hooks:1}],
+    servers:[{name:"sales",plugin:"studio",target:"https://example.com/mcp",type:"streamable-http",tools:[] as string[],revision:"rev"}],
+    packages:[] as {name:string;source:string;kind:string;id:string}[]
+  }
+  const memory={enabled:false,failed:0,pending:[],notes:[
+    {id:"a",text:"报告先写结论",project_id:"p",kind:"preference",version:1,origin:"user",archived:0,evidence:"[]",pinned:1},
+    {id:"b",text:"每周三开会",project_id:null,kind:"fact",version:2,origin:"user",archived:0,evidence:"[]",pinned:0}
+  ]}
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname.slice(4)
+    if(req.method()!=="GET"){
+      const body=req.postDataJSON()
+      writes.push({path,body})
+      if(path==="extensions/test")return route.fulfill({json:{tools:["read_data","export_data"]}})
+      if(path==="extensions/install"){
+        data.packages.push({name:"demo",kind:"mcp",source:"本机",id:"svc"})
+        data.servers.push({name:"demo",plugin:"",target:"node sample.js",type:"stdio",tools:[],revision:"r2"})
+      }
+      if(path==="extensions")data.selection=body
+      if(path==="sessions")return route.fulfill({json:{id:"s"}})
+      if(path==="projects")return route.fulfill({json:{id:"p"}})
+    }
+    const responses:Record<string,unknown>={
+      models:catalog,capabilities:{memory:true,projects:true,workflows:true,extensions:true,workspace:true,sandbox:"native"},
+      projects:[{id:"p",name:"销售分析",archived:0,instructions:""}],
+      "projects/p/home":{tasks:[],goals:[],inputs:[],deliveries:[],config:{model:"",paths:[],file_ids:[]},schedules:[]},
+      extensions:data,"skills/versions":{},memory
+    }
+    return route.fulfill({json:responses[path]??[]})
+  })
+  await page.goto("/")
+  return writes
+}
+
+test("first launch saves both model lists, then guides the user to an editable task",async({page})=>{
+  await page.addInitScript(()=>{
+    window.cook={onLost:()=>()=>{},call:async input=>{
+      const args=input as Record<string,unknown>
+      if(args.action==="save")sessionStorage.setItem("edits",JSON.stringify(args.modelChanges))
+      return {runtime:"开发环境",office:true,sources:{openrouter:"OPENROUTER_API_KEY"},chat:"",chats:["old/model"],
+        image:"",images:[],turns:300}
+    }}
+  })
+  const writes=await workspace(page,true)
+  await page.locator("#chat-id").fill("alpha/chat")
+  await button(page,"加入列表").click()
+  await button(page,"移除 old/model").click()
+  await page.locator("#image-id").fill("art/image")
+  await button(page,"加入列表").click()
+  await button(page,"清除默认").click()
+  for(const [width,height] of [[960,600],[520,640],[1280,720]]){
+    await page.setViewportSize({width,height})
+    await expect(button(page,"进入工作台")).toBeInViewport({ratio:1})
+    await expect(page.getByLabel("进入后开启新手引导")).toBeInViewport({ratio:1})
+  }
+  await button(page,"进入工作台").click()
+  await expect(page.getByText("想先试试什么？")).toBeVisible()
+  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("edits")!))).toEqual({
+    chat:{add:["alpha/chat"],remove:["old/model"]},image:{add:["art/image"],remove:[]}})
+  await shot(page,"guide")
+  await page.getByText("发起第一次对话").click()
+  await page.getByLabel("任务草稿").fill("整理会议记录")
+  await button(page,"放入输入框").click()
+  await expect(page.locator(".input textarea")).toHaveValue("整理会议记录")
+  await button(page,"对话模型").click()
+  await page.getByLabel("搜索对话模型").fill("BETA")
+  await page.getByLabel("搜索对话模型").press("Enter")
+  await button(page,"图像模型").press("ArrowDown")
+  await page.getByRole("option",{name:"art/image"}).click()
+  expect(writes).toHaveLength(0)
+  await shot(page,"composer")
+  await button(page,"发送").click()
+  await expect.poll(()=>writes.find(r=>r.path==="runs")?.body).toMatchObject({model:"beta/chat",image_model:"art/image"})
+})
+
+test("plugin dependencies, explicit connection review and tool grants stay separate",async({page})=>{
+  const writes=await workspace(page)
+  await button(page,"扩展中心").click()
+  await button(page,"Plugins · 0").click()
+  await page.getByLabel("studio",{exact:true}).check()
+  await expect(button(page,"保存选择")).toBeDisabled()
+  await button(page,"补齐 1 个 Skill").click()
+  await page.getByText(/配置关联的 MCP/).click()
+  await button(page,"测试连接并发现工具").click()
+  expect(writes).toHaveLength(0)
+  await button(page,"信任并连接").click()
+  await expect(page.getByLabel("read_data")).not.toBeChecked()
+  expect(writes).toEqual([{path:"extensions/test",body:{name:"sales",revision:"rev",confirmed:true}}])
+  await page.getByLabel("read_data").check()
+  await shot(page,"extensions")
+  await button(page,"保存选择").click()
+  await expect.poll(()=>writes[1]?.body).toEqual({skills:["analysis"],plugins:["studio"],mcp_tools:["sales/read_data"]})
+  await button(page,"Plugins · 1").click()
+  await page.getByLabel("studio",{exact:true}).uncheck()
+  await expect(button(page,"MCP · 0")).toBeVisible()
+})
+
+test("stdio arguments preserve spaces, import focuses the server and does not run it",async({page})=>{
+  const writes=await workspace(page)
+  await page.getByTitle("新手引导").click()
+  await page.getByText("接入 MCP",{exact:true}).click()
+  await button(page,"添加 MCP").click()
+  await page.getByLabel("服务名称").fill("demo")
+  await button(page,"本机命令 · stdio").click()
+  await page.getByLabel("启动命令").fill("node")
+  await page.getByLabel("参数 1",{exact:true}).fill("/folder with space/sample.js")
+  await button(page,"导入扩展").click()
+  await expect(page.getByText("刚导入")).toBeVisible()
+  expect(writes).toEqual([{path:"extensions/install",body:{mcpServers:{
+    demo:{type:"stdio",command:"node",args:["/folder with space/sample.js"]}}}}])
+  await expect(button(page,"保存选择")).toBeDisabled()
+})
+
+test("memory center filters by project and type, supports escape and confirms deletion",async({page})=>{
+  const writes=await workspace(page)
+  await button(page,"记忆中心").click()
+  await expect(page.getByText("每周三开会")).toBeVisible()
+  await button(page,"按项目筛选").click()
+  await page.getByLabel("搜索项目").press("Escape")
+  await expect(page.locator("dialog")).toBeVisible()
+  await button(page,"按项目筛选").click()
+  await page.getByRole("option",{name:"销售分析"}).click()
+  await expect(page.getByText("每周三开会")).toHaveCount(0)
+  await page.getByLabel("按类型筛选").selectOption("fact")
+  await expect(page.getByText("没有符合条件的记忆。")).toBeVisible()
+  await button(page,"重置筛选").click()
+  await page.getByLabel("搜索记忆").fill("结论")
+  await expect(page.getByText("报告先写结论")).toBeVisible()
+  await shot(page,"memory")
+  await button(page,"删除记忆").click()
+  await button(page,"取消").click()
+  expect(writes).toHaveLength(0)
+  await page.setViewportSize({width:390,height:800})
+  const fits=await page.locator("dialog").evaluate(el=>el.scrollWidth<=el.clientWidth)
+  expect(fits).toBeTruthy()
+})
+
+test("guided schedule starts disabled and project settings target that project",async({page})=>{
+  const writes=await workspace(page)
+  await page.getByTitle("新手引导").click()
+  await page.getByText("创建定时任务",{exact:true}).click()
+  await expect(page.getByLabel("启用计划")).not.toBeChecked()
+  await button(page,"选择其他功能").click()
+  await page.getByText("创建项目",{exact:true}).click()
+  await page.getByLabel("项目名称").fill("销售分析")
+  expect(writes).toHaveLength(0)
+  await button(page,"创建并打开项目").click()
+  await button(page,"设置").click()
+  await button(page,"项目扩展").click()
+  await expect(page.getByLabel("配置范围")).toHaveValue("project")
+  expect(writes[0].body.name).toBe("销售分析")
+})
+
+test("guided memory only writes to the explicitly selected project after save",async({page})=>{
+  const writes=await workspace(page)
+  await page.getByTitle("新手引导").click()
+  await page.getByText("添加记忆",{exact:true}).click()
+  await page.getByLabel("偏好或背景").fill("分析时优先参考本周数据")
+  await button(page,"记忆范围").click()
+  await page.getByRole("option",{name:"销售分析"}).click()
+  expect(writes).toHaveLength(0)
+  const request=page.waitForRequest(req=>req.method()==="PUT"&&new URL(req.url()).pathname==="/v1/memory")
+  await button(page,"保存记忆").click()
+  expect(new URL((await request).url()).searchParams.get("project")).toBe("p")
+  await expect.poll(()=>writes[0]?.body).toMatchObject({kind:"preference",text:"分析时优先参考本周数据"})
+  await expect(page.getByText("保存成功")).toBeVisible()
+  await button(page,"完成引导").click()
+  await expect(page.locator("dialog")).toHaveCount(0)
+})
+
+test("invalid MCP input is recoverable, with no raw credentials in errors",async({page})=>{
+  const writes=await workspace(page)
+  await button(page,"扩展中心").click()
+  await button(page,"添加扩展").click()
+  await page.getByLabel("添加方式").selectOption("json")
+  await page.getByLabel("mcpServers 配置").fill('{"mcpServers":{"demo":{"headers":"fixture-only"')
+  await button(page,"导入扩展").click()
+  await expect(page.getByRole("alert")).toContainText("JSON 格式无效")
+  await expect(page.getByRole("alert")).not.toContainText("fixture-only")
+  expect(writes).toHaveLength(0)
+  await page.getByLabel("mcpServers 配置").fill('{"mcpServers":{"demo":{"command":"node","args":["sample.js"]}}}')
+  await button(page,"导入扩展").click()
+  await expect(page.getByText("刚导入")).toBeVisible()
+  expect(writes[0]?.body.mcpServers.demo.type).toBe("stdio")
+})
