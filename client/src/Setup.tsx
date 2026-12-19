@@ -216,12 +216,12 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>
         {pending&&<div><LoaderCircle className="spin"/> {pending}…</div>}
         {message&&<p role="status">{message}</p>}
         {error&&<div role="alert">{error}<button onClick={()=>retry==="检查本机配置"?reload():action(retry)} disabled={!!pending}>重试</button></div>}
-        <div className="row setup-actions">
-          {!started&&s&&view==="模型与密钥"&&<label><input type="checkbox" checked={guide} onChange={e=>guideOn(e.target.checked)}/>进入后开启新手引导</label>}
-          {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);call<Settings>("status").then(receive).catch(()=>{})}}>返回工作台</button>}
-          {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources.openrouter)} onClick={()=>action("保存")}>
-            {started?"保存并重载工作台":"进入工作台"}<ChevronRight/></button>}
-        </div>
+      </div>
+      <div className="row setup-actions">
+        {!started&&s&&view==="模型与密钥"&&<label><input type="checkbox" checked={guide} onChange={e=>guideOn(e.target.checked)}/>进入后开启新手引导</label>}
+        {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);call<Settings>("status").then(receive).catch(()=>{})}}>返回工作台</button>}
+        {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources.openrouter)} onClick={()=>action("保存")}>
+          {started?"保存并重载工作台":"进入工作台"}<ChevronRight/></button>}
       </div>
     </section></div>}
   </>

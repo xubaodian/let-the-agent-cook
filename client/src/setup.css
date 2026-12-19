@@ -1,9 +1,9 @@
 .setup{position:fixed;inset:0;z-index:12;background:radial-gradient(ellipse at 75% 0%,var(--tint),transparent 60%),var(--paper);display:grid;place-items:center}
-.setup section{display:grid;grid-template-columns:210px minmax(0,1fr);background:var(--surface);width:min(890px,94vw);max-height:92dvh;border-radius:21px;box-shadow:var(--shadow);border:1px solid var(--line);overflow:hidden}
-.setup-side{background:var(--paper);border-right:1px solid var(--line);padding:32px 18px;display:flex;flex-direction:column;gap:9px}
+.setup section{display:grid;grid-template-columns:210px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;min-height:min(530px,82dvh);background:var(--surface);width:min(890px,94vw);max-height:92dvh;border-radius:21px;box-shadow:var(--shadow);border:1px solid var(--line);overflow:hidden}
+.setup-side{grid-row:1 / -1;overflow:auto;background:var(--paper);border-right:1px solid var(--line);padding:32px 18px;display:flex;flex-direction:column;gap:9px}
 .setup-side small{margin-top:auto;padding:20px 8px 0}
 .setup-side h2{margin:32px 8px 4px;font-size:13px;color:var(--muted)}
-.setup-content{padding:27px 32px;min-height:min(530px,82dvh);overflow-y:auto;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
+.setup-content{padding:27px 32px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
 .setup-content h2{margin:0;font-size:24px;letter-spacing:-.7px}
 .setup p,.setup small{color:var(--muted);line-height:1.6}
 .setup-content>*{flex-shrink:0}
@@ -18,7 +18,7 @@
 .app-content:has(~ .health) nav{padding-bottom:58px}
 .app-content:not(:has(nav))~.health{display:none}
 @media(max-width:1100px){.app-content:has(.shell.opened)~.health{display:none}}
-@media(max-width:670px){.setup section{grid-template-columns:1fr}.setup-side{flex-direction:row;padding:12px}.setup-side small,.setup-side h2{display:none}.setup-content{padding:18px;min-height:0}}
+@media(max-width:670px){.setup section{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.setup-side{grid-row:auto;flex-direction:row;padding:12px}.setup-side small,.setup-side h2{display:none}.setup-content{padding:18px;min-height:0}}
 .model-picker{display:grid;gap:6px;min-width:0}
 .model-picker .refresh{font-size:12px;padding:5px 7px;gap:5px;color:var(--accent)}
 .refresh svg{width:14px;height:14px}
@@ -37,7 +37,8 @@
 .catalog button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .catalog button:last-child{flex:none;color:var(--muted)}
 .catalog svg{width:14px;height:14px}
-.setup-actions{position:sticky;bottom:-27px;background:white;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap;z-index:1}
+.setup-actions{padding:14px 32px;border-top:1px solid var(--line);flex-wrap:wrap}
+.setup-actions:empty{display:none}
 .setup .option-list [role=listbox]{max-height:155px}
 .setup .stage b{white-space:normal}
-@media(max-width:670px){.setup-path{display:none}.setup-side{flex-wrap:wrap;gap:3px}.setup-actions{bottom:-18px}.setup-actions label{width:100%}}
+@media(max-width:670px){.setup-path{display:none}.setup-side{flex-wrap:wrap;gap:3px}.setup-actions{padding:12px 18px}.setup-actions label{width:100%}}

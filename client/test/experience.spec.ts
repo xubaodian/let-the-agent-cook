@@ -63,6 +63,11 @@ test("first launch saves both model lists, then guides the user to an editable t
   await page.locator("#image-id").fill("art/image")
   await button(page,"加入列表").click()
   await button(page,"清除默认").click()
+  for(const [width,height] of [[960,600],[520,640],[1280,720]]){
+    await page.setViewportSize({width,height})
+    await expect(button(page,"进入工作台")).toBeInViewport({ratio:1})
+    await expect(page.getByLabel("进入后开启新手引导")).toBeInViewport({ratio:1})
+  }
   await button(page,"进入工作台").click()
   await expect(page.getByText("想先试试什么？")).toBeVisible()
   expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("edits")!))).toEqual({
