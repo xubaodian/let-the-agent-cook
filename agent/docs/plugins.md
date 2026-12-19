@@ -1,6 +1,6 @@
 # Plugin 和任务扩展
 
-启用工作区时，Agent Cook 会挂载 6 个内置 Skill。首轮只提供名称、描述和入口，Agent 按任务读取相应的 `SKILL.md`。如果输入占用了同名路径，Agent Cook 会保留输入原路径，并为内置 Skill 选择一个空闲目录。
+启用工作区时，Agent Cook 会挂载 8 个内置 Skill。首轮只提供名称、描述和入口，Agent 按任务读取相应的 `SKILL.md`。如果输入占用了同名路径，Agent Cook 会保留输入原路径，并为内置 Skill 选择一个空闲目录。
 
 | Skill | 用途 |
 | --- | --- |
@@ -10,6 +10,8 @@
 | `brief` | 整理简报、项目进展与交付材料。 |
 | `research-synthesis` | 检索资料、追溯来源并汇总证据。 |
 | `image-assets` | 规划、生成并检查网站及 PPT 的配图。 |
+| `skill-creator` | 编写、检查和改进技能。 |
+| `deploy` | 为网站、游戏和 PPTX 生成[可审核的发布包](publishing.md)。 |
 
 ## 启用 Studio
 

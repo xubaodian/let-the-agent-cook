@@ -1,3 +1,4 @@
+import Slides from "./Slides"
 import { useEffect, useRef, useState } from "react"
 import { rememberSelection, requestedIndex } from "../lib/query-selection"
 import type { Preview, Replay } from "../lib/replays"
@@ -28,7 +29,6 @@ function VideoPreview({ preview }: { preview: Extract<Preview, { kind: "video" }
 
 export default function CaseOutputs({ previews, downloads }: Pick<Replay, "previews" | "downloads">) {
   const [selected, setSelected] = useState(0)
-  const [slideIndex, setSlideIndex] = useState(0)
   const preview = previews[selected]
 
   useEffect(() => {
@@ -48,7 +48,6 @@ export default function CaseOutputs({ previews, downloads }: Pick<Replay, "previ
               {previews.map((item, i) => (
                 <button key={item.id} type="button" aria-pressed={i === selected} onClick={() => {
                   setSelected(i)
-                  setSlideIndex(0)
                   rememberSelection("output", item.id)
                 }}>{item.label}</button>
               ))}
@@ -60,19 +59,7 @@ export default function CaseOutputs({ previews, downloads }: Pick<Replay, "previ
             ))}
           </div>
         </div>
-        {preview?.kind === "slides" && (
-          <div className="slide-viewer">
-            <img src={preview.slides[slideIndex].path} width="1040" height="585" alt={preview.slides[slideIndex].title} loading="lazy" />
-            {preview.slides.length > 1 && (
-              <div className="slide-controls" role="group" aria-label="幻灯片翻页">
-                <button type="button" onClick={() => setSlideIndex(slideIndex - 1)} disabled={slideIndex === 0}>上一页</button>
-                <span aria-live="polite">{slideIndex + 1} / {preview.slides.length}</span>
-                <button type="button" onClick={() => setSlideIndex(slideIndex + 1)} disabled={slideIndex === preview.slides.length - 1}>下一页</button>
-              </div>
-            )}
-            <p className="slide-caption">{preview.slides[slideIndex].title}</p>
-          </div>
-        )}
+        {preview?.kind === "slides" && <Slides key={preview.id} slides={preview.slides} />}
         {preview?.kind === "html" && (
           <div className="dashboard-preview">
             <iframe src={preview.path} title={preview.title} sandbox="allow-scripts" loading="lazy" />

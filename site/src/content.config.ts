@@ -33,4 +33,22 @@ const cases = defineCollection({
   }),
 })
 
-export const collections = { notes, cases }
+const id = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+const works = defineCollection({
+  loader: glob({ pattern: "*.json", base: "./src/content/works" }),
+  schema: z.object({
+    title: z.string().trim().min(1).max(100),
+    summary: z.string().trim().min(1).max(300),
+    kind: z.enum(["slides", "website", "game", "poster", "video"]),
+    cover: z.string().regex(/^(?:replays|covers)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:webp|png|jpe?g)$/),
+    order: z.number().int().default(100),
+    featured: z.boolean().default(false),
+    replay: id.optional(),
+    output: id.optional(),
+    launchUrl: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/$/).optional(),
+    revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  }).strict().refine(w => w.launchUrl ? !w.replay && !w.output : !!w.replay && !!w.output,
+    "Choose a published Worker or a local replay output."),
+})
+
+export const collections = { notes, cases, works }

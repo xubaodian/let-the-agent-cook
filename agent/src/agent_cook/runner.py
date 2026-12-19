@@ -30,6 +30,7 @@ from agent_cook.tools.dependencies import register_dependency_tool
 from agent_cook.tools.images import register_image_tool
 from agent_cook.tools.public_browser import PublicBrowser
 from agent_cook.tools.registry import ToolRegistry
+from agent_cook.tools.publish import register_publish_tool
 from agent_cook.tools.spec import ToolDefinition
 from agent_cook.tools.web import register_exa_tools
 from agent_cook.tools.workspace import workspace_tools
@@ -110,6 +111,8 @@ async def run_task(
             registry, tool_names = workspace_tools(
                 exporter, public_browser=browser, native_preview=isinstance(factory, NativeSandboxFactory),
             )
+            if skills is not None and "deploy" in skills.names:
+                tool_names += (register_publish_tool(registry),)
             if getattr(factory, "supports_dependency_installation", False):
                 tool_names += (register_dependency_tool(registry),)
             if image_model is not None:

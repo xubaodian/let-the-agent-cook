@@ -1,0 +1,10 @@
+{
+  "kind": "slides",
+  "title": "“泥给路哒油”是什么梗？",
+  "summary": "11 页演示，从一句日语说到中文里的空耳。",
+  "cover": "replays/nigerundayo/slide-01.webp",
+  "featured": true,
+  "order": 2,
+  "replay": "nigerundayo",
+  "output": "deck"
+}

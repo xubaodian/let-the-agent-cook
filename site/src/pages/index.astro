@@ -1,11 +1,14 @@
 ---
 import { getCollection } from "astro:content"
+import WorkGrid from "../components/WorkGrid.astro"
+import { works } from "../lib/works"
 import EntryList from "../components/EntryList.astro"
 import SiteLayout from "../layouts/SiteLayout.astro"
 import { newestFirst, inReadingOrder, sourceUrl, url } from "../lib/links"
 
 const [notes, cases] = await Promise.all([getCollection("notes"), getCollection("cases")])
 const featured = cases.find((entry) => entry.id === "nigerundayo")
+const selection = (await works()).filter(w => w.data.featured).slice(0, 3)
 const intro = "当 AI 成为基础能力，工作范式随之改变。"
 const detail = "从 Agent 到 AI 基础设施，探索如何定义目标、委托执行，并验证结果。"
 ---
@@ -25,6 +28,13 @@ const detail = "从 Agent 到 AI 基础设施，探索如何定义目标、委�
         <img src={url("ai-optical-core.webp")} width="1536" height="1024" alt="紫色光纤穿过透明玻璃层，汇入一台发光的光学计算装置" fetchpriority="high" />
       </figure>
     </section>
+    {selection.length > 0 && <section class="home-works" aria-labelledby="works-title">
+      <div class="section-heading">
+        <h2 id="works-title">精选作品</h2>
+        <a class="text-link" href={url("works/")}>全部作品 <span aria-hidden="true">→</span></a>
+      </div>
+      <WorkGrid entries={selection} />
+    </section>}
     <div class="home-sections">
       <section aria-labelledby="notes-title">
         <div class="section-heading">

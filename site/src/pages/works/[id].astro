@@ -1,0 +1,41 @@
+---
+import type { InferGetStaticPropsType } from "astro"
+import { existsSync } from "node:fs"
+import SiteLayout from "../../layouts/SiteLayout.astro"
+import Slides from "../../components/Slides"
+import { url } from "../../lib/links"
+import { actions, labels, source, works } from "../../lib/works"
+import "../../styles/works.css"
+
+export async function getStaticPaths() {
+  return (await works()).map(work => ({ params: { id: work.id }, props: { work } }))
+}
+type Props = InferGetStaticPropsType<typeof getStaticPaths>
+const { work } = Astro.props
+const { data } = work
+const { preview, process: replayLink, download } = source(work)
+if (!existsSync("public/" + data.cover)) throw new Error("Missing cover for " + work.id)
+const launch = data.launchUrl ?? (preview?.kind === "html" ? url(preview.path) : undefined)
+---
+<SiteLayout title={data.title} description={data.summary} current="works">
+  <article class="container case-document work-detail" data-revision={data.revision}>
+    <a class="back-link" href={url("works/")}>← 作品展</a>
+    <header class="page-heading">
+      <p class="metadata">{labels[data.kind]} · Agent Cook</p>
+      <h1>{data.title}</h1>
+      <p class="page-description">{data.summary}</p>
+      <div class="actions">
+        {launch && <a class="button primary" href={launch} target="_blank" rel="noopener noreferrer">{actions[data.kind]} ↗</a>}
+        {download && <a class="button primary" href={url(download.path)} download>{download.label} ↓</a>}
+        {preview?.kind === "poster" && <a class="button primary" href={url(preview.path)} download>下载 PDF ↓</a>}
+        {replayLink && <a class="text-link" href={replayLink}>看制作过程 →</a>}
+      </div>
+    </header>
+    <div class="output-panel">
+      {preview?.kind === "slides" && <Slides client:load slides={preview.slides.map(s => ({ ...s, path: url(s.path) }))} />}
+      {preview?.kind === "video" && <video aria-label={preview.title} src={url(preview.path)} poster={url(data.cover)} controls playsinline preload="none"></video>}
+      {preview?.kind === "poster" && <img class="work-poster" alt={preview.title} src={url(data.cover)} />}
+      {launch && <a href={launch} target="_blank" rel="noopener noreferrer"><img src={url(data.cover)} alt={data.title} /></a>}
+    </div>
+  </article>
+</SiteLayout>

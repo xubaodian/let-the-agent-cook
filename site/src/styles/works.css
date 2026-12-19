@@ -1,0 +1,30 @@
+.home-works { margin-bottom: 4rem; }
+.work-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
+.work-link {
+  border: 1px solid var(--border); border-radius: .9rem; background: var(--paper);
+  overflow: hidden; text-decoration: none; transition: box-shadow .2s, border-color .2s;
+}
+.work-link:hover, .work-link:focus-visible { border-color: #b4a9de; box-shadow: 0 12px 32px -16px #211b4044; }
+.work-art { position: relative; overflow: hidden; background: var(--soft); }
+.work-art img { width: 100%; aspect-ratio: 16/9; object-fit: cover; transition: transform .35s; }
+.work-link:hover img { transform: scale(1.035); }
+.work-art span { position: absolute; top: .9rem; left: .9rem; color: #fff; background: #191331e8; font-size: .8rem; font-weight: 620; padding: .28rem .64rem; border-radius: .36rem; }
+.work-copy { padding: 1.3rem; position: relative; overflow-wrap: anywhere; }
+.work-copy span { position: absolute; top: 1.2rem; right: 1.25rem; color: var(--accent); font-size: 1.2rem; }
+.work-copy h3 { font-size: 1.17rem; letter-spacing: -.03em; padding-right: 1.4rem; }
+.work-copy p { font-size: .93rem; color: var(--muted); line-height: 1.7; margin-top: .6rem; }
+.work-filters:not([hidden]) { display: flex; gap: .5rem; margin-bottom: 1.5rem; flex-wrap: wrap; align-items: center; }
+.work-filters button { font-size: .9rem; border: 1px solid var(--border); border-radius: 2rem; background: var(--paper); padding: .56rem 1.05rem; cursor: pointer; color: var(--ink); }
+.work-filters button:hover { border-color: var(--accent); }
+.work-filters button[aria-pressed=true] { background: var(--accent); color: white; border-color: transparent; }
+.work-filters span { margin-left: auto; color: var(--muted); font-size: .9rem; }
+.work-detail { overflow-wrap: anywhere; }
+.work-detail .output-panel { overflow: hidden; }
+.work-detail video, .work-detail a > img { display: block; width: 100%; }
+.work-poster { margin: auto; }
+@media(max-width: 900px) { .work-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media(max-width: 600px) {
+  .work-grid { grid-template-columns: minmax(0, 1fr); }
+  .work-filters button { padding: .5rem .75rem; }
+  .work-filters span { width: 100%; }
+}

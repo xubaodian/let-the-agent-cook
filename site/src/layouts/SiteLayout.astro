@@ -5,7 +5,7 @@ import "../styles/site.css"
 interface Props {
   title?: string
   description: string
-  current?: "notes" | "cases"
+  current?: "notes" | "cases" | "works"
 }
 
 const { title, description, current } = Astro.props
@@ -29,6 +29,7 @@ const name = "Baodian Xu"
         <nav aria-label="站点导航">
           <a href={url("notes/")} aria-current={current === "notes" ? "page" : undefined}>想明白</a>
           <a href={url("cases/")} aria-current={current === "cases" ? "page" : undefined}>做出来</a>
+          <a href={url("works/")} aria-current={current === "works" ? "page" : undefined}>作品展</a>
           <a class="github-link" href={repository}>GitHub<span aria-hidden="true"> ↗</span></a>
         </nav>
       </div>

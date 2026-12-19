@@ -482,7 +482,7 @@
     done = true;
     typing = false;
     clearInterval(timer);
-    document.getElementById("file").scrollIntoView({behavior:"smooth"});
+    document.getElementById("file").scrollIntoView({behavior:REDUCE ? "instant" : "smooth"});
   }
 
   dialogue.addEventListener("click", next);
@@ -511,7 +511,7 @@
     i = 0; done = false; auto = false;
     autoBtn.setAttribute("aria-pressed","false");
     autoBtn.textContent = "自动播放";
-    window.scrollTo({top:0, behavior:"smooth"});
+    window.scrollTo({top:0, behavior:REDUCE ? "instant" : "smooth"});
     render();
   });
 

@@ -1,3 +1,4 @@
+import {Publish} from "./Publish"
 import {useState} from "react"
 import {Download, File, FileArchive, FileAudio, FileCode2, FileText, FileType, FileVideo, Image, LoaderCircle, Presentation, Sheet} from "lucide-react"
 import {api, type Asset, request} from "./api"
@@ -51,6 +52,7 @@ export function Delivery({file,open}:{file:Asset;open:(a:Asset)=>void}){
       <span className={"file-icon "+tone}><Icon/></span>
       <span className="file-meta"><b>{file.name}</b><small>{label} · v{file.version}</small></span>
     </button>
+    {/\.(publish\.zip|html?|pptx)$/i.test(file.name)&&<Publish file={file}/>}
     <DownloadButton file={file} fail={fail}/>
     {window.cook&&file.name.endsWith(".skill.zip")&&<button onClick={async()=>{
       try{

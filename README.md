@@ -1,6 +1,8 @@
 # Baodian Xu
 
-这里是我的个人站点和项目仓库。「想明白」写原理，「做出来」记录实现过程和可复现的案例。
+这里是我的个人站点和项目仓库。「想明白」写原理，「做出来」记录实现过程和可复现的案例，「作品展」可以直接体验 Agent 生成的作品。
+
+[从 Agent Cook 发布作品](agent/docs/publishing.md) · [部署个人站点](site/README.md#使用-github-pages-发布)
 
 ## 下载 Agent Cook 桌面版
 

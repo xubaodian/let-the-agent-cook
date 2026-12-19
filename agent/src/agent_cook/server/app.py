@@ -355,6 +355,9 @@ def create_app(
             raise HTTPException(404, "Artifact file not found.")
         return target, selected["media_type"]
 
+    from agent_cook.server import publications
+    publications.mount(app, store, artifact_file, preview_factory, personal.connectors.desktop)
+
     @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}")
     async def artifact(run_id: str, artifact_id: str):
         target, media = artifact_file(run_id, artifact_id)
