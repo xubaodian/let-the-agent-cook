@@ -8,11 +8,11 @@
 
 在本机和 AI 一起处理文件、制作演示文稿、搭建网页。**选择系统下载安装包，打开后连接 OpenRouter 即可使用。** 无需克隆代码、安装 Python 或启动服务器。
 
-| 系统 | 直接下载 · 0.1.0-preview.5 | 安装方式 |
+| 系统 | 直接下载 · 0.1.0-preview.6 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.5/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
-| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.5/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
-| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.5/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
+| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.6/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
+| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.6/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
+| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.6/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
 
 > [!IMPORTANT]
 > Mac 预览版使用临时签名（Ad Hoc），未使用 Developer ID，未通过 Apple 公证。Windows 预览版未签名。系统仍可能阻止打开。遇到「已损坏」请停止安装，参阅[安装说明](client/README.md#mac-预览版)。
@@ -23,7 +23,7 @@
 
 本版支持项目看板、从对话生成工作流、多助理协作和技能版本管理。后台学习默认开启，会调用模型并产生额外费用，可在「个人助理 → 记忆」中关闭。跨项目记忆需确认后才会生效。
 
-[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.5/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
+[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.6/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
 
 ## 项目与开发文档
 

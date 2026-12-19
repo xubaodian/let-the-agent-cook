@@ -15,7 +15,7 @@
 
 ### 手动配置与独立服务
 
-若只希望 GitHub 授权单一仓库，在「手动配置 GitHub」填写 owner/repo 与独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)。只选目标仓库，允许 Contents、Pull requests 读写。请勿复用读取通知的连接。Cloudflare 手动配置使用 32 位 Account ID 及限定此账号的 Workers Scripts Edit API Token。
+若只希望 GitHub 授权单一仓库，在「手动配置 GitHub」填写 owner/repo 与独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)。只选目标仓库，允许 Contents、Pull requests 读写，以及 Actions、Checks 和 Commit statuses 读取，以核对 CI。请勿复用读取通知的连接。Cloudflare 手动配置使用 32 位 Account ID 及限定此账号的 Workers Scripts Edit API Token。
 
 仓库管理员按[主站说明](../../site/README.md#使用-github-pages-发布)启用 Pages，每个收录 PR 合并后由 Personal site 构建并发布。若已合并才启用，手动在 main 上运行一次该工作流。
 
@@ -29,6 +29,14 @@ CLI 和独立服务用下列宿主环境变量。在运行发布命令的终端�
 | `AGENT_COOK_PUBLISH_GITHUB` | 收录时使用的 GitHub 令牌 |
 
 请勿把令牌写入任务、工作区、网页或仓库。发布操作使用宿主端的连接。无需在 Pages 工作流中配置这两个令牌。
+
+## 在对话中发起
+
+1. 在普通对话中启用内置 deploy 技能（默认已启用）。例如「把这个游戏发布到 Cloudflare，只发链接，不收录」。Agent 用 publish_artifact 打包，提交同一个文件，并通过 request_publication 请求预览。仅生成作品或发布包不会触发上传。
+2. 在新回复弹出的确认卡核对封面、公开文件、原件选项、账号和已有版本。关闭即可取消，稍后可回到对话重新检查。点击「确认公开发布」后，客户端才会上传并验证网址。对话里保留链接和状态。
+3. 需要展出时主动勾选「收录到作品展」，或在原对话中说「把刚才的游戏收录到作品展」。后者只查询当前对话、当前账号里已验证的近期版本，核对名称与线上版本后点「确认收录到作品展」。已有版本不会重新上传。升级前的历史包可从交付卡重新检查。
+4. 仅对本机新建且可核验的收录 PR 自动合并。客户端或服务会等待该提交上的 Personal site 检查通过，复核其他 CI、GitHub 合并条件、提交和改动路径，再按原提交 SHA 合并。不会代批审核，不自动合并下架 PR 或来源不明的分支。CI 失败、冲突、权限不足等请打开 PR 检查。合并后继续验证 Pages 上的作品版本。
+5. 客户端退出时暂停，服务重启后按已绑定账号和仓库恢复。收录请求最多等待 24 小时，成功后若 Pages 尚未就绪可稍后检查。终端的 --gallery 会在前台等待 CI，请保留进程运行。手动令牌需满足上方权限。
 
 ## 生成并检查作品
 

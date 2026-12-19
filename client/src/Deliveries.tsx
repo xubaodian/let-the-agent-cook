@@ -1,4 +1,4 @@
-import {Publish} from "./Publish"
+import {Publish,type Receipt} from "./Publish"
 import {useState} from "react"
 import {Download, File, FileArchive, FileAudio, FileCode2, FileText, FileType, FileVideo, Image, LoaderCircle, Presentation, Sheet} from "lucide-react"
 import {api, type Asset, request} from "./api"
@@ -44,7 +44,7 @@ export function DownloadButton({file,fail}:{file:Asset;fail:(error:string)=>void
   </button>
 }
 
-export function Delivery({file,open}:{file:Asset;open:(a:Asset)=>void}){
+export function Delivery({file,open,done}:{file:Asset;open:(a:Asset)=>void;done:(receipt:Receipt)=>void}){
   const {Icon,label,tone}=kind(file)
   const [error,fail]=useState("")
   return <div className="delivery">
@@ -52,7 +52,7 @@ export function Delivery({file,open}:{file:Asset;open:(a:Asset)=>void}){
       <span className={"file-icon "+tone}><Icon/></span>
       <span className="file-meta"><b>{file.name}</b><small>{label} · v{file.version}</small></span>
     </button>
-    {/\.(publish\.zip|html?|pptx)$/i.test(file.name)&&<Publish file={file}/>}
+    {/\.(publish\.zip|html?|pptx)$/i.test(file.name)&&<Publish file={file} done={done}/>}
     <DownloadButton file={file} fail={fail}/>
     {window.cook&&file.name.endsWith(".skill.zip")&&<button onClick={async()=>{
       try{

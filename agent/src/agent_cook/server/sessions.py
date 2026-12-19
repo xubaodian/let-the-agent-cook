@@ -273,8 +273,9 @@ def mount_sessions(app, store, queue):
                 "SELECT id AS run_id,status,created_at,request,text,artifacts,error FROM runs "
                 "WHERE json_extract(request,'$.session_id')=? ORDER BY position", (key,),
             ).fetchall()
-        return [{**{k: r[k] for k in r.keys() if k != "request"}, **json.loads(r["request"]), "artifacts": json.loads(r["artifacts"])}
+        runs = [{**{k: r[k] for k in r.keys() if k != "request"}, **json.loads(r["request"]), "artifacts": json.loads(r["artifacts"])}
                 for r in rows]
+        return store.publications.decorate(key, runs) if getattr(store, "publications", None) else runs
 
     def active(key):
         events = queue.controls.get(key)

@@ -107,6 +107,8 @@ async def run_loop(
                         f"These submissions changed or are missing in the workspace: {', '.join(stale)}. "
                         "Verify the current deliverables and call submit_results before answering."
                     )
+            if not feedback and control and control.publication:
+                feedback = control.publication.feedback(submitted)
             if not feedback and events.team:
                 feedback = events.team.completion()
             if control and control.pending and turn_number != spec.max_model_turns:

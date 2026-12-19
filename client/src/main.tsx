@@ -41,6 +41,7 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
   const [project,group]=useState("")
   const [session,select]=useState("")
   const [runs,load]=useState<Run[]>([])
+  const [newTurn,reviewTurn]=useState("")
   const [status,signal]=useState("")
   const [draft,type]=useState("")
   const [extensionDraft,setExtensionDraft]=useState<Selection>()
@@ -92,6 +93,7 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
   }
   function visit(key="",parent=""){
     current.current=key
+    reviewTurn("")
     setExtensionDraft(undefined)
     if(models&&(!key||parent!==project)){
       choose(models.chat.default||models.chat.available[0]||"")
@@ -146,10 +148,11 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
         }
         const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null}
         const id=crypto.randomUUID()
-        await api("runs",turn,"POST",id).catch(e=>{
-          if(e instanceof TypeError)return api("runs",turn,"POST",id)
+        const started=await api<Run>("runs",turn,"POST",id).catch(e=>{
+          if(e instanceof TypeError)return api<Run>("runs",turn,"POST",id)
           throw e
         })
+        if(current.current===key)reviewTurn(started?.run_id||"")
         signal("");await Promise.all([index(),reload(key)])
       }
       type("");attach([])
@@ -251,7 +254,7 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
             <p>给我一个目标，或带上你的资料。</p>
             <button className="intro-guide" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/>打开新手引导<ChevronRight/></button>
           </div>}
-          {runs.map(r=><Turn key={r.run_id} run={r} assets={assets.filter(a=>a.run===r.run_id)}
+          {runs.map(r=><Turn key={r.run_id} run={r} autoReview={!!newTurn&&r.run_id===newTurn} assets={assets.filter(a=>a.run===r.run_id)}
             open={open} signalState={signal} finish={()=>reload(session).catch(report)}/>)}
         </div>
       </div>

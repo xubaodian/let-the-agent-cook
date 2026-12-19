@@ -36,6 +36,8 @@ codesign --verify --deep --strict --verbose=2 "/Applications/Agent Cook Desktop.
 
 ## 发布作品
 
+可以直接说「把这个游戏发布到 Cloudflare，只给我网址」。在对话的确认卡检查文件和目标后才会上线。之后在同一对话说「把刚才的游戏收录到作品展」，确认后直接使用已上线的版本。客户端跟进该收录 PR，通过 CI 后自动合并。退出后暂停，重启后恢复，详情见[发布说明](../agent/docs/publishing.md)。
+
 在「设置与连接 → 发布与部署」点击连接 Cloudflare 或 GitHub，浏览器授权后选择目标。两项可以独立配置。开发环境可用 `python oauth_tools.py` 准备与安装包相同的官方登录工具，运行前需已安装 Node.js 24 与 npm。不要将生成的 engine/ 提交到仓库。
 
 已完成任务的 HTML、PPTX 和 .publish.zip 交付卡提供「发布」。可先在本地检查封面、公开文件和目标，再确认上线。作品公开访问、原件下载和提交作品展收录 PR 分开选择。参阅[连接配置、回滚与下架](../agent/docs/publishing.md)。

@@ -30,7 +30,7 @@ from agent_cook.tools.dependencies import register_dependency_tool
 from agent_cook.tools.images import register_image_tool
 from agent_cook.tools.public_browser import PublicBrowser
 from agent_cook.tools.registry import ToolRegistry
-from agent_cook.tools.publish import register_publish_tool
+from agent_cook.tools.publish import register_publish_tool, register_request_tool
 from agent_cook.tools.spec import ToolDefinition
 from agent_cook.tools.web import register_exa_tools
 from agent_cook.tools.workspace import workspace_tools
@@ -113,6 +113,8 @@ async def run_task(
             )
             if skills is not None and "deploy" in skills.names:
                 tool_names += (register_publish_tool(registry),)
+                if events.control and events.control.publication:
+                    tool_names += (register_request_tool(registry, events.control.publication),)
             if getattr(factory, "supports_dependency_installation", False):
                 tool_names += (register_dependency_tool(registry),)
             if image_model is not None:
@@ -132,6 +134,13 @@ async def run_task(
         tool_names += mcp_names
         hosted_web = web.enabled is True and not exa_names
         instructions = spec.instructions
+        if "request_publication" in tool_names:
+            instructions += (
+                "\nFor explicit publication requests read the deploy skill, prepare and submit the .publish.zip "
+                "and call request_publication to show a review card. For a previously published work use "
+                "request_publication(recent), then gallery with the chosen slug only if the user explicitly "
+                "asked to list it. Default to publish only. A request never grants permission or implies success."
+            )
         for plugin in plugins:
             if plugin.instructions:
                 instructions += f"\n\nPlugin {plugin.name}\n{plugin.instructions}"

@@ -3,6 +3,7 @@ import {memo, useEffect, useMemo, useRef, useState} from "react"
 import {Check, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
 import {type Log, type Run, type Asset, active, stream} from "./api"
 import {Message} from "./Preview"
+import {PublicationCard,type Receipt} from "./Publish"
 import {Delivery} from "./Deliveries"
 import {append, timeline, type Tool} from "./timeline"
 
@@ -10,7 +11,7 @@ const Progress=memo(Message)
 const labels:Record<string,string>={
   team:"规划与协作",memory:"查阅与整理记忆",web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
   copy_file:"复制文件",delegate:"分配子任务",ls:"查看目录",search_files:"搜索文件",run_command:"运行命令",
-  generate_image:"生成图片",playwright:"浏览页面",publish_artifact:"准备发布包",submit_results:"提交成果",install_dependencies:"安装依赖"
+  generate_image:"生成图片",playwright:"浏览页面",publish_artifact:"准备发布包",request_publication:"准备发布确认",submit_results:"提交成果",install_dependencies:"安装依赖"
 }
 function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
   const groups:(Tool&{count:number})[]=[]
@@ -30,11 +31,13 @@ function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
   })}</div>
 }
 
-export function Turn({run,assets,open,finish,signalState}:{
+export function Turn({run,assets,open,finish,signalState,autoReview}:{
+  autoReview?:boolean;
   run:Run; assets:Asset[]; open:(a:Asset)=>void; finish:()=>void; signalState:(s:string)=>void
 }) {
   const [logs,set]=useState<Log[]>([])
   const [lost,show]=useState("")
+  const [receipt,record]=useState<Receipt>()
   const loaded=useRef(false)
   const busy=active(run)
   const cli=run.origin==="cli"
@@ -78,7 +81,8 @@ export function Turn({run,assets,open,finish,signalState}:{
       </section>)}
     {text&&<Message text={text}/>}
     {run.error&&<p role="alert">{run.error}</p>}
+    {run.status==="succeeded"&&<PublicationCard run={run} value={receipt||run.receipt} auto={autoReview} done={record}/>}
     {run.status==="cancelled"&&<small>已停止</small>}
-    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open}/>)}</div>}
+    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open} done={record}/>)}</div>}
   </article>
 }

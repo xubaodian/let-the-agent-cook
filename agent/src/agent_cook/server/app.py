@@ -81,6 +81,8 @@ class RunQueue:
         async def execute() -> RunResult:
             nonlocal terminal
             files = await asyncio.to_thread(restore, self.store, job, events.control)
+            if getattr(self.store, "publications", None):
+                self.store.publications.attach(job, events.control)
             result = await self.execute(
                 job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
@@ -93,6 +95,8 @@ class RunQueue:
                 if reason:
                     terminal = None
                     raise AgentRunError("工作流已停止。" + reason)
+            if events.control.publication:
+                events.control.publication.finish(result)
             if self.store.local:
                 try:
                     self.store.local.save(job, events.control, result)
@@ -174,6 +178,7 @@ def create_app(
             workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
             workers.append(asyncio.create_task(scheduler.serve(tick)))
             workers.append(asyncio.create_task(personal.serve()))
+            workers.append(asyncio.create_task(store.publications.serve()))
             if memory_complete:
                 workers.append(asyncio.create_task(store.learning.serve()))
             try:
