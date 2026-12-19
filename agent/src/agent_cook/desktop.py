@@ -32,6 +32,26 @@ def status(config):
     }
 
 
+def catalog_edits(body):
+    changes = body.get("modelChanges", {})
+    if not isinstance(changes, dict) or changes.keys() - {"chat", "image"}:
+        raise ValueError("请检查模型列表。")
+    result = {}
+    for kind, edits in changes.items():
+        if not isinstance(edits, dict) or edits.keys() != {"add", "remove"}:
+            raise ValueError("请检查模型列表。")
+        for names in edits.values():
+            if not isinstance(names, list) or any(
+                not isinstance(name, str) or not 1 <= len(name) <= 300 or not name.isprintable()
+                or any(c.isspace() for c in name) for name in names
+            ):
+                raise ValueError("请检查模型 ID，不能包含空白字符。")
+        variable = "OPENROUTER_MODEL" if kind == "chat" else "OPENROUTER_IMAGE_MODEL"
+        if not os.getenv(variable):
+            result[kind] = edits
+    return result
+
+
 def dispatch(body):
     action = body["action"]
     if action == "prepare":
@@ -87,7 +107,7 @@ def dispatch(body):
             raise ValueError("请检查轮次上限。")
         updates = dict(model=None if os.getenv("OPENROUTER_MODEL") else chat,
                        image_model=None if os.getenv("OPENROUTER_IMAGE_MODEL") else image,
-                       max_turns=body["turns"])
+                       max_turns=body["turns"], model_changes=catalog_edits(body))
         if body.get("clearExa") and not os.getenv("EXA_API_KEY"):
             keys["exa"] = None
     updated = config.update(keys=keys, secure=True, catalog=config.models or model_catalog(None), **updates)
@@ -96,7 +116,10 @@ def dispatch(body):
 
 def main():
     try:
-        body = json.loads(sys.stdin.buffer.read(65536))
+        raw = sys.stdin.buffer.read(65537)
+        if len(raw) > 65536:
+            raise ValueError("请分批保存模型列表。")
+        body = json.loads(raw)
         with redirect_stdout(sys.stderr):
             result = dispatch(body)
     except (OSError, KeyError, ValueError, TypeError, SandboxError) as error:

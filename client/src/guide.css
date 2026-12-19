@@ -1,0 +1,16 @@
+dialog:has(.guide),dialog:has(.panel.extensions),dialog:has(.memory-center){width:min(720px,94vw)}
+.guide{display:grid;gap:15px;grid-template-columns:minmax(0,1fr)}
+.guide-intro{border-radius:14px;background:linear-gradient(115deg,var(--tint),var(--paper));padding:20px;overflow-wrap:anywhere}
+.guide-intro small{display:flex;align-items:center;gap:6px;color:var(--accent)}
+.guide-intro h2{margin:14px 0 6px;font-size:22px;letter-spacing:-.5px}
+.guide-intro p,.guide-hint{margin:0;font-size:13px}
+.guide-intro button{margin-top:16px}
+.guide-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr))}
+.guide-grid button{border:1px solid var(--line);text-align:left;border-radius:13px;padding:16px;gap:12px}
+.guide-grid button:hover{border-color:var(--accent)}
+.guide-grid span{display:grid;gap:6px;flex:1}
+.guide-grid button>svg:first-child{width:21px;height:21px;color:var(--accent)}
+.guide-grid button>svg:last-child{color:var(--muted)}
+.guide-skip{justify-self:center;color:var(--muted)}
+.guide-hint{padding:12px 16px;border-radius:10px;background:var(--paper);color:var(--ink)}
+.guide>label textarea{height:150px}

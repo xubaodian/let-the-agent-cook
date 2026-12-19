@@ -158,3 +158,45 @@ dialog:has(.panel){width:min(560px,94vw)}
 .location-card .row{flex-wrap:wrap;justify-content:space-between}
 .location-card label{display:flex;align-items:center}
 .location-card p{margin:8px 0 12px;font-size:13px}
+
+/* Keep the native picker for short, fixed lists on every platform. */
+:is(dialog,.work) select{background-color:var(--surface);padding-right:32px}
+nav{overflow-y:auto}
+nav>*,nav .brand{flex-shrink:0}
+nav .navigation{min-height:90px;flex:1 0 90px}
+.nav-bottom{display:flex;gap:4px;border-top:1px solid var(--line);padding-top:8px}
+.nav-bottom button:first-child{flex:1}
+.nav-bottom button:last-child{font-size:13px;gap:5px;color:var(--muted)}
+.nav-search{position:relative;margin-top:6px}
+.nav-search svg{position:absolute;left:10px;top:9px;color:var(--muted)}
+.nav-search input[type=search]{height:35px;font-size:13px;padding-left:34px;border-color:var(--line)}
+.intro-guide{margin:12px auto 0;color:var(--accent);font-size:13px}
+.intro-guide svg{width:15px}
+.quick-models,.model-fields{display:flex;gap:6px;min-width:0}
+.model-fields{margin-bottom:12px;flex-wrap:wrap}
+.model-fields>.select-field{flex:1 1 180px}
+.quick-models{flex:1;justify-content:flex-end;margin:0 8px}
+.quick-models>.select-field{max-width:205px;display:flex}
+.quick-models .select-trigger{height:33px;font-size:12px;background:var(--paper);padding:0 8px;border-color:transparent}
+.quick-models .select-trigger:hover{border-color:var(--field)}
+.quick-models .select-trigger svg:first-child{color:var(--accent)}
+.controls>button,.send{flex:none}
+.controls{container-type:inline-size}
+@container (max-width:535px){
+  .quick-models{order:-1;flex-basis:100%;margin:0 0 4px;justify-content:flex-start}
+  .quick-models>.select-field{max-width:100%;flex:1}
+  .quick-models .search-select{width:100%}
+}
+.input .controls{flex-wrap:wrap}
+@media(max-height:720px){
+  nav{gap:3px}
+  nav .brand{height:48px}
+  main:has(.intro) .composer{margin-bottom:6vh}
+  .intro{padding-block:12px}
+}
+@media(max-width:540px){
+  dialog{padding:16px}
+  .sidebar main{margin-left:0}
+  .sidebar main>header{padding-left:252px}
+  .sidebar main>header>*:not(:first-child){display:none}
+}

@@ -10,3 +10,24 @@
 .extensions summary{cursor:pointer;font-size:13px}
 .extensions input[type=file]{max-width:100%}
 .extensions label:first-child select{width:100%}
+.extensions .ex-scope{align-items:end}
+.extensions .ex-scope label{max-width:240px}
+.extensions .ex-search{margin:12px 0}
+.extensions .ex-search button,.extensions .ex-scope button{color:var(--accent);flex:none}
+.extensions .ex-card{border:1px solid var(--line);padding:15px;margin-bottom:12px;border-radius:12px;display:grid;gap:8px}
+.extensions .ex-card:has(input:checked){border-color:#81b2a5}
+.extensions .ex-card>button{justify-self:start}
+.extensions .ex-card p{margin:0}
+.extensions .ex-card label,.extensions .ex-card strong{overflow-wrap:anywhere}
+.extensions .ex-card .row label{font-weight:600}
+.extensions .ex-info{background:var(--paper);border-radius:9px;padding:12px;font-size:13px;line-height:1.7;overflow-wrap:anywhere;margin-bottom:10px}
+.extensions .ex-info button{margin-top:6px}
+.extensions .ex-target{font-family:ui-monospace,monospace;font-size:12px}
+.extensions .fresh{color:var(--accent);background:var(--tint);padding:3px 7px;border-radius:6px}
+.extensions .ex-actions{flex-wrap:wrap;gap:5px}
+.extensions .ex-actions small{color:var(--accent)}
+.extensions .ex-tabs{gap:3px}
+.extensions .ex-tabs button{padding:9px 4px;font-size:13px;white-space:nowrap}
+.extensions form .ex-tabs{margin:0;background:var(--surface)}
+.extensions form .row input{flex:1}
+@media(max-width:540px){.extensions .ex-actions{bottom:-16px}.extensions .ex-actions button{padding:7px 9px}}

@@ -46,6 +46,36 @@ class SetupTest(unittest.TestCase):
         self.assertFalse(value["sources"]["exa"])
         self.assertEqual(AgentConfig.load().api_key("openrouter"),"fixture-provider")
 
+    def test_edit_both_catalogs_in_one_save(self):
+        dispatch(self.setup)
+        path = AgentConfig.load().path
+        data = json.loads(path.read_text())
+        data["models"]["chat"]["available"].append("extra")
+        data["models"]["chat_apis"] = {"demo/chat":"responses", "extra":"responses"}
+        path.write_text(json.dumps(data))
+        edits = {"chat":{"add":["other/chat","other/chat"],"remove":["demo/chat"]},
+                 "image":{"add":["other/image"],"remove":[]}}
+        dispatch({**self.setup, "chat":"other/chat", "image":"", "modelChanges":edits})
+        status = dispatch({"action":"status"})
+        self.assertEqual(status["chats"], ["extra","other/chat"])
+        self.assertEqual(status["images"], ["demo/img","other/image"])
+        self.assertEqual((status["chat"],status["image"]), ("other/chat",""))
+        self.assertEqual(AgentConfig.load().models.chat_apis, {"extra":"responses"})
+        self.assertNotIn("fixture-", path.read_text())
+
+    def test_reject_invalid_catalog_and_preserve_environment_overrides(self):
+        dispatch(self.setup)
+        before = AgentConfig.load().models
+        for invalid in [None, {"unknown":{}}, {"chat":{"add":["bad id"],"remove":[]}},
+                        {"image":{"add":"invalid","remove":[]}}]:
+            with self.assertRaises(ValueError):
+                dispatch({**self.setup, "modelChanges":invalid})
+        with patch.dict(os.environ, OPENROUTER_MODEL="env/chat", OPENROUTER_IMAGE_MODEL="env/image"):
+            status = dispatch({**self.setup, "modelChanges":{
+                "chat":{"add":[],"remove":["demo/chat"]}, "image":{"add":[],"remove":["demo/img"]}}})
+            self.assertEqual((status["chat"],status["image"]), ("env/chat","env/image"))
+        self.assertEqual(AgentConfig.load().models, before)
+
     def test_oauth_and_env(self):
         with patch("agent_cook.desktop.connect_browser",return_value="browser"):
             dispatch({"action":"browser"})

@@ -127,7 +127,9 @@ async function execute(input){
   changing=true
   try{
     await idle()
-    const value=await bridge(engine,input)
+    // Older managed CLIs can read the shared catalog but silently ignore list edits.
+    const writer=input.action==="save"&&input.modelChanges?candidates().at(-1):engine
+    const value=await bridge(writer,input)
     if(input.action==="save"){await idle();await stop();await start()}
     return {...value,runtime:engine.name,version:app.getVersion()}
   }finally{changing=false}

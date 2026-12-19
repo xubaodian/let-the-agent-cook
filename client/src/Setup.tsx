@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type ReactNode} from "react"
-import {ArrowUpRight, Boxes, Check, ChevronDown, ChevronRight, LoaderCircle, RotateCw} from "lucide-react"
+import {ArrowUpRight, Boxes, Check, ChevronDown, ChevronRight, LoaderCircle, RotateCw, Plus, X} from "lucide-react"
+import {OptionList,modelOptions} from "./Select"
 import "./setup.css"
 
 type Settings={
@@ -28,9 +29,9 @@ function prepare(component:Stage){
 }
 
 type PickerProps={
-  kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; credential:string; select:(id:string)=>void
+  kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; credential:string; select:(id:string)=>void;list:(ids:string[])=>void
 }
-function ModelPicker({kind,value,saved,locked,credential,select}:PickerProps){
+function ModelPicker({kind,value,saved,locked,credential,select,list}:PickerProps){
   const chat=kind==="chat"
   const label=chat?"对话模型":"图像模型（可选）"
   const title=chat?"获取可选模型":"获取可选图像模型"
@@ -38,37 +39,37 @@ function ModelPicker({kind,value,saved,locked,credential,select}:PickerProps){
   const [loading,wait]=useState(false)
   const [error,warn]=useState("")
   const [open,expand]=useState(false)
-  const [query,filter]=useState("")
-  const [index,highlight]=useState(0)
-  const list=useRef<HTMLDivElement>(null)
-  const options=Array.from(new Set([...saved,...remote])).filter(m=>m.toLowerCase().includes(query.trim().toLowerCase()))
-  const id=kind+"-models"
-  useEffect(()=>{list.current?.children[index]?.scrollIntoView({block:"nearest"})},[index,open,query])
-  function show(){
-    filter("");highlight(0);expand(true)
-  }
+  const field=useRef<HTMLInputElement>(null)
+  const options=modelOptions(Array.from(new Set([...saved,...remote])))
+  const id=value.trim()
+  const valid=!!id&&!/\s/.test(id)&&id.length<=300
+  function show(){expand(true)}
+  function close(){expand(false);field.current?.focus()}
   async function refresh(){
     show();wait(true);warn("")
     try{
       const data=await call<{chats?:string[];images?:string[]}>("models",{kind,openrouter:credential})
       const models=chat?data.chats:data.images
       if(!models?.length)throw Error("未找到可用模型，请稍后重试。")
-      update(models);highlight(0)
+      update(models)
     }catch(e){warn((e as Error).message)}
     finally{wait(false)}
   }
-  function choose(m:string){select(m);expand(false)}
+  function choose(m:string){
+    if(!saved.includes(m))list([...saved,m])
+    select(m);close()
+  }
   return <div className="model-picker" onBlur={e=>{
     if(!e.currentTarget.contains(e.relatedTarget))expand(false)
-  }} onKeyDown={e=>{if(e.key==="Escape")expand(false)}}>
+  }} onKeyDown={e=>{if(e.key==="Escape"&&open)close()}}>
     <div className="row">
       <label htmlFor={kind+"-id"}>{label}</label>
-      {locked?<small>由环境变量指定</small>:<button className="refresh" aria-label={error?"重试"+title:undefined} disabled={loading} onClick={refresh}>
+      {locked?<small>由环境变量指定</small>:<button className="refresh" aria-label={error?"重试"+title:undefined} aria-disabled={loading} onClick={()=>{if(!loading)void refresh()}}>
         {loading?<LoaderCircle className="spin"/>:<RotateCw/>}{loading?"获取中…":error?"重试获取":remote.length?"刷新列表 · "+remote.length:title}
       </button>}
     </div>
     <div className="model-input">
-      <input id={kind+"-id"} disabled={locked} value={value} placeholder={chat?"选择支持工具调用的模型，或输入 ID":"选择模型或输入 ID，留空可停用"}
+      <input ref={field} id={kind+"-id"} maxLength={300} disabled={locked} value={value} placeholder={chat?"选择支持工具调用的模型，或输入 ID":"选择模型或输入 ID，留空不设默认"}
         onChange={e=>select(e.target.value)} onFocus={()=>expand(false)}
         onKeyDown={e=>{if(e.key==="ArrowDown"){e.preventDefault();if(!remote.length&&!loading)void refresh();else show()}}}/>
       {!locked&&<button title={chat?"选择对话模型":"选择图像模型"} aria-expanded={open} onClick={()=>{
@@ -78,30 +79,38 @@ function ModelPicker({kind,value,saved,locked,credential,select}:PickerProps){
       }}><ChevronDown/></button>}
     </div>
     {error&&<div role="alert">{error} 也可手动填写 ID。</div>}
-    {open&&<div className="model-menu">
-      <input autoFocus role="combobox" aria-expanded="true" aria-controls={id} aria-label={chat?"搜索对话模型":"搜索图像模型"}
-        aria-activedescendant={options[index]?id+"-"+index:undefined} placeholder="搜索名称或供应商" value={query}
-        onChange={e=>{filter(e.target.value);highlight(0)}}
-        onKeyDown={e=>{
-          if(e.nativeEvent.isComposing)return
-          if(e.key==="Enter"&&options[index])choose(options[index])
-          if(e.key==="ArrowDown"||e.key==="ArrowUp"){
-            e.preventDefault()
-            highlight(Math.max(0,Math.min(options.length-1,index+(e.key==="ArrowDown"?1:-1))))
-          }
-        }}/>
-      <div role="listbox" id={id} ref={list} aria-label={label+"列表"}>
-        {options.map((m,i)=><button role="option" tabIndex={-1} aria-selected={m===value} key={m} id={id+"-"+i}
-          className={index===i?"chosen":""} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(m)}>
-          {m}{value===m&&<Check/>}</button>)}
+    {open&&<OptionList label={chat?"对话模型":"图像模型"} options={options} value={value} choose={choose} close={close} loading={loading}/>}
+    {!locked&&<>
+      {id&&!valid&&<small role="alert">模型 ID 不能包含空白字符。</small>}
+      <div className="catalog">
+        {saved.map(m=><span className={id===m?"current":""} key={m}>
+          <button title={"设为默认 · "+m} aria-pressed={id===m} onClick={()=>select(m)}>
+            {id===m&&<Check/>}<span>{m}</span></button>
+          <button aria-label={"移除 "+m} onClick={()=>{
+            list(saved.filter(n=>n!==m))
+            if(m===id)select(chat?saved.find(n=>n!==m)||"":"")
+          }}><X/></button>
+        </span>)}
+        {valid&&!saved.includes(id)&&<button className="accent" onClick={()=>choose(id)}><Plus/>加入列表</button>}
+        {!chat&&id&&<button onClick={()=>select("")}>清除默认</button>}
       </div>
-      {!options.length&&<small>{loading?"正在获取模型…":query?"未找到匹配的模型":"可在上方手动填写模型 ID"}</small>}
-    </div>}
+    </>}
   </div>
 }
 
-export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
+export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>ReactNode}){
   const [s,config]=useState<Settings>()
+  const initial=useRef<Settings|undefined>(undefined)
+  const [retry,retryAction]=useState("")
+  const [guide,guideOn]=useState(true)
+  const [first,firstRun]=useState(false)
+  function receive(data:Settings){initial.current=data;config(data)}
+  function changes(data:Settings){
+    const diff=(before:string[],after:string[])=>({
+      add:after.filter(v=>!before.includes(v)),remove:before.filter(v=>!after.includes(v))
+    })
+    return {chat:diff(initial.current!.chats,data.chats),image:diff(initial.current!.images,data.images)}
+  }
   const [pending,wait]=useState("")
   const [message,say]=useState("")
   const [error,warn]=useState("")
@@ -114,7 +123,7 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
   const [update,version]=useState<Update>({state:"idle"})
   const [progress,tick]=useState<Record<string,string>>({})
   async function run(label:string,fn:()=>Promise<void>){
-    wait(label);warn("");say("")
+    wait(label);retryAction(label);warn("");say("")
     try{await fn()}catch(e){warn((e as Error).message);show(true)}finally{wait("")}
   }
   async function install(step:Stage){
@@ -127,7 +136,7 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
   }
   const reload=()=>run("检查本机配置",async()=>{
     const data=await call<Settings>("status")
-    config(data)
+    receive(data)
     if(data.office)tick(p=>({...p,office:"就绪"}))
     if(data.chat&&data.sources.openrouter){
       await call("start")
@@ -152,37 +161,39 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
     }else if(name==="测试连接"){
       await call("test",{openrouter:key});say("OpenRouter 已验证此密钥。")
     }else if(name==="保存"){
-      const value=await call<Settings>("save",{openrouter:key,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns})
-      config(value);input("");setExa("");reset(false)
+      const value=await call<Settings>("save",{openrouter:key,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!)})
+      receive(value);input("");setExa("");reset(false)
       if(started){location.reload();return}
-      ready(true);show(false);if(value.runtime!=="开发环境")void background()
+      firstRun(guide);ready(true);show(false);if(value.runtime!=="开发环境")void background()
     }else version(await call(name))
   })
   return <>
-    {started&&children(settings)}
+    {started&&<div className="app-content" inert={visible}>{children(settings,first)}</div>}
     {started&&!visible&&(update.state==="ready"||Object.values(progress).includes("需修复")||(!s?.office&&!progress.office))&&
       <button className="health" onClick={()=>{settings();tab("运行环境")}}>{update.state==="ready"?"更新已就绪":"检查运行环境"} <ChevronRight/></button>}
     {(!started||visible)&&<div className="setup"><section>
       <div className="setup-side"><div className="brand"><span><Boxes/></span>Agent Cook</div>
         <h2>{started?"工作台设置":"开始使用"}</h2>
         {["模型与密钥","运行环境"].map(t=><button key={t} className={view===t?"chosen":""} onClick={()=>tab(t)}>{t}</button>)}
+        {!started&&<ol className="setup-path"><li>连接账号，选择模型</li><li>选择想体验的功能</li><li>跟随指引创建任务</li></ol>}
         <small>{s?.runtime} {s?.version&&" · v"+s.version}</small>
       </div>
       <div className="setup-content">
         {!s?<><h2>{pending||"检查运行环境"}</h2><p>正在查找本机的 Agent Cook 配置。</p></>:
           view==="模型与密钥"?<>
             <h2>{started?"模型与密钥":"连接 OpenRouter"}</h2>
-            <p>任务在本机执行。模型请求会发送到 OpenRouter。</p>
+            <p>任务在本机执行。对话和生图共用 OpenRouter 密钥。</p>
             <label>OpenRouter API Key <small>{text("openrouter")}</small>
               <input type="password" autoComplete="off" value={key} disabled={locked("openrouter")} placeholder={s.sources.openrouter?"已配置，留空保留":"粘贴密钥或使用浏览器授权"} onChange={e=>input(e.target.value)}/></label>
             <div className="row">
               <button className="accent" disabled={!!pending||locked("openrouter")} onClick={()=>action("浏览器授权")}>浏览器授权 <ArrowUpRight/></button>
               <button disabled={!!pending} onClick={()=>action("测试连接")}>测试连接</button>
             </div>
+            <div className="catalog-head"><strong>可用模型</strong><small>选中即为默认。可添加多个模型，发送前随时切换。</small></div>
             <ModelPicker kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key}
-              select={chat=>config({...s,chat})}/>
+              select={chat=>config(old=>({...old!,chat}))} list={chats=>config(old=>({...old!,chats}))}/>
             <ModelPicker kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={key}
-              select={image=>config({...s,image})}/>
+              select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>
             <details><summary>网页搜索和轮次设置</summary>
               <label>Exa API Key（可选）<small>{text("exa")}</small>
                 <input type="password" autoComplete="off" disabled={clear||locked("exa")} value={exa} onChange={e=>setExa(e.target.value)} placeholder="用于网页搜索和抓取"/></label>
@@ -204,10 +215,11 @@ export function Desktop({children}:{children:(settings:()=>void)=>ReactNode}){
           </>}
         {pending&&<div><LoaderCircle className="spin"/> {pending}…</div>}
         {message&&<p role="status">{message}</p>}
-        {error&&<div role="alert">{error}<button onClick={reload} disabled={!!pending}>重试</button></div>}
-        <div className="row">
-          {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);call<Settings>("status").then(config).catch(()=>{})}}>返回工作台</button>}
-          {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||(!key&&!s.sources.openrouter)} onClick={()=>action("保存")}>
+        {error&&<div role="alert">{error}<button onClick={()=>retry==="检查本机配置"?reload():action(retry)} disabled={!!pending}>重试</button></div>}
+        <div className="row setup-actions">
+          {!started&&s&&view==="模型与密钥"&&<label><input type="checkbox" checked={guide} onChange={e=>guideOn(e.target.checked)}/>进入后开启新手引导</label>}
+          {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);call<Settings>("status").then(receive).catch(()=>{})}}>返回工作台</button>}
+          {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources.openrouter)} onClick={()=>action("保存")}>
             {started?"保存并重载工作台":"进入工作台"}<ChevronRight/></button>}
         </div>
       </div>
