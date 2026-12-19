@@ -79,6 +79,7 @@ class DesktopPublishLogin(unittest.IsolatedAsyncioTestCase):
         self.tickets = {"prior": True}
         self.account = "a" * 32
         self.fail_check = False
+        self.actor = "owner"
         self.calls = []
 
         def fake(request):
@@ -89,7 +90,7 @@ class DesktopPublishLogin(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(401)
             if request.url.host == "api.github.com":
                 repo = {"full_name": "owner/site", "permissions": {"push": True}}
-                data = {"/user": {"login": "owner"}, "/user/repos": [repo, {"archived": True}],
+                data = {"/user": {"login": self.actor}, "/user/repos": [repo, {"archived": True}],
                         "/repos/owner/site": repo}[request.url.path]
             else:
                 self.assertEqual(request.url.host, "api.cloudflare.com")
@@ -107,6 +108,7 @@ class DesktopPublishLogin(unittest.IsolatedAsyncioTestCase):
                                                   return_value=login.Session("opaque", "private-grant")))
 
     async def start(self, provider):
+        self.grant.return_value = login.Session("opaque", "owner" if provider == "github" else "private-grant")
         response = await self.client.post("oauth/" + provider)
         key = response.json()["attempt"]
         await self.connections.pending.task
@@ -140,6 +142,22 @@ class DesktopPublishLogin(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["gallery"])
         self.assertFalse((await self.client.delete("connections/cloudflare")).json()["cloud"])
         self.assertFalse(self.store)
+
+    async def test_changed_github_identity_does_not_replace_or_publish(self):
+        from fastapi import HTTPException
+
+        key, _ = await self.start("github")
+        args = {"attempt": key, "destination": "owner/site"}
+        self.actor = "another"
+        self.assertEqual((await self.client.put("connections/github", json=args)).status_code, 409)
+        self.assertNotIn("github_grant", self.desktop.data)
+        self.actor = "owner"
+        self.assertEqual((await self.client.put("connections/github", json=args)).status_code, 200)
+        self.actor = "another"
+        with self.assertRaises(HTTPException) as failure:
+            await self.connections.resolve(self.connections.target(), True)
+        self.assertEqual(failure.exception.status_code, 409)
+        self.assertEqual(self.desktop.data["github_grant"], "owner")
 
     async def test_cancel_expiry_and_failed_replacement_keep_existing_connection(self):
         path = "connections/github"

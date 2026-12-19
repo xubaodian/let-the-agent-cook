@@ -155,7 +155,15 @@ class Connections:
             session = await login.authorize(provider, profile=grant)
         except Exception:
             raise HTTPException(409, "授权已失效，请重新连接 " + provider + "。") from None
-        if session.profile != grant:
+        if provider == "github":
+            # A changed or replaced CLI credential must never silently change the publishing identity.
+            try:
+                actor = (await self.get(GH + "/user", session.token))["login"]
+            except (httpx.HTTPError, ValueError, TypeError, KeyError):
+                raise HTTPException(409, "无法验证 GitHub 账号，请检查网络或重新连接。") from None
+            if actor.casefold() != grant.casefold():
+                raise HTTPException(409, "GitHub 登录账号与绑定不一致，请重新授权。")
+        elif session.profile != grant:
             self.desktop.update(**{key: session.profile})
         return session.token
 
@@ -217,6 +225,8 @@ class Connections:
                     raise HTTPException(422, str(exc) if type(exc) is ValueError else "检查连接失败，请稍后重试。") from None
                 if body.attempt:
                     self.require(body.attempt)
+                    if provider == "github" and label.casefold() != profile.casefold():
+                        raise HTTPException(409, "GitHub 登录账号与授权不一致，请重新授权。")
                 self.desktop.update(**{dest: body.destination, token_key: None if profile else token,
                                        provider + "_grant": profile, provider + "_label": label})
                 self.stop()
