@@ -11,6 +11,7 @@ import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
 import {active, api, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
+import {PublishConnections} from "./PublishConnections"
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
 import {SearchSelect,modelOptions} from "./Select"
@@ -307,11 +308,13 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
       <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
     </Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
+    {modal==="publishing"&&desktop&&<Dialog title="发布与部署" close={()=>show("")}><PublishConnections/></Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
       {pickers(false)}
       <p>以上选择用于当前任务。{settings?"可在模型设置里修改列表和默认值。":"可用模型由服务端提供。"}</p>
       {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
+      {desktop&&<button onClick={()=>show("publishing")}><Settings2/>发布与部署<ChevronRight/></button>}
       {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
       {features?.extensions?<button onClick={()=>show("extensions")}><Puzzle/>管理扩展</button>:(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
       <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>

@@ -1,0 +1,28 @@
+dialog:has(.publish-connections){width:min(545px,94vw)}
+.publish-connections,.binding,.approve{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.publish-connections p{margin:0}
+.publish-connections small{font-size:13px;line-height:1.6;color:var(--muted)}
+.binding{border:1px solid var(--line);border-radius:14px;padding:18px;gap:12px;overflow-wrap:anywhere}
+.binding-head,.binding-ok,.binding-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.binding-head>span:first-child{display:grid;place-items:center;width:37px;height:37px;border-radius:11px}
+.binding-head .git{background:var(--paper);color:var(--ink)}
+.binding-head .workers{background:#fff1df;color:#ae5207}
+.binding-head>span:first-child svg{width:21px;height:21px}
+.binding-head>div,.binding-target{display:grid;gap:2px}
+.binding-head>div{flex:1;min-width:155px}
+.binding-head strong{font-size:15px}
+.binding-head button{font-size:13px;padding:8px 12px;gap:5px}
+.binding-head .binding-ok{color:var(--accent);font-size:13px;gap:4px}
+.binding-target,.approve,.publish-connections p[role]{padding:12px;background:var(--paper);border-radius:10px}
+.binding-note{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:10px}
+.binding-note button,.binding-tools button{font-size:13px;color:var(--accent);padding:5px;flex:none;gap:5px}
+.binding-tools{gap:4px}
+.binding-tools button:hover,.binding-note button:hover{background:var(--tint)}
+.binding-tools code{font-size:19px;letter-spacing:.08em}
+.binding .row>.solid{padding-inline:16px;margin-left:auto}
+.publish-connections p[role=alert]{color:var(--danger);background:var(--warning)}
+.publish-connections p[role=status]{color:var(--accent);background:var(--tint)}
+.publish-connections .approve [role=status] svg{animation:connecting 1.6s linear infinite}
+@keyframes connecting{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.publish-connections .approve [role=status] svg{animation:none}}
+@media(max-width:465px){.binding-note{display:grid;gap:4px}.binding-note button{justify-self:start}}

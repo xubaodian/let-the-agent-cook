@@ -1,7 +1,6 @@
 """Preview a frozen delivery locally, then publish once with explicit host approval."""
 import asyncio
 import base64
-import os
 from dataclasses import dataclass, replace
 from secrets import token_urlsafe
 from time import monotonic
@@ -17,6 +16,7 @@ from agent_cook.publishing.service import Publisher, Target
 from agent_cook.sandbox.interface import SandboxError
 from agent_cook.sandbox.limits import MAX_FILE_BYTES
 from agent_cook.server.desktop_connections import credential
+from agent_cook.server.publish_connections import Connections
 
 
 class Settings(BaseModel):
@@ -60,25 +60,14 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
     lock = asyncio.Lock()
     renderers = asyncio.Semaphore(2)
 
-    def target():
-        return Target.load(desktop.data if desktop else None)
-
-    def editable():
-        return desktop is not None and not any(os.getenv("AGENT_COOK_PUBLISH_" + key)
-                                               for key in ("TOKEN", "ACCOUNT", "REPO", "GITHUB"))
-
-    @app.get("/v1/publications/settings")
-    async def status():
-        value = target()
-        return {"account": value.account, "repo": value.repo, "cloud": bool(value.token and value.account),
-                "gallery": bool(value.github and value.repo), "editable": editable(),
-                "temporary": bool(desktop and not desktop.persisted and desktop.data.get("publish_token"))}
+    connections = Connections(desktop, tickets, lock, transport)
+    connections.mount(app)
+    target = connections.target
 
     if desktop:
         @app.put("/v1/publications/settings")
         async def configure(body: Settings):
-            if not editable():
-                raise HTTPException(409, "当前使用环境变量管理发布连接。")
+            connections.guard()
             prior = target()
             value = Target(body.account, credential(body.token) if body.token else
                            (prior.token if body.account == prior.account else ""),
@@ -88,18 +77,25 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
                 value.validate(bool(body.repo))
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
-            desktop.update(publish_account=value.account, publish_token=value.token,
+            if lock.locked():
+                raise HTTPException(409, "正在验证或发布，请稍后重试。")
+            connections.stop()
+            desktop.update(github_grant=None, cloudflare_grant=None, github_label=None, cloudflare_label=None,
+                           publish_account=value.account, publish_token=value.token,
                            publish_repo=value.repo, publish_github=value.github if body.repo else "")
             tickets.clear()
-            return await status()
+            return connections.status()
 
         @app.delete("/v1/publications/settings")
         async def disconnect():
-            if not editable():
-                raise HTTPException(409, "当前使用环境变量管理发布连接。")
-            desktop.update(publish_account=None, publish_token=None, publish_repo=None, publish_github=None)
+            connections.guard()
+            if lock.locked():
+                raise HTTPException(409, "正在验证或发布，请稍后重试。")
+            connections.stop()
+            desktop.update(github_grant=None, cloudflare_grant=None, github_label=None, cloudflare_label=None,
+                           publish_account=None, publish_token=None, publish_repo=None, publish_github=None)
             tickets.clear()
-            return await status()
+            return connections.status()
 
     @app.post("/v1/publications/preview")
     async def preview(body: Preview):
@@ -169,7 +165,8 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
             try:
                 if body.revision != draft.work.revision(body.original) or (body.listing and body.remove):
                     raise ValueError("内容或发布范围与预览不匹配。")
-                return await publisher.publish(draft.target, draft.work, expected=draft.current,
+                resolved = await connections.resolve(draft.target, body.listing or body.remove)
+                return await publisher.publish(resolved, draft.work, expected=draft.current,
                                                original=body.original, listing=body.listing, remove=body.remove)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None

@@ -4,7 +4,7 @@ import {Check, CloudUpload, Copy, ExternalLink, Settings2, X} from "lucide-react
 import {api, type Asset} from "./api"
 import "./publish.css"
 
-type Settings={account:string;repo:string;cloud:boolean;gallery:boolean;editable:boolean;temporary:boolean}
+import {PublishConnections,type Settings} from "./PublishConnections"
 type Version={revision:string;title:string;created:string;original:number}
 type Draft={
   slug:string;title:string;summary:string;kind:"website"|"game"|"slides";ticket:string;cover:string;
@@ -78,30 +78,10 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
       {editable&&!config&&!receipt&&<button disabled={!!busy} aria-label="发布连接" onClick={()=>{reset();configure(true)}}><Settings2/></button>}
       <button disabled={!!busy} aria-label="关闭发布" onClick={close}><X/></button>
     </header>
-    {settings&&config&&editable?<form onSubmit={e=>{
-      e.preventDefault()
-      const fields=new FormData(e.currentTarget)
-      void perform("正在保存…",async()=>{
-        const saved=await api<Settings>(root+"settings",{account:fields.get("account"),repo:fields.get("repo"),
-          token:fields.get("token")||null,github:fields.get("github")||null},"PUT")
-        setSettings(saved);configure(false)
-      })
-    }}>
-      <strong>Cloudflare Workers</strong>
-      <label>Account ID<input name="account" required pattern="[0-9a-fA-F]{32}" defaultValue={settings.account}/></label>
-      <label>Workers 编辑令牌<input name="token" autoComplete="off" type="password" required={!settings.cloud} placeholder={settings.cloud?"留空保留当前令牌":"仅授权目标账号"}/></label>
-      <strong>作品展 · 可选</strong>
-      <label>GitHub 仓库<input name="repo" defaultValue={settings.repo} placeholder="owner/repository"/></label>
-      <label>仓库发布令牌<input autoComplete="off" type="password" name="github" placeholder={settings.gallery?"留空保留当前令牌":"仅授权内容和 PR 读写"}/></label>
-      <small>凭据优先保存在系统凭据库，仅由本机发布服务使用。更换账号或仓库时请重新填写对应令牌。</small>
-      <div className="row">
-        <button type="button" disabled={!!busy} onClick={()=>configure(false)}>返回</button>
-        {settings.cloud&&<button type="button" disabled={!!busy} onClick={()=>void perform("正在断开…",async()=>{
-          setSettings(await api<Settings>(root+"settings",{},"DELETE"));configure(false)
-        })}>断开发布连接</button>}
-        <button className="solid" disabled={!!busy}>保存连接</button>
-      </div>
-    </form>:receipt?<section>
+    {settings&&config&&editable?<div>
+      <PublishConnections changed={setSettings}/>
+      <button className="accent" onClick={()=>configure(false)}>返回发布</button>
+    </div>:receipt?<section>
       <h3>{messages[receipt.status]}</h3>
       <div className="pub-link"><a target="_blank" rel="noreferrer" href={receipt.url}>{receipt.url}</a>
         <button aria-label="复制作品链接" onClick={()=>navigator.clipboard.writeText(receipt.url).then(()=>copy(true)).catch(()=>fail("请手动复制链接。"))}>{copied?<Check/>:<Copy/>}</button>
@@ -150,7 +130,7 @@ function PublishDialog({file,close}:{file:Asset;close:()=>void}){
           catch(e){reset();throw e}
         })}>{scope}</button></div>
     </section>:null}
-    {settings?.temporary&&<small>系统凭据库不可用，本次连接仅在当前进程有效。</small>}
+    {!config&&settings?.temporary&&<small>系统凭据库不可用，本次连接仅在当前进程有效。</small>}
     {busy&&<p role="status">{busy}</p>}
     {error&&<p role="alert">{error}</p>}
   </dialog>

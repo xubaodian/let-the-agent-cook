@@ -53,3 +53,7 @@ with tempfile.TemporaryDirectory(prefix="Cook first launch ") as folder:
     finally:
         process.terminate()
         process.wait(timeout=20)
+
+# Pin and verify both providers' official login tools in the desktop payload.
+from oauth_tools import stage
+stage(destination / "oauth")

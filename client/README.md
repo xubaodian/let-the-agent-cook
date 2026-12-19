@@ -36,7 +36,9 @@ codesign --verify --deep --strict --verbose=2 "/Applications/Agent Cook Desktop.
 
 ## 发布作品
 
-在含此功能的客户端中，已完成任务的 HTML、PPTX 和 .publish.zip 交付卡提供「发布」。可先在本地检查封面、公开文件和目标，再确认上线。作品公开访问、原件下载和提交作品展收录 PR 分开选择。参阅[连接配置、回滚与下架](../agent/docs/publishing.md)。
+在「设置与连接 → 发布与部署」点击连接 Cloudflare 或 GitHub，浏览器授权后选择目标。两项可以独立配置。开发环境可用 `python oauth_tools.py` 准备与安装包相同的官方登录工具，运行前需已安装 Node.js 24 与 npm。不要将生成的 engine/ 提交到仓库。
+
+已完成任务的 HTML、PPTX 和 .publish.zip 交付卡提供「发布」。可先在本地检查封面、公开文件和目标，再确认上线。作品公开访问、原件下载和提交作品展收录 PR 分开选择。参阅[连接配置、回滚与下架](../agent/docs/publishing.md)。
 
 ## 开发者从源码启动
 
