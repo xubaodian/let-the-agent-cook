@@ -6,6 +6,7 @@ from jsonschema import Draft202012Validator, ValidationError
 
 _MODEL_ID = {"type": "string", "minLength": 1, "not": {"pattern": r"\s"}}
 MODEL_APIS = ("chat_completions", "responses")
+REASONING_EFFORTS = ("low", "medium", "high", "xhigh")
 _CHOICES = {
     "type": "object",
     "required": ["available"],
@@ -24,6 +25,10 @@ _CATALOG = Draft202012Validator({
             "type": "object", "propertyNames": _MODEL_ID,
             "additionalProperties": {"enum": list(MODEL_APIS)},
         },
+        "chat_efforts": {
+            "type": "object", "propertyNames": _MODEL_ID,
+            "additionalProperties": {"enum": list(REASONING_EFFORTS)},
+        },
     },
     "additionalProperties": False,
 })
@@ -40,6 +45,7 @@ class ModelCatalog:
     chat: ModelChoices = ModelChoices()
     image: ModelChoices = ModelChoices()
     chat_apis: dict[str, str] = field(default_factory=dict)
+    chat_efforts: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> "ModelCatalog":
@@ -69,4 +75,7 @@ class ModelCatalog:
         apis = data.get("chat_apis", {})
         if missing := apis.keys() - set(groups["chat"].available):
             raise ValueError(f"Add {', '.join(sorted(missing))} to chat.available before selecting their API.")
-        return cls(**groups, chat_apis=apis)
+        efforts = data.get("chat_efforts", {})
+        if missing := efforts.keys() - set(groups["chat"].available):
+            raise ValueError(f"Add {', '.join(sorted(missing))} to chat.available before selecting reasoning effort.")
+        return cls(**groups, chat_apis=apis, chat_efforts=efforts)

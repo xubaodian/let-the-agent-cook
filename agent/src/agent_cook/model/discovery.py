@@ -1,10 +1,11 @@
 """Model discovery for the desktop settings. Never return response bodies or keys on errors."""
 import httpx
 
+from agent_cook.model.catalog import REASONING_EFFORTS
 from agent_cook.model.openrouter import OPENROUTER_BASE_URL
 
 
-def _ids(payload, kind):
+def _ids(payload, kind, efforts=None):
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list):
         raise ValueError("OpenRouter 模型列表格式异常，请重试。")
@@ -24,10 +25,16 @@ def _ids(payload, kind):
         if kind == "chat" and (not isinstance(params, (list, dict)) or "tools" not in params):
             continue
         found.add(name)
+        if kind == "chat" and efforts is not None:
+            # OpenRouter distinguishes null (any effort) from omitted (no selector).
+            reasoning = model.get("reasoning")
+            levels = reasoning.get("supported_efforts", []) if isinstance(reasoning, dict) else []
+            efforts[name] = [level for level in REASONING_EFFORTS
+                             if levels is None or (isinstance(levels, list) and level in levels)]
     return sorted(found)
 
 
-def discover(kind: str, key: str | None) -> list[str]:
+def discover(kind: str, key: str | None, *, efforts: dict[str, list[str]] | None = None) -> list[str]:
     if kind == "chat":
         paths = ["/models?output_modalities=text&supported_parameters=tools"]
     elif kind == "image":
@@ -51,7 +58,7 @@ def discover(kind: str, key: str | None) -> list[str]:
                 continue
             raise ValueError(f"OpenRouter 获取模型失败（HTTP {response.status_code}），请重试。")
         try:
-            models = _ids(response.json(), kind)
+            models = _ids(response.json(), kind, efforts)
         except ValueError:
             if path != paths[-1]:
                 continue

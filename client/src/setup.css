@@ -42,3 +42,15 @@
 .setup .option-list [role=listbox]{max-height:155px}
 .setup .stage b{white-space:normal}
 @media(max-width:670px){.setup-path{display:none}.setup-side{flex-wrap:wrap;gap:3px}.setup-actions{padding:12px 18px}.setup-actions label{width:100%}}
+.default-effort{display:grid;gap:7px;font-size:13px}
+.default-effort [role=group]{display:flex;flex-wrap:wrap;gap:3px;background:var(--paper);border:1px solid var(--line);padding:3px;border-radius:11px}
+.default-effort button{flex:1 1 auto;white-space:nowrap;justify-content:center;padding:7px 10px;color:var(--muted)}
+.default-effort button[aria-pressed=true]{background:var(--surface);color:var(--accent);font-weight:600;box-shadow:0 1px 4px #1426201a}
+.default-effort button[aria-pressed=false]:hover{background:var(--tint);color:var(--accent)}
+.effort-control{min-width:0;position:relative;display:flex;align-items:center}
+.effort-control svg{position:absolute;left:10px;width:15px;color:var(--accent);pointer-events:none}
+.effort-control select{padding-left:32px;width:100%}
+.quick-models>.select-field.turn-effort{flex:0 0 auto}
+.quick-models .effort-control select{padding:0 5px 0 28px;font-size:12px;height:33px;max-width:100%;background:var(--paper);border:1px solid transparent;field-sizing:content;width:auto}
+.quick-models .effort-control select:hover:not(:disabled){border-color:var(--field)}
+.effort-control select:disabled{color:var(--muted);cursor:default}

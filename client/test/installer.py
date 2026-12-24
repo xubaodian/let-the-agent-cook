@@ -42,6 +42,8 @@ def check(root, binary="agent-cook"):
                'refresh_token = "offline-refresh"\nscopes = ["account:read", "workers_scripts:write"]\n')
     if asyncio.run(authorize("cloudflare", profile=profile)).token != "offline-test":
         raise RuntimeError("Wrangler did not restore the isolated login")
+    if not isinstance(status.get("chatEfforts"), dict):
+        raise RuntimeError("Desktop engine is missing reasoning effort support")
     if status.get("protocol") != 1 or status.get("ready") != "port-v1":
         raise RuntimeError("Incompatible local engine")
 

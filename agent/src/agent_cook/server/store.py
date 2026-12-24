@@ -28,6 +28,7 @@ class Job:
     session_id: str | None = None
     extensions: dict | None = None
     planning: bool = False
+    reasoning_effort: str | None = None
 
 
 def _now() -> str:
@@ -132,6 +133,8 @@ class RunStore:
     def enqueue_in(db, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
+        if job.reasoning_effort is None:
+            request.pop("reasoning_effort")
         if not job.planning:
             request.pop("planning")
         if job.extensions is None:

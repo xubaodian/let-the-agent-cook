@@ -17,6 +17,7 @@ import {SearchSelect,modelOptions} from "./Select"
 import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
 import {Desktop,desktop} from "./Setup"
+import {TurnEffort,effortOptions,type Reasoning} from "./Reasoning"
 
 import {Workflow} from "lucide-react"
 import {Workflows} from "./Workflows"
@@ -27,14 +28,17 @@ function Dialog({title,close,children}:{title:string;close:()=>void;children:Rea
   return <dialog aria-label={title} ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
     <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
 }
-function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
+function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reasoning?:Reasoning}){
   const [models,setModels]=useState<Models>()
   const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
   const inbox=useInbox(!!models,()=>show(current=>current||"inbox"))
   const unread=inbox.items.filter(i=>!i.seen).length
   const [features,configure]=useState<Features>()
   const [connecting,dial]=useState(false)
-  const [model,choose]=useState("")
+  const [model,setModel]=useState("")
+  const [override,setOverride]=useState<string>()
+  function choose(id:string){setModel(id);setOverride(undefined)}
+  const effort=reasoning&&effortOptions(model,reasoning.supported,override??reasoning.defaults[model])
   const [image,pickImage]=useState("")
   const [projects,listProjects]=useState<Project[]>([])
   const [threads,listThreads]=useState<Thread[]>([])
@@ -92,6 +96,7 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
   }
   function visit(key="",parent=""){
     current.current=key
+    setOverride(undefined)
     reviewTurn("")
     setExtensionDraft(undefined)
     if(models&&(!key||parent!==project)){
@@ -145,7 +150,8 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
           setExtensionDraft(undefined)
         }
-        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null}
+        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null,
+          ...(effort?{reasoning_effort:effort.value}:{})}
         const id=crypto.randomUUID()
         const started=await api<Run>("runs",turn,"POST",id).catch(e=>{
           if(e instanceof TypeError)return api<Run>("runs",turn,"POST",id)
@@ -186,6 +192,9 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
     <div className="select-field">{!compact&&"对话模型"}
       <SearchSelect label="对话模型" value={model} choose={choose} disabled={!!running||sending}
         options={modelOptions(models.chat.available)} icon={<MessageSquare/>}/></div>
+    {effort&&<div className="select-field turn-effort">{!compact&&"推理档位"}
+      <TurnEffort selection={effort} choose={setOverride} disabled={!!running||sending}/>
+      {!compact&&<small>{effort.hint}</small>}</div>}
     {!!models.image.available.length&&<div className="select-field">{!compact&&"图像模型"}
       <SearchSelect label="图像模型" value={image} choose={pickImage} disabled={!!running||sending} icon={<ImageIcon/>}
         options={[...(!models.image.default?[{value:"",label:"不使用图像模型"}]:[]),...modelOptions(models.image.available)]}/></div>}
@@ -341,4 +350,4 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
     </Dialog>}
   </div>
 }
-createRoot(document.getElementById("root")!).render(desktop?<Desktop>{(settings,guide)=><App settings={settings} guide={guide}/>}</Desktop>:<App/>)
+createRoot(document.getElementById("root")!).render(desktop?<Desktop>{(settings,guide,reasoning)=><App settings={settings} guide={guide} reasoning={reasoning}/>}</Desktop>:<App/>)

@@ -3,7 +3,7 @@ export type Thread = {directory?:string; revision?:number; id:string; name:strin
 export type Artifact = {id:string; path:string; media_type:string}
 export type Asset = Artifact & {run:string; name:string; version:number}
 export type PublicationRequest={action:"publish"|"gallery";title:string;slug:string;artifact?:string;existing?:boolean;url?:string}
-export type Run = {publication?:PublicationRequest;receipt?:import("./Publish").Receipt;planning?:boolean;origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
+export type Run = {reasoning_effort?:string;publication?:PublicationRequest;receipt?:import("./Publish").Receipt;planning?:boolean;origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
 export type PlanStep={id:string;owner:string;task:string;status:"waiting"|"blocked"|"queued"|"ready"|"running"|"done"|"cancelled"|"failed";after:string[];attempts:number;result:string;files:string[]}
 export type Log = {seq:number; run_id?:string; type:string; parent_run_id?:string; timestamp:string; data:{
   steps?:PlanStep[]; remaining?:number; verified?:string; from?:string; to?:string; name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
