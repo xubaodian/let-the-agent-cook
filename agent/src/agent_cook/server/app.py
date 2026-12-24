@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_cook.core.types import AgentRunError, RunResult
 from agent_cook.events.control import RunControl
+from agent_cook.model.catalog import REASONING_EFFORTS
 from agent_cook.server.automations import Scheduler
 from agent_cook.server import extensions as extension_api
 from agent_cook.server.personal import Personal
@@ -45,6 +46,7 @@ class Submission(BaseModel):
     image_model: str | None = None
     extensions: extension_api.Choice | None = None
     planning: bool = False
+    reasoning_effort: str | None = None
 
 
 class RunQueue:
@@ -261,6 +263,8 @@ def create_app(
             raise HTTPException(422, "This service needs a workspace backend to run with attachments.")
         if body.model is not None and body.model not in chat_models:
             raise HTTPException(422, "Select a chat model from /v1/models.")
+        if body.reasoning_effort not in (None, "default", *REASONING_EFFORTS):
+            raise HTTPException(422, "请选择有效的推理档位。")
         if body.image_model is not None and body.image_model not in image_models:
             raise HTTPException(422, "Select an image model from /v1/models.")
         chosen = None
@@ -280,6 +284,7 @@ def create_app(
         job = Job(
             uuid4().hex, body.task, tuple(body.file_ids), body.model or chat_default,
             body.image_model or (image_default if workspace else None), body.session_id, chosen, body.planning,
+            reasoning_effort=body.reasoning_effort,
         )
         try:
             if store.local and job.session_id:

@@ -5,6 +5,7 @@ import unittest
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from agent_cook.cli import main
@@ -37,7 +38,8 @@ class ServerConfigTest(unittest.TestCase):
             root = Path(directory)
             (root / "agent-cook.json").write_text(json.dumps({
                 "api_keys": {"openrouter": "config-key", "exa": "config-exa-key"},
-                "models": {"chat": {"default": "config/chat", "available": ["config/chat"]}},
+                "models": {"chat": {"default": "config/chat", "available": ["config/chat"]},
+                           "chat_efforts": {"config/chat": "medium"}},
                 "server": {"token": "config-token", "host": "localhost", "port": 9456, "data_dir": "data"},
             }), encoding="utf-8")
             with (
@@ -57,6 +59,13 @@ class ServerConfigTest(unittest.TestCase):
                 asyncio.run(options["execute"](job, {}, None, root))
                 self.assertEqual(run.await_args.args[2], "config-key")
                 self.assertEqual(run.await_args.kwargs["exa_api_key"], "config-exa-key")
+                from dataclasses import replace
+                for choice, expected in [("high", "high"), ("default", None), (None, "medium")]:
+                    asyncio.run(options["execute"](replace(job, reasoning_effort=choice), {}, None, root))
+                    self.assertEqual(run.await_args.kwargs["model_efforts"].get(job.model), expected)
+                control = SimpleNamespace(restricted=True, instructions="", budget=1, workflow_file=None, history=None)
+                asyncio.run(options["execute"](job, {}, SimpleNamespace(control=control), root))
+                self.assertEqual(run.await_args.kwargs["model_efforts"], {})
 
 
 @unittest.skipUnless(find_spec("fastapi") and find_spec("httpx"), "Install the server and MCP extras.")
@@ -93,6 +102,9 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 upload = await client.post("/v1/files", params={"name": "sample.txt"}, content=b"sample", headers=AUTH)
                 self.assertEqual(upload.status_code, 201)
                 task = {"task": "Deliver this file.", "file_ids": [upload.json()["file_id"]], "model": "fixture/choice"}
+                invalid = await client.post("/v1/runs", json={**task, "reasoning_effort": "unknown"}, headers=AUTH)
+                self.assertEqual(invalid.status_code, 422)
+                task["reasoning_effort"] = "high"
                 headers = {**AUTH, "Idempotency-Key": "fixture-request"}
                 submitted = await client.post("/v1/runs", json=task, headers=headers)
                 self.assertEqual(submitted.status_code, 202)
@@ -117,6 +129,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(artifact.content, b"sample")
                 self.assertIn("attachment", artifact.headers["content-disposition"])
         self.assertEqual(len(executions), 1)
+        self.assertEqual(executions[0].reasoning_effort, "high")
 
     async def test_restart_keeps_queued_jobs_and_cancellation_releases_the_runner(self):
         from httpx import ASGITransport, AsyncClient

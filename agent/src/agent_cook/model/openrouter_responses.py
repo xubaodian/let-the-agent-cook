@@ -25,6 +25,7 @@ class OpenRouterResponsesModel:
         tools: Sequence[ToolDefinition],
         web_enabled: bool = False,
         on_text=None,
+        reasoning_effort: str | None = None,
     ) -> ModelTurn:
         request: dict[str, Any] = {
             "model": model,
@@ -33,6 +34,8 @@ class OpenRouterResponsesModel:
             "store": False,
             "include": ["reasoning.encrypted_content"],
         }
+        if reasoning_effort:
+            request["reasoning"] = {"effort": reasoning_effort}
         definitions = [
             {
                 "type": "function", "name": tool.name, "description": tool.description,

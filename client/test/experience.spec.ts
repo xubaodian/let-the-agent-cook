@@ -88,6 +88,34 @@ test("first launch saves both model lists, then guides the user to an editable t
   await expect.poll(()=>writes.find(r=>r.path==="runs")?.body).toMatchObject({model:"beta/chat",image_model:"art/image"})
 })
 
+test("reasoning defaults, supported choices, model switching and a per-turn override",async({page})=>{
+  await page.addInitScript(()=>{
+    window.cook={onLost:()=>()=>{},call:async input=>{
+      const args=input as Record<string,unknown>
+      if(args.action==="models"&&args.includeReasoning)return {
+        chats:["alpha/chat","beta/chat"],supportedEfforts:{"alpha/chat":["low","medium","high","xhigh"],"beta/chat":[]}}
+      return {runtime:"开发环境",office:true,sources:{openrouter:"configured"},chat:"alpha/chat",
+        chatEfforts:{"alpha/chat":"medium"},chats:["alpha/chat","beta/chat"],images:[],image:"",turns:300}
+    }}
+  })
+  const writes=await workspace(page,true)
+  const picker=page.getByRole("combobox",{name:"推理档位",exact:true})
+  await expect(picker).toHaveValue("medium")
+  await picker.selectOption("xhigh")
+  await button(page,"对话模型").click()
+  await page.getByRole("option",{name:"beta/chat"}).click()
+  await expect(picker).toBeDisabled()
+  await expect(picker.locator("option")).toHaveCount(1)
+  await button(page,"对话模型").click()
+  await page.getByRole("option",{name:"alpha/chat"}).click()
+  await expect(picker).toHaveValue("medium")
+  await picker.selectOption("high")
+  await page.locator(".input textarea").fill("做一个小游戏")
+  await shot(page,"reasoning")
+  await button(page,"发送").click()
+  await expect.poll(()=>writes.find(r=>r.path==="runs")?.body).toMatchObject({model:"alpha/chat",reasoning_effort:"high"})
+})
+
 test("plugin dependencies, explicit connection review and tool grants stay separate",async({page})=>{
   const writes=await workspace(page)
   await button(page,"扩展中心").click()

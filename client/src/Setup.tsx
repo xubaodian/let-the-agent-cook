@@ -1,9 +1,11 @@
 import {useEffect, useRef, useState, type ReactNode} from "react"
 import {ArrowUpRight, Boxes, Check, ChevronDown, ChevronRight, LoaderCircle, RotateCw, Plus, X} from "lucide-react"
 import {OptionList,modelOptions} from "./Select"
+import {DefaultEffort,effortOptions,type Efforts,type Reasoning,type Support} from "./Reasoning"
 import "./setup.css"
 
 type Settings={
+  chatEfforts?:Efforts
   path:string;workspace:string;runtime:string;version:string;office:boolean;chatLocked:boolean;imageLocked:boolean
   sources:Record<string,string|null>;chat:string;image:string;chats:string[];images:string[];turns:number
 }
@@ -28,10 +30,12 @@ function prepare(component:Stage){
   return preparing.get(component)!
 }
 
+type ModelList={chats?:string[];images?:string[];supportedEfforts?:Support}
 type PickerProps={
+  fetchChats?:()=>Promise<ModelList>
   kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; credential:string; select:(id:string)=>void;list:(ids:string[])=>void
 }
-function ModelPicker({kind,value,saved,locked,credential,select,list}:PickerProps){
+function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats}:PickerProps){
   const chat=kind==="chat"
   const label=chat?"对话模型":"图像模型（可选）"
   const title=chat?"获取可选模型":"获取可选图像模型"
@@ -48,7 +52,7 @@ function ModelPicker({kind,value,saved,locked,credential,select,list}:PickerProp
   async function refresh(){
     show();wait(true);warn("")
     try{
-      const data=await call<{chats?:string[];images?:string[]}>("models",{kind,openrouter:credential})
+      const data=fetchChats?await fetchChats():await call<ModelList>("models",{kind,openrouter:credential})
       const models=chat?data.chats:data.images
       if(!models?.length)throw Error("未找到可用模型，请稍后重试。")
       update(models)
@@ -98,9 +102,17 @@ function ModelPicker({kind,value,saved,locked,credential,select,list}:PickerProp
   </div>
 }
 
-export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>ReactNode}){
+export function Desktop({children}:{children:(settings:()=>void,guide:boolean,reasoning?:Reasoning)=>ReactNode}){
   const [s,config]=useState<Settings>()
   const initial=useRef<Settings|undefined>(undefined)
+  const [supported,setSupported]=useState<Support>({})
+  const generation=useRef(0)
+  async function fetchChats(credential=""){
+    const token=++generation.current
+    const data=await call<ModelList>("models",{kind:"chat",openrouter:credential,includeReasoning:true})
+    if(token===generation.current)setSupported(data.supportedEfforts||{})
+    return data
+  }
   const [retry,retryAction]=useState("")
   const [guide,guideOn]=useState(true)
   const [first,firstRun]=useState(false)
@@ -110,6 +122,14 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>
       add:after.filter(v=>!before.includes(v)),remove:before.filter(v=>!after.includes(v))
     })
     return {chat:diff(initial.current!.chats,data.chats),image:diff(initial.current!.images,data.images)}
+  }
+  function effortChanges(data:Settings){
+    if(data.chatLocked)return {}
+    const before=initial.current?.chatEfforts||{}
+    const after=data.chatEfforts||{}
+    const names=new Set([...data.chats,data.chat.trim()])
+    return Object.fromEntries(Object.entries(after).filter(([model,value])=>
+      names.has(model)&&value!==before[model]))
   }
   const [pending,wait]=useState("")
   const [message,say]=useState("")
@@ -141,6 +161,7 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>
     if(data.chat&&data.sources.openrouter){
       await call("start")
       ready(true);show(false)
+      if(data.chatEfforts)void fetchChats().catch(()=>{})
       if(data.runtime!=="开发环境")void background()
     }else show(true)
   })
@@ -161,14 +182,18 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>
     }else if(name==="测试连接"){
       await call("test",{openrouter:key});say("OpenRouter 已验证此密钥。")
     }else if(name==="保存"){
-      const value=await call<Settings>("save",{openrouter:key,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!)})
+      const value=await call<Settings>("save",{openrouter:key,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
       receive(value);input("");setExa("");reset(false)
       if(started){location.reload();return}
-      firstRun(guide);ready(true);show(false);if(value.runtime!=="开发环境")void background()
+      firstRun(guide);ready(true);show(false)
+      if(value.chatEfforts&&!Object.keys(supported).length)void fetchChats().catch(()=>{})
+      if(value.runtime!=="开发环境")void background()
     }else version(await call(name))
   })
+  const chatId=s?.chat.trim()||""
+  const defaults=initial.current?.chatEfforts
   return <>
-    {started&&<div className="app-content" inert={visible}>{children(settings,first)}</div>}
+    {started&&<div className="app-content" inert={visible}>{children(settings,first,defaults?{defaults,supported}:undefined)}</div>}
     {started&&!visible&&(update.state==="ready"||Object.values(progress).includes("需修复")||(!s?.office&&!progress.office))&&
       <button className="health" onClick={()=>{settings();tab("运行环境")}}>{update.state==="ready"?"更新已就绪":"检查运行环境"} <ChevronRight/></button>}
     {(!started||visible)&&<div className="setup"><section>
@@ -190,8 +215,10 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean)=>
               <button disabled={!!pending} onClick={()=>action("测试连接")}>测试连接</button>
             </div>
             <div className="catalog-head"><strong>可用模型</strong><small>选中即为默认。可添加多个模型，发送前随时切换。</small></div>
-            <ModelPicker kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key}
+            <ModelPicker kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key} fetchChats={()=>fetchChats(key)}
               select={chat=>config(old=>({...old!,chat}))} list={chats=>config(old=>({...old!,chats}))}/>
+            {s.chatEfforts&&chatId&&!s.chatLocked&&<DefaultEffort selection={effortOptions(chatId,supported,s.chatEfforts[chatId])}
+              choose={level=>config(old=>({...old!,chatEfforts:{...old!.chatEfforts,[chatId]:level}}))}/>}
             <ModelPicker kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={key}
               select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>
             <details><summary>网页搜索和轮次设置</summary>

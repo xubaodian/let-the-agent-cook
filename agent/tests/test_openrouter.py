@@ -36,6 +36,28 @@ def sdk_client(create):
 
 
 class OpenRouterTest(unittest.IsolatedAsyncioTestCase):
+    async def test_per_model_efforts_share_web_tools_and_do_not_leak_to_other_models(self):
+        from agent_cook.runner import _OpenRouterModels
+        chat = AsyncMock(return_value=response("done"))
+        responses = AsyncMock(return_value={"status": "completed", "output": []})
+        client = sdk_client(chat)
+        client.responses = SimpleNamespace(create=responses)
+        models = _OpenRouterModels(client, None, {"b": "responses", "c": "responses"},
+                                   {"a": "high", "b": "xhigh"})
+        tool = ToolDefinition("fixture", "Return a value.", {"type": "object"})
+        for model, expected in [("a", "high"), ("b", "xhigh"), ("c", None), ("d", None)]:
+            await models.next_turn(model=model, messages=(Message("user", "Go"),), tools=(tool,), web_enabled=True)
+            request = (responses if model in ("b", "c") else chat).call_args.kwargs
+            extra = request["extra_body"]
+            self.assertTrue(extra["provider"]["require_parameters"])
+            self.assertEqual(extra["tools"][1]["type"], "openrouter:web_search")
+            options = request if model in ("b", "c") else extra
+            if expected:
+                self.assertEqual(options["reasoning"], {"effort": expected})
+            else:
+                self.assertNotIn("reasoning", options)
+            self.assertNotIn("reasoning_effort", request)
+
     async def test_tool_ids_and_provider_continuation_data_round_trip(self):
         call = SimpleNamespace(
             id="call-1", type="function", function=SimpleNamespace(name="fixture", arguments='{}')

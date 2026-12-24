@@ -101,6 +101,7 @@ class AgentConfig:
         self, *, keys: dict[str, str] | None = None, model: str | None = None, catalog: ModelCatalog,
         image_model: str | None = None, secure: bool = False, max_turns: int | None = None,
         model_changes: dict[str, dict[str, list[str]]] | None = None,
+        effort_changes: dict[str, str] | None = None,
     ) -> "AgentConfig":
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -130,6 +131,7 @@ class AgentConfig:
                     if group == "chat":
                         for name in removed:
                             models.get("chat_apis", {}).pop(name, None)
+                            models.get("chat_efforts", {}).pop(name, None)
             if image_model is not None:
                 models = data.setdefault("models", _catalog_data(catalog))
                 images = models.setdefault("image", {"available": []})
@@ -143,6 +145,16 @@ class AgentConfig:
                 if model not in chat["available"]:
                     chat["available"].append(model)
                 chat["default"] = model
+            if effort_changes:
+                models = data.setdefault("models", _catalog_data(catalog))
+                efforts = models.setdefault("chat_efforts", {})
+                for name, value in effort_changes.items():
+                    if value == "default":
+                        efforts.pop(name, None)
+                    else:
+                        efforts[name] = value
+            if "models" in data and not data["models"].get("chat_efforts"):
+                data["models"].pop("chat_efforts", None)
             self._parse(path, data)
             previous = dict(data.get("credential_ids", {}))
             created = []
@@ -165,7 +177,7 @@ class AgentConfig:
                         data.get("credential_ids", {}).pop(provider, None)
                     data.setdefault("api_keys", {})[provider] = None if ref else key
                 updated = self._parse(path, data)
-                if not exists or keys or model_changes or any(x is not None for x in (model, image_model, max_turns)):
+                if not exists or keys or model_changes or effort_changes or any(x is not None for x in (model, image_model, max_turns)):
                     _write_private_json(path, data)
             except Exception:
                 for ref in created:

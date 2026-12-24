@@ -25,6 +25,7 @@ class OpenRouterModel:
         tools: Sequence[ToolDefinition],
         web_enabled: bool = False,
         on_text=None,
+        reasoning_effort: str | None = None,
     ) -> ModelTurn:
         request: dict[str, Any] = {
             "model": model,
@@ -44,6 +45,8 @@ class OpenRouterModel:
                 for tool in tools
             ]
             request["extra_body"] = {"provider": {"require_parameters": True}}
+        if reasoning_effort:
+            request.setdefault("extra_body", {})["reasoning"] = {"effort": reasoning_effort}
         if web_enabled:
             # The SDK's typed chat tools do not describe OpenRouter's hosted tool types.
             request.setdefault("extra_body", {})["tools"] = [

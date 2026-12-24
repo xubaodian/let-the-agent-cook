@@ -37,18 +37,23 @@ from agent_cook.tools.workspace import workspace_tools
 
 
 class _OpenRouterModels:
-    def __init__(self, client, override: str | None, apis: Mapping[str, str] | None) -> None:
+    def __init__(self, client, override: str | None, apis: Mapping[str, str] | None,
+                 efforts: Mapping[str, str] | None = None) -> None:
         self._chat = OpenRouterModel(client)
         self._responses = OpenRouterResponsesModel(client)
         self._override = override
         self._apis = apis or {}
+        self._efforts = efforts or {}
 
     async def next_turn(
         self, *, model: str, messages: Sequence[Message], tools: Sequence[ToolDefinition], web_enabled: bool = False, on_text=None,
     ) -> ModelTurn:
         api = self._override or self._apis.get(model, "chat_completions")
         adapter = self._responses if api == "responses" else self._chat
-        return await adapter.next_turn(model=model, messages=messages, tools=tools, web_enabled=web_enabled, **({'on_text': on_text} if on_text else {}))
+        return await adapter.next_turn(
+            model=model, messages=messages, tools=tools, web_enabled=web_enabled,
+            on_text=on_text, reasoning_effort=self._efforts.get(model),
+        )
 
 
 async def run_task(
@@ -62,6 +67,7 @@ async def run_task(
     artifact_dir: Path,
     model_api: str | None = None,
     model_apis: Mapping[str, str] | None = None,
+    model_efforts: Mapping[str, str] | None = None,
     image_model: str | None = None,
     skills: SkillCatalog | None = None,
     plugins: tuple[Plugin, ...] = (),
@@ -97,7 +103,7 @@ async def run_task(
         if events.control and events.control.restricted:
             return await run_agent(
                 replace(spec, require_submission=False, web_enabled=False, tool_names=()),
-                task, model=_OpenRouterModels(client, model_api, model_apis),
+                task, model=_OpenRouterModels(client, model_api, model_apis, model_efforts),
                 events=events, session=session,
             )
         registry = ToolRegistry()
@@ -174,7 +180,7 @@ async def run_task(
         return await run_agent(
             spec,
             task,
-            model=_OpenRouterModels(client, model_api, model_apis),
+            model=_OpenRouterModels(client, model_api, model_apis, model_efforts),
             tools=registry,
             sandbox_factory=factory,
             input_files=workspace_inputs,

@@ -24,6 +24,39 @@ class SetupTest(unittest.TestCase):
         self.setup = dict(action="save", openrouter="fixture-provider", exa="fixture-search",
                           chat="demo/chat", image="demo/img", turns=123)
 
+    def test_reasoning_options_follow_the_provider_and_preserve_the_existing_catalog(self):
+        import httpx
+        rows = [
+            {"id": "some", "reasoning": {"supported_efforts": ["high", "low", "none", "extra"]}},
+            {"id": "all", "reasoning": {"supported_efforts": None}},
+            {"id": "omitted", "reasoning": {"mandatory": True}},
+            {"id": "none"}, {"id": "invalid", "reasoning": {"supported_efforts": "high"}},
+        ]
+        for row in rows:
+            row["supported_parameters"] = ["tools", "reasoning"]
+        with patch("httpx.get", return_value=httpx.Response(200, json={"data": rows})):
+            data = dispatch(dict(action="models", kind="chat", includeReasoning=True))
+        self.assertEqual(data["supportedEfforts"], {
+            "some": ["low", "high"], "all": ["low", "medium", "high", "xhigh"],
+            "omitted": [], "none": [], "invalid": [],
+        })
+        self.assertEqual(sorted(data["supportedEfforts"]), data["chats"])
+
+    def test_reasoning_preferences_are_atomic_per_model_and_removed_with_the_model(self):
+        self.assertEqual(dispatch(self.setup)["chatEfforts"], {})
+        edits = {"chat": {"add": ["other"], "remove": []}}
+        efforts = {"demo/chat": "high", "other": "xhigh"}
+        dispatch({**self.setup, "modelChanges": edits, "effortChanges": efforts})
+        self.assertEqual(dispatch({"action": "status"})["chatEfforts"], efforts)
+        for invalid in ([], {"demo/chat": "max"}, {"nonexistent": "high"}):
+            with self.assertRaises(ValueError):
+                dispatch({**self.setup, "effortChanges": invalid})
+            self.assertEqual(AgentConfig.load().models.chat_efforts, efforts)
+        cleared = dispatch({**self.setup, "effortChanges": {"demo/chat": "default"}})
+        self.assertEqual(cleared["chatEfforts"], {"other": "xhigh"})
+        dispatch({**self.setup, "modelChanges": {"chat": {"add": [], "remove": ["other"]}}})
+        self.assertNotIn("chat_efforts", json.loads(AgentConfig.load().path.read_text())["models"])
+
     def test_new_install_reopens_without_revealing_key(self):
         self.assertFalse(dispatch({"action":"status"})["sources"]["openrouter"])
         data = dispatch(self.setup)

@@ -1,3 +1,4 @@
+import {effortLabels} from "./Reasoning"
 import {Plan} from "./Plan"
 import {memo, useEffect, useMemo, useRef, useState} from "react"
 import {Check, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
@@ -66,7 +67,7 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
       {busy?<LoaderCircle className="spin"/>:<Terminal/>}
       {cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!logs.length?"等待运行":"正在处理"):"执行记录"}
       {busy&&current&&" · 第 "+current+" 轮"}
-      {!!count&&" · "+count+" 次工具调用"}<small>{run.model}</small>
+      {!!count&&" · "+count+" 次工具调用"}<small>{run.model}{run.reasoning_effort&&" · "+effortLabels[run.reasoning_effort]}</small>
     </div>
     {run.planning&&<Plan logs={logs} id={run.run_id} busy={busy}/>}
     {lost&&<p aria-live="polite">{lost}</p>}

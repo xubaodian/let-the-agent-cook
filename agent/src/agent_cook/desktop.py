@@ -6,6 +6,7 @@ import sys
 from contextlib import redirect_stdout
 
 from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS
+from agent_cook.model.catalog import REASONING_EFFORTS
 from agent_cook.model.discovery import discover
 from agent_cook.onboarding import _openrouter, connect_browser
 from agent_cook.sandbox.interface import SandboxError
@@ -26,6 +27,7 @@ def status(config):
         "sources": {p: config.key_with_source(p)[1] for p in ("openrouter", "exa")},
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
+        "chatEfforts": catalog.chat_efforts,
         "chatLocked": bool(os.getenv("OPENROUTER_MODEL")), "imageLocked": bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
         "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
         "office": bool(office_executable()), "extension_center": True,
@@ -91,7 +93,11 @@ def dispatch(body):
     key = keys.get("openrouter") or config.api_key("openrouter")
     if action == "models":
         kinds = [body["kind"]] if "kind" in body else ["chat", "image"]
-        return {kind + "s": discover(kind, key) for kind in kinds}
+        efforts = {} if body.get("includeReasoning") and "chat" in kinds else None
+        result = {kind + "s": discover(kind, key, efforts=efforts) for kind in kinds}
+        if efforts is not None:
+            result["supportedEfforts"] = efforts
+        return result
     if not key:
         raise ValueError("请先配置 OpenRouter。")
     if action != "save" or "openrouter" in keys:
@@ -105,7 +111,10 @@ def dispatch(body):
             raise ValueError("请填写有效的模型 ID。")
         if type(body["turns"]) is not int or not 1 <= body["turns"] <= 10000:
             raise ValueError("请检查轮次上限。")
-        updates = dict(model=None if os.getenv("OPENROUTER_MODEL") else chat,
+        efforts = body.get("effortChanges", {})
+        if not isinstance(efforts, dict) or any(value not in ("default", *REASONING_EFFORTS) for value in efforts.values()):
+            raise ValueError("请检查推理档位。")
+        updates = dict(model=None if os.getenv("OPENROUTER_MODEL") else chat, effort_changes=efforts,
                        image_model=None if os.getenv("OPENROUTER_IMAGE_MODEL") else image,
                        max_turns=body["turns"], model_changes=catalog_edits(body))
         if body.get("clearExa") and not os.getenv("EXA_API_KEY"):

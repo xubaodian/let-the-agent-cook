@@ -163,7 +163,7 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
         if factory is None and skills.names:
             raise ValueError("Mounted skills, plugin files, and hooks require --sandbox.")
     options = {
-        "model_api": model_api, "model_apis": catalog.chat_apis,
+        "model_api": model_api, "model_apis": catalog.chat_apis, "model_efforts": catalog.chat_efforts,
         "image_model": image_model, "skills": skills, "plugins": plugins,
         "mcp_tools": request.mcp_tools, "web": request.web, "browser_factory": browser_factory,
         "exa_api_key": args.config.api_key("exa"),
@@ -611,6 +611,14 @@ def _serve(args, catalog: ModelCatalog) -> int:
                 override = pinned(manager,job.extensions)
             except ValueError as error:
                 raise AgentRunError("请检查任务的扩展授权。" + str(error)) from error
+        # A per-turn selection must never mutate another job or the saved catalog.
+        # Background notification checks keep the provider defaults.
+        efforts = {} if control and control.restricted else dict(catalog.chat_efforts)
+        if job.reasoning_effort == "default":
+            efforts.pop(job.model, None)
+        elif job.reasoning_effort:
+            efforts[job.model] = job.reasoning_effort
+        override["model_efforts"] = efforts
         return await run_task(
             limits, job.task, api_key, factory, inputs,
             events=events, artifact_dir=artifact_dir,
@@ -721,8 +729,9 @@ def main(argv: list[str] | None = None) -> int:
         catalog = _configure(args, directory, mode)
         if args.list_models:
             configured_models = asdict(catalog)
-            if not catalog.chat_apis:
-                del configured_models["chat_apis"]
+            for optional in ("chat_apis", "chat_efforts"):
+                if not configured_models[optional]:
+                    del configured_models[optional]
             print(json.dumps(configured_models, indent=2))
             return 0
         interactive = mode == "resume" or (mode == "local" and args.task is None and args.request is None)
