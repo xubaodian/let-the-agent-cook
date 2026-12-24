@@ -25,6 +25,10 @@
 
 [安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.6/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
 
+## 消息提醒（源码版）
+
+从侧栏「账号与连接」管理 Gmail、Google 日历、GitHub 通知和发布授权。可以每 1 或 2 小时按自定义规则筛选新消息，并在桌面查看摘要。[首次连接与筛选设置](agent/docs/personal.md#桌面版连接与提醒)
+
 ## 项目与开发文档
 
 | 目录 | 内容 |

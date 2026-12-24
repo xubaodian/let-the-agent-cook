@@ -14,7 +14,28 @@ export type Schedule={
 export type Mail={id:string;title:string;message:string;seen:number;session_id?:string;created_at:string;kind:string}
 const when=(s:string)=>new Date(s).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"})
 
-export function useInbox(enabled:boolean){
+function desktopNotice(updates:Mail[],open:()=>void){
+  if(!updates.length||!("Notification" in window)||Notification.permission!=="granted"||
+     localStorage.getItem("cook.alert")!=="yes")return
+  // Previews are separately opted in. Do not expose unrelated task output or approval bodies.
+  const previews=localStorage.getItem("cook.alert.preview")==="yes"?
+    updates.filter(i=>i.kind==="match"):[]
+  const compact=(s:string,max:number)=>s.replace(/[\s\u202a-\u202e\u2066-\u2069]+/g," ").trim().slice(0,max)
+  const first=previews[0]
+  const title=first?"Agent Cook · "+compact(first.message.split("\n")[0],60):"Agent Cook"
+  const body=first?compact(first.title,55)+"\n"+compact(first.message.split("\n").slice(1).join(" "),100)+
+    (updates.length>1?" · 另有 "+(updates.length-1)+" 条动态":""):
+    "有 "+updates.length+" 条新动态，请打开收件箱查看。"
+  const alert=new Notification(title,{body})
+  alert.onclick=()=>{
+    alert.close()
+    if(window.cook)void window.cook.call({action:"showInbox"}).catch(()=>window.focus())
+    else window.focus()
+    open()
+  }
+}
+
+export function useInbox(enabled:boolean,open:()=>void){
   const [items,set]=useState<Mail[]>([])
   const [issue,fail]=useState("")
   const last=useRef<Set<string>|null>(null)
@@ -22,12 +43,12 @@ export function useInbox(enabled:boolean){
     try {
       const rows=await api<Mail[]>("inbox")
       const updates=rows.filter(i=>!i.seen&&!last.current?.has(i.id))
-      if(last.current && updates.length && "Notification" in window && Notification.permission==="granted" &&
-          localStorage.getItem("cook.alert")==="yes"){
-        new Notification("Agent Cook",{body:"有 "+updates.length+" 条新动态，请打开收件箱查看。"})
-      }
+      const initialized=!!last.current
       last.current=new Set(rows.map(i=>i.id))
       set(rows);fail("")
+      if(initialized){
+        try{desktopNotice(updates,open)}catch{fail("系统未能显示桌面通知，请检查通知权限。")}
+      }
     }catch{fail("收件箱连接中断，正在重试")}
   }
   useEffect(()=>{
@@ -40,24 +61,44 @@ export function useInbox(enabled:boolean){
 }
 
 type Visit=(id:string)=>Promise<void>
+export function DesktopAlerts(){
+  const [enabled,toggle]=useState("Notification" in window&&Notification.permission==="granted"&&localStorage.getItem("cook.alert")==="yes")
+  const [preview,show]=useState(localStorage.getItem("cook.alert.preview")==="yes")
+  const [error,warn]=useState("")
+  async function alerts(){
+    warn("")
+    try{
+      if(!enabled&&await Notification.requestPermission()!=="granted")return warn("请在系统设置中允许通知。")
+      localStorage.setItem("cook.alert",enabled?"no":"yes")
+      toggle(!enabled)
+    }catch{warn("无法设置桌面通知，请检查系统权限。")}
+  }
+  if(!("Notification" in window))return <small>当前环境不支持桌面通知，请在收件箱查看。</small>
+  return <div className="desktop-alerts">
+    <div className="row"><strong><Bell/>桌面通知</strong>
+      <button className={enabled?"":"accent"} onClick={alerts}>{enabled?"关闭桌面通知":"开启桌面通知"}</button>
+    </div>
+    {enabled?<label><input type="checkbox" checked={preview} onChange={e=>{
+      localStorage.setItem("cook.alert.preview",e.target.checked?"yes":"no")
+      show(e.target.checked)
+    }}/>显示智能筛选的来源、标题和摘要（锁屏时也可能显示）</label>:
+      <small>开启后，应用运行期间会在这台设备上提示新动态。</small>}
+    {error&&<p role="alert">{error}</p>}
+  </div>
+}
+
 export function Inbox({data,visit,follow}:{data:ReturnType<typeof useInbox>;visit:Visit;follow:()=>void}){
-  const [enabled,toggle]=useState(localStorage.getItem("cook.alert")==="yes")
   const [error,warn]=useState("")
   async function read(item:Mail){
     try{
       await api("inbox/"+item.id+"/read",{})
       await data.refresh()
-      if(["goal","follow"].includes(item.kind))follow()
+      if(["goal","follow","match"].includes(item.kind))follow()
       else if(item.session_id)await visit(item.session_id)
     }catch(e){warn(String(e))}
   }
-  async function alerts(){
-    if(!enabled&&await Notification.requestPermission()!=="granted")return warn("请在系统设置中允许通知。")
-    localStorage.setItem("cook.alert",enabled?"no":"yes")
-    toggle(!enabled)
-  }
   return <div className="panel">
-    {"Notification" in window&&<button onClick={alerts}><Bell/>{enabled?"关闭桌面通知":"开启桌面通知"}</button>}
+    <DesktopAlerts/>
     {(error||data.issue)&&<p role="alert">{error||data.issue}</p>}
     {!data.items.length&&<p>定时任务完成后，结果会出现在这里。</p>}
     {data.items.map(i=><section key={i.id}>

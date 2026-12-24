@@ -51,6 +51,7 @@ async function command(event,input){
   switch(input.action){
     case "directory":return (await require("electron").dialog.showOpenDialog(win,{properties:["openDirectory"]})).filePaths[0]
     case "background":return background.configure(input)
+    case "showInbox":return background.show()
     case "remoteStatus":return remote.status()
     case "remoteConnect":return remote.pair(input)
     case "remoteForget":return remote.forget()
