@@ -41,7 +41,7 @@ function bridge(runner,input){
   return new Promise((resolve,reject)=>{
     const job=spawnEngine(runner,["__desktop"])
     let result=""
-    const timeout=setTimeout(()=>job.kill(),input.action==="prepare"?900000:input.action==="browser"?210000:45000)
+    const timeout=setTimeout(()=>job.kill(),input.action==="prepare"?900000:["browser","chatgptLogin"].includes(input.action)?245000:45000)
     job.stdout.on("data",b=>{result+=b.toString("ascii")})
     job.stderr.resume()
     job.on("error",()=>reject(Error("无法打开本地运行环境，请检查安装。")))
@@ -62,7 +62,7 @@ async function inspect(){
   for(const candidate of candidates()){
     try{
       const data=await bridge(candidate,{action:"status"})
-      if((candidate.id&&(!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts))||data.protocol!==1||data.ready!=="port-v1")continue
+      if((candidate.id&&(!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider))||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}
@@ -124,14 +124,17 @@ async function execute(input){
   if(input.action==="start"){await start();return {}}
   // Installed CLI versions may only know the old, text-only catalog.
   if(input.action==="models")return bridge(candidates().at(-1),input)
+  if(input.action==="profile")return {...await bridge(engine,input),runtime:engine.name,version:app.getVersion()}
   if(["prepare","test"].includes(input.action))return bridge(engine,input)
-  if(!["browser","save"].includes(input.action)||changing)throw Error("配置更新中，请稍后重试。")
+  if(!["browser","save","chatgptLogin","chatgptLogout"].includes(input.action)||changing)throw Error("配置更新中，请稍后重试。")
   changing=true
   try{
     await idle()
     // Older managed CLIs can read the shared catalog but silently ignore list edits.
     const writer=input.action==="save"&&input.modelChanges?candidates().at(-1):engine
+    const current=input.action==="chatgptLogout"?await bridge(engine,{action:"status"}):null
     const value=await bridge(writer,input)
+    if(current?.provider==="chatgpt"&&current.account===input.account)await stop()
     if(input.action==="save"){await idle();await stop();await start()}
     return {...value,runtime:engine.name,version:app.getVersion()}
   }finally{changing=false}

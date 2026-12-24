@@ -83,7 +83,7 @@ def _download(client: httpx.Client, revision: str, project: Path) -> None:
 
 
 def _install_env() -> dict[str, str]:
-    excluded = {"PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "OPENROUTER_API_KEY", "EXA_API_KEY", "E2B_API_KEY"}
+    excluded = {"PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "EXA_API_KEY", "E2B_API_KEY"}
     return {key: value for key, value in os.environ.items() if key not in excluded}
 
 

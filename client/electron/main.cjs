@@ -65,6 +65,8 @@ async function command(event,input){
       if(!allowed)throw Error("授权地址无效。")
       return shell.openExternal(url.href)
     }
+    case "manageUsage":return shell.openExternal("https://chatgpt.com/settings/usage")
+    case "openaiKeys":return shell.openExternal("https://platform.openai.com/api-keys")
     case "officeSite":return shell.openExternal("https://www.libreoffice.org/download/")
     case "updates":return update
     case "check":

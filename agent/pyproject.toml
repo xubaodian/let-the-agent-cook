@@ -9,11 +9,13 @@ description = "The Python runtime for Let the Agent Cook"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28,<1",
+    "httpx-sse>=0.4,<1",
     "jsonschema>=4.23,<5",
     "keyring>=25.6,<26",
     "mcp>=1.29,<2",
     "openai>=1.66,<3",
     "prompt-toolkit>=3.0.50,<4",
+    "PyJWT[crypto]>=2.12,<3",
     "PyYAML>=6,<7",
 ]
 

@@ -5,7 +5,7 @@ import os
 import sqlite3
 import sys
 from collections.abc import Callable
-from contextlib import ExitStack
+from contextlib import AsyncExitStack, ExitStack
 from dataclasses import asdict, replace
 from datetime import date
 from functools import partial
@@ -35,7 +35,8 @@ from agent_cook.sandbox.interface import SandboxError, SandboxFactory
 from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES
 from agent_cook.sandbox.native.factory import NativeSandboxFactory
 from agent_cook.sandbox.native.runtime import prepare_runtime
-from agent_cook.settings import DATA, AgentConfig, model_catalog, release_image, saved_model
+from agent_cook.model.chatgpt_auth import Accounts, ChatGPTSession
+from agent_cook.settings import PROVIDERS, DATA, AgentConfig, model_catalog, release_image, saved_model
 from agent_cook.state.local import LocalSession, LocalSessions
 from agent_cook.state.session import Session
 from agent_cook.terminal import file_mentions, prompt_reader, show_progress
@@ -51,12 +52,15 @@ def _select_model(
 
 
 def _chat_model(args: argparse.Namespace, catalog: ModelCatalog, requested: str | None = None) -> str | None:
-    selected = _select_model(args.model, requested, "OPENROUTER_MODEL", getattr(args, "session_model", None))
+    previous = getattr(args, "session_model", None)
+    if args.config.provider != "openrouter" and previous not in catalog.chat.available:
+        previous = None
+    selected = _select_model(args.model, requested, args.config.model_variable, previous)
     if selected or args.model is not None:
         return selected
     if args.models_config is None and args.config.models is not None and catalog.chat.default is not None:
         return catalog.chat.default
-    return saved_model() or catalog.chat.default
+    return (saved_model() if args.config.provider == "openrouter" else None) or catalog.chat.default
 
 
 def _stage(files: dict[str, bytes]) -> None:
@@ -72,7 +76,7 @@ def _stage(files: dict[str, bytes]) -> None:
 async def _run(
     spec: AgentSpec,
     task: str,
-    api_key: str,
+    api_key: str | ChatGPTSession,
     trace_path: Path,
     run_id: str,
     factory: SandboxFactory | None,
@@ -90,7 +94,7 @@ async def _run(
             name = trace_path.name.removesuffix(".jsonl") + ".model.ndjson"
             exa_key = (options.get("exa_api_key") or os.environ.get("EXA_API_KEY", "")).strip()
             diagnostics = resources.enter_context(local_model_trace(
-                trace_path.with_name(name), run_id, (api_key, exa_key),
+                trace_path.with_name(name), run_id, (api_key if isinstance(api_key, str) else "", exa_key, options.get("image_api_key") or ""),
             ))
 
         def record(event: RunEvent) -> None:
@@ -112,18 +116,20 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
     chat_model = _chat_model(args, catalog, request.model)
     if not chat_model:
         raise ValueError(
-            "Choose a chat model via --model, the task's model, OPENROUTER_MODEL, "
+            f"Choose a chat model via --model, the task's model, {args.config.model_variable}, "
             f"or models.chat.default in '{args.config.path}'. Open agent-cook in a terminal for guided setup."
         )
-    model_api = _select_model(args.model_api, request.model_api, "OPENROUTER_MODEL_API", args.config.model_api)
+    direct = args.config.provider != "openrouter"
+    model_api = "responses" if direct else _select_model(
+        args.model_api, request.model_api, "OPENROUTER_MODEL_API", args.config.model_api)
     if model_api is not None and model_api not in MODEL_APIS:
         raise ValueError("OPENROUTER_MODEL_API must be chat_completions or responses.")
     if (args.image_model is not None or request.image_model is not None) and args.sandbox is None:
         raise ValueError("Selecting an image model for the task requires --sandbox.")
-    image_model = _select_model(
+    image_model = ((args.image_model or request.image_model or catalog.image.default) if direct else _select_model(
         args.image_model, request.image_model, "OPENROUTER_IMAGE_MODEL",
         getattr(args, "session_image_model", None) or catalog.image.default,
-    )
+    ))
     spec = AgentSpec(
         model=chat_model, max_model_turns=args.max_turns, planning=getattr(args,'swarm',False),
         require_submission=False if args.sandbox == "native" else None,
@@ -163,6 +169,8 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
         if factory is None and skills.names:
             raise ValueError("Mounted skills, plugin files, and hooks require --sandbox.")
     options = {
+        "provider": args.config.provider,
+        "image_api_key": args.config.api_key("openrouter") if direct and (image_model or catalog.image.available) else None,
         "model_api": model_api, "model_apis": catalog.chat_apis, "model_efforts": catalog.chat_efforts,
         "image_model": image_model, "skills": skills, "plugins": plugins,
         "mcp_tools": request.mcp_tools, "web": request.web, "browser_factory": browser_factory,
@@ -182,7 +190,7 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
 def _parser(mode: str) -> argparse.ArgumentParser:
     name = "agent-cook" if mode == "local" else f"agent-cook {mode}"
     parser = argparse.ArgumentParser(
-        prog=name, description="Run tasks with your OpenRouter model.",
+        prog=name, description="Run tasks with OpenRouter, OpenAI or ChatGPT.",
         epilog="Commands: exec, resume, update, doctor, setup-runtime, serve. Run without a task to start an interactive session.",
     )
     parser.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
@@ -205,7 +213,8 @@ def _parser(mode: str) -> argparse.ArgumentParser:
     parser.add_argument("--models-config", type=Path, help="Use a custom JSON model catalog")
     parser.add_argument("--list-models", action="store_true", help="Print the configured chat and image models as JSON")
     parser.add_argument("--list-plugins", action="store_true", help="List the bundled plugins and their skill references")
-    parser.add_argument("-m", "--model", help="Chat model ID (or set OPENROUTER_MODEL)")
+    parser.add_argument("--provider", choices=PROVIDERS, help="Override the saved chat provider for this process")
+    parser.add_argument("-m", "--model", help="Chat model ID (or set the selected provider's *_MODEL)")
     parser.add_argument("--model-api", choices=MODEL_APIS, help="OpenRouter chat protocol (or set OPENROUTER_MODEL_API)")
     parser.add_argument("--image-model", help="Image API model ID (or set OPENROUTER_IMAGE_MODEL)")
     if mode in ("local", "exec"):
@@ -249,7 +258,19 @@ def _parser(mode: str) -> argparse.ArgumentParser:
     return parser
 
 
-def _api_key(config: AgentConfig, *, required: bool = True) -> str | None:
+def _api_key(config: AgentConfig, *, required: bool = True) -> str | ChatGPTSession | None:
+    if config.provider == "chatgpt":
+        accounts = Accounts(config.path.parent).labels()
+        if any(a["id"] == config.chatgpt_account and a["connected"] for a in accounts):
+            return ChatGPTSession(config.path.parent, config.chatgpt_account)
+        if required:
+            raise ValueError("请先在桌面版或 agent-cook --provider chatgpt 中登录并授权套餐。")
+        return None
+    if config.provider == "openai":
+        key = config.api_key("openai")
+        if required and not key:
+            raise ValueError("请配置 OpenAI API Key 或 OPENAI_API_KEY。")
+        return key
     if key := config.api_key("openrouter"):
         return key
     if required:
@@ -270,7 +291,8 @@ def _paths(args: argparse.Namespace, directory: Path) -> None:
 
 
 def _configure(args: argparse.Namespace, directory: Path, mode: str) -> ModelCatalog:
-    config = args.config = AgentConfig.load(args.config_path)
+    config = AgentConfig.load(args.config_path)
+    args.config = config = config.select(args.provider or config.provider)
     args.workspace = config.workspace()
     args.service = mode in ("serve", "docker")
     args.sandbox = args.sandbox or os.environ.get("AGENT_COOK_SANDBOX", "").strip() or config.sandbox.get("backend")
@@ -294,9 +316,7 @@ def _configure(args: argparse.Namespace, directory: Path, mode: str) -> ModelCat
                 setattr(args, name, config.server.get(name, default))
         data_dir = Path(config.server.get("data_dir") or ".agent-cook/server").expanduser()
         args.data_dir = args.data_dir or directory / data_dir
-    if args.models_config is not None or config.models is None:
-        return model_catalog(args.models_config)
-    return config.models
+    return model_catalog(args.models_config) if args.models_config is not None else config.catalog()
 
 
 def _request(args: argparse.Namespace, task: str) -> RunRequest:
@@ -387,24 +407,45 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
     read = prompt_reader(directory) if terminal else input
     pending = list(args.input)
     if terminal:
-        args.config = args.config.ensure(catalog)
-        if args.models_config is None and args.config.models is not None:
-            catalog = args.config.models
+        if args.config.provider == "openrouter":
+            args.config = args.config.ensure(catalog).select("openrouter")
+        if args.models_config is None:
+            catalog = args.config.catalog()
 
     def persist(**changes) -> None:
         nonlocal catalog
-        args.config = args.config.update(catalog=catalog, **changes)
-        if args.models_config is None and args.config.models is not None:
-            catalog = args.config.models
+        args.config = args.config.update(catalog=catalog, **changes).select(args.config.provider)
+        if args.models_config is None:
+            catalog = args.config.catalog()
 
     def setup() -> None:
         if not terminal:
             raise ValueError("Open agent-cook in a terminal to run setup.")
+        if args.config.provider != "openrouter":
+            from agent_cook.model.direct import discover_direct
+            keys = {}
+            if args.config.provider == "chatgpt":
+                accounts = Accounts(args.config.path.parent)
+                slot = accounts.login(args.config.chatgpt_account)
+                args.config = args.config.select("chatgpt", slot)
+                credential = _api_key(args.config)
+            else:
+                credential = _api_key(args.config, required=False)
+                if not credential:
+                    credential = keys["openai"] = read_key("openai", optional=False)
+            choices = discover_direct(args.config.provider, credential)["chats"]
+            print("Available models:", ", ".join(choices), file=sys.stderr)
+            model = read(f"Model [{choices[0]}]: ").strip() or choices[0]
+            if model not in choices:
+                raise ValueError("Choose a listed model.")
+            persist(keys=keys, model=model, activate=True, secure=True)
+            args.model = model
+            return
         keys, model = connect(
             read, catalog.chat, api_key=_api_key(args.config, required=False),
             exa_key=args.config.api_key("exa"), model=_chat_model(args, catalog),
         )
-        persist(keys=keys, model=model)
+        persist(keys=keys, model=model, activate=True)
         args.model = model
         for provider in keys:
             _show_key(args.config, provider)
@@ -461,14 +502,14 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
                     elif command == "/key":
                         if not terminal:
                             raise ValueError("Open agent-cook in a terminal to enter an API key.")
-                        provider = (value or read("Choose openrouter or exa [Enter to cancel]: ")).strip().lower()
+                        provider = (value or read("Choose openrouter, openai or exa [Enter to cancel]: ")).strip().lower()
                         if not provider:
                             continue
-                        if provider not in ("openrouter", "exa"):
-                            raise ValueError("Choose openrouter or exa.")
+                        if provider not in ("openrouter", "openai", "exa"):
+                            raise ValueError("Choose openrouter, openai or exa.")
                         active = args.config.api_key(provider)
                         if key := read_key(provider, optional=True, configured=bool(active)):
-                            persist(keys={provider: key})
+                            persist(keys={provider: key}, secure=provider == "openai")
                         _show_key(args.config, provider)
                     elif command == "/model":
                         if value:
@@ -483,7 +524,9 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
                         print(f"Configuration  {args.config.path}")
                         print(f"Workspace  {args.workspace}")
                         print(f"Current model  {_chat_model(args, catalog) or 'not configured'}")
+                        print("Provider ", args.config.provider)
                         _show_key(args.config, "openrouter")
+                        _show_key(args.config, "openai")
                         _show_key(args.config, "exa")
                     elif command == "/example":
                         path = _example(args.workspace)
@@ -507,7 +550,7 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
             elif command == "/help":
                 print(
                     "Use @path or @\"path with spaces\" for a file or folder. "
-                    "Commands: /setup, /key [openrouter|exa], /model [id], /config, "
+                    "Commands: /setup, /key [openrouter|openai|exa], /model [id], /config, "
                     "/example, /open, /files, /sandbox [native|none], /update [--check|--rollback], /new, /exit."
                 )
             else:
@@ -561,7 +604,7 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
 def _doctor(args: argparse.Namespace, catalog: ModelCatalog) -> int:
     checks = {
         "Python OpenAI SDK": bool(find_spec("openai")),
-        "OpenRouter API key configured": bool(_api_key(args.config, required=False)),
+        f"{args.config.provider} credentials configured": bool(_api_key(args.config, required=False)),
         "Chat model configured": bool(_chat_model(args, catalog)),
     }
     if args.sandbox == "native":
@@ -627,11 +670,11 @@ def _serve(args, catalog: ModelCatalog) -> int:
         )
 
     async def reflect(system, payload):
-        from openai import AsyncOpenAI
-        from agent_cook.runner import _OpenRouterModels, OPENROUTER_BASE_URL
+        from agent_cook.runner import model_connection
         from agent_cook.state.session import Message
-        async with AsyncOpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, max_retries=0, timeout=80) as client:
-            adapter = _OpenRouterModels(client, options.get("model_api"), options.get("model_apis"))
+        async with AsyncExitStack() as resources:
+            adapter, _ = await model_connection(resources, args.config.provider, api_key,
+                                                 api=options["model_api"], apis=options["model_apis"], seconds=80)
             result = await adapter.next_turn(model=spec.model, tools=(), messages=[
                 Message("system",system),Message("user",payload)])
             return result.message.content or ""
