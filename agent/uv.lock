@@ -14,11 +14,13 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "httpx-sse" },
     { name = "jsonschema" },
     { name = "keyring" },
     { name = "mcp" },
     { name = "openai" },
     { name = "prompt-toolkit" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "pyyaml" },
 ]
 
@@ -44,6 +46,7 @@ requires-dist = [
     { name = "e2b", marker = "extra == 'e2b'", specifier = ">=2.56,<3" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115,<1" },
     { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "httpx-sse", specifier = ">=0.4,<1" },
     { name = "jsonschema", specifier = ">=4.23,<5" },
     { name = "keyring", specifier = ">=25.6,<26" },
     { name = "mcp", specifier = ">=1.29,<2" },
@@ -52,6 +55,7 @@ requires-dist = [
     { name = "playwright", marker = "extra == 'examples'", specifier = "==1.62.0" },
     { name = "prompt-toolkit", specifier = ">=3.0.50,<4" },
     { name = "pyinstaller", marker = "extra == 'release'", specifier = ">=6.12,<7" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.12,<3" },
     { name = "python-pptx", marker = "extra == 'examples'", specifier = "==1.0.2" },
     { name = "pyyaml", specifier = ">=6,<7" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32,<1" },

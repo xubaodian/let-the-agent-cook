@@ -8,7 +8,7 @@ from pathlib import Path
 from httpx import AsyncClient, Timeout
 
 from agent_cook.core.run import run_agent
-from agent_cook.core.types import AgentSpec, RunResult
+from agent_cook.core.types import AgentSpec, RunResult, AgentRunError
 from agent_cook.events.diagnostics import model_http_hooks
 from agent_cook.events.journal import RunEvents
 from agent_cook.extensions.hooks import HookRunner
@@ -17,6 +17,8 @@ from agent_cook.extensions.plugins import Plugin
 from agent_cook.extensions.skills import SkillCatalog
 from agent_cook.model.catalog import MODEL_APIS
 from agent_cook.model.client import ModelTurn
+from agent_cook.model.chatgpt_auth import ChatGPTSession
+from agent_cook.model.direct import DirectResponses
 from agent_cook.model.openrouter import OPENROUTER_BASE_URL, OpenRouterModel
 from agent_cook.model.openrouter_images import OpenRouterImageGenerator
 from agent_cook.model.openrouter_responses import OpenRouterResponsesModel
@@ -56,15 +58,44 @@ class _OpenRouterModels:
         )
 
 
+async def _router_client(resources, api_key, timeout, diagnostics=None):
+    from openai import AsyncOpenAI
+    options = {}
+    if diagnostics is not None:
+        options["http_client"] = await resources.enter_async_context(AsyncClient(
+            timeout=timeout, follow_redirects=True, event_hooks=model_http_hooks(diagnostics),
+        ))
+    return await resources.enter_async_context(AsyncOpenAI(
+        api_key=api_key, base_url=OPENROUTER_BASE_URL, max_retries=len(RETRY_DELAYS),
+        timeout=timeout, **options,
+    ))
+
+
+async def model_connection(resources, provider, credential, *, api=None, apis=None, efforts=None,
+                           diagnostics=None, seconds=180.0):
+    timeout = Timeout(seconds, connect=5.0)
+    if provider == "openrouter" and isinstance(credential, str):
+        client = await _router_client(resources, credential, timeout, diagnostics)
+        return _OpenRouterModels(client, api, apis, efforts), client
+    if ((provider == "chatgpt" and isinstance(credential, ChatGPTSession))
+            or (provider == "openai" and isinstance(credential, str))):
+        # No router headers, API keys, or raw HTTP diagnostics on the subscription route.
+        http = await resources.enter_async_context(AsyncClient(timeout=timeout, follow_redirects=False))
+        return DirectResponses(http, credential, efforts), None
+    raise AgentRunError("模型连接与凭据不匹配，请重新选择接入方式。")
+
+
 async def run_task(
     spec: AgentSpec,
     task: str,
-    api_key: str,
+    api_key: str | ChatGPTSession,
     factory: SandboxFactory | None,
     inputs: dict[str, bytes],
     *,
     events: RunEvents,
     artifact_dir: Path,
+    provider: str = "openrouter",
+    image_api_key: str | None = None,
     model_api: str | None = None,
     model_apis: Mapping[str, str] | None = None,
     model_efforts: Mapping[str, str] | None = None,
@@ -83,27 +114,15 @@ async def run_task(
     if model_api is not None and model_api not in MODEL_APIS:
         raise ValueError("model_api must be chat_completions or responses.")
 
-    from openai import AsyncOpenAI
-
-    # Time out a stalled HTTP attempt before the model call's deadline.
     async with AsyncExitStack() as resources:
-        timeout = Timeout(180.0, connect=5.0)
-        client_options = {}
-        if events.diagnostics is not None:
-            client_options["http_client"] = await resources.enter_async_context(AsyncClient(
-                timeout=timeout, follow_redirects=True, event_hooks=model_http_hooks(events.diagnostics),
-            ))
-        client = await resources.enter_async_context(AsyncOpenAI(
-            api_key=api_key,
-            base_url=OPENROUTER_BASE_URL,
-            max_retries=len(RETRY_DELAYS),
-            timeout=timeout,
-            **client_options,
-        ))
+        model, router = await model_connection(
+            resources, provider, api_key, api=model_api, apis=model_apis, efforts=model_efforts,
+            diagnostics=events.diagnostics,
+        )
         if events.control and events.control.restricted:
             return await run_agent(
                 replace(spec, require_submission=False, web_enabled=False, tool_names=()),
-                task, model=_OpenRouterModels(client, model_api, model_apis, model_efforts),
+                task, model=model,
                 events=events, session=session,
             )
         registry = ToolRegistry()
@@ -124,7 +143,11 @@ async def run_task(
             if getattr(factory, "supports_dependency_installation", False):
                 tool_names += (register_dependency_tool(registry),)
             if image_model is not None:
-                image_tool = register_image_tool(registry, OpenRouterImageGenerator(client, image_model))
+                if router is None:
+                    if not image_api_key:
+                        raise AgentRunError("生图需要独立的 OpenRouter 密钥，请先连接或清除图像模型。")
+                    router = await _router_client(resources, image_api_key, Timeout(180.0, connect=5.0))
+                image_tool = register_image_tool(registry, OpenRouterImageGenerator(router, image_model))
                 tool_names = (*tool_names, image_tool)
         if events.control and events.control.memory:
             events.control.memory(registry)
@@ -180,7 +203,7 @@ async def run_task(
         return await run_agent(
             spec,
             task,
-            model=_OpenRouterModels(client, model_api, model_apis, model_efforts),
+            model=model,
             tools=registry,
             sandbox_factory=factory,
             input_files=workspace_inputs,

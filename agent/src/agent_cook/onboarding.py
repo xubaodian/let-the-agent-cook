@@ -126,7 +126,7 @@ def _choose_model(read: Callable[[str], str], choices: ModelChoices, current: st
 
 
 def read_key(provider: str, *, optional: bool, configured: bool = False) -> str | None:
-    name = {"openrouter": "OpenRouter", "exa": "Exa"}[provider]
+    name = {"openrouter": "OpenRouter", "openai": "OpenAI", "exa": "Exa"}[provider]
     hint = (" [Enter to keep]" if configured else " [Enter to skip]") if optional else ""
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)

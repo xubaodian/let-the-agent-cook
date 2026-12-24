@@ -1,6 +1,6 @@
 # Let the Agent Cook
 
-Agent Cook 是一个接入 OpenRouter 的终端助手。你可以用它对话、整理本地文件、生成报告和制作网页。本地 CLI 无需 Docker。
+Agent Cook 是一个支持 OpenRouter、OpenAI API 和 ChatGPT 套餐的终端助手。你可以用它对话、整理本地文件、生成报告和制作网页。本地 CLI 无需 Docker。
 
 **想直接用桌面客户端？** [下载 Mac、Windows 或 Ubuntu 安装包](../README.md#下载-agent-cook-桌面版)。首次启动即可在窗口内连接模型，下面的命令仅供 CLI 用户使用。
 
@@ -17,7 +17,9 @@ Agent Cook 是一个接入 OpenRouter 的终端助手。你可以用它对话、
 
 需要从任意终端目录运行 `agent-cook` 时，用 `./install --global`（macOS / Linux）或 `.\install.cmd --global`（Windows）安装到当前用户，再打开一个新终端。全局源码版在 CLI 中输入 `/update` 即可更新，下次启动生效。 [安装与更新](docs/install.md#全局安装与更新)
 
-首次启动时，在浏览器授权 OpenRouter 或粘贴已有的 API Key，再选择支持工具调用的模型。Exa 用于网页检索，可按 Enter 跳过。 [配置说明](docs/install.md#配置)
+首次启动默认连接 OpenRouter。可运行 `agent-cook --provider chatgpt` 在本机浏览器中授权使用套餐，或使用 `agent-cook --provider openai` 输入项目密钥。也可设置 `OPENAI_API_KEY` 和 `OPENAI_MODEL` 后运行 `agent-cook exec --provider openai "你好"`。桌面版和本机 CLI 共用已保存的接入方式。
+
+使用 OpenRouter 时，在浏览器授权 OpenRouter 或粘贴已有的 API Key，再选择支持工具调用的模型。Exa 用于网页检索，可按 Enter 跳过。 [配置说明](docs/install.md#配置)
 
 ### 复制给 Agent
 

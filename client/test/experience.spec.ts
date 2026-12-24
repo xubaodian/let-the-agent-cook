@@ -226,3 +226,43 @@ test("invalid MCP input is recoverable, with no raw credentials in errors",async
   await expect(page.getByText("刚导入")).toBeVisible()
   expect(writes[0]?.body.mcpServers.demo.type).toBe("stdio")
 })
+
+test("model setup keeps drafts and billing paths separate and shows plan usage",async({page})=>{
+  await page.addInitScript(()=>{
+    const base={runtime:"开发环境",office:true,chat:"",chats:[],image:"",images:[],chatEfforts:{},turns:300,sources:{}}
+    window.cook={onLost:()=>()=>{},call:async input=>{
+      const request=input as Record<string,string>
+      const {action,provider}=request
+      if(action==="status")return {...base,provider:"openrouter"}
+      if(action==="profile")return {...base,provider}
+      if(action==="chatgptLogin")return {...base,provider,account:"one",sources:{chatgpt:"Fixture"},
+        accounts:[{id:"one",label:"Fixture",connected:true,signedIn:true}]}
+      if(action==="models")return {chats:["alpha/chat"],modelLabels:{"alpha/chat":"GPT Fixture"}}
+      if(action==="save"){
+        sessionStorage.setItem("saved-provider",JSON.stringify(request))
+        return {...base,provider,chat:request.chat,chats:[request.chat],sources:{chatgpt:"Fixture"}}
+      }
+      if(action==="manageUsage")sessionStorage.setItem("usage","opened")
+      return {}
+    }}
+  })
+  await workspace(page,true)
+  await page.getByLabel("OpenRouter API Key").fill("router-draft")
+  await button(page,"OpenAI API").click()
+  const project=page.getByLabel("OpenAI API Key")
+  await expect(project).toHaveValue("")
+  await project.fill("project-draft")
+  await button(page,"ChatGPT").click()
+  await expect(button(page,"进入工作台")).toBeDisabled()
+  await button(page,"使用 ChatGPT 登录").click()
+  await button(page,"知道了").click()
+  await button(page,"获取可选模型").click()
+  await page.getByRole("option",{name:"GPT Fixture"}).click()
+  await page.getByLabel("进入后开启新手引导").uncheck()
+  await button(page,"进入工作台").click()
+  await button(page,"ChatGPT 套餐 · 管理用量").first().click()
+  const saved=await page.evaluate(()=>sessionStorage.getItem("saved-provider")!)
+  expect(JSON.parse(saved)).toMatchObject({account:"one",provider:"chatgpt",chat:"alpha/chat"})
+  expect(saved).not.toContain("draft")
+  expect(await page.evaluate(()=>sessionStorage.getItem("usage"))).toBe("opened")
+})

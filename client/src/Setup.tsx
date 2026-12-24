@@ -4,7 +4,11 @@ import {OptionList,modelOptions} from "./Select"
 import {DefaultEffort,effortOptions,type Efforts,type Reasoning,type Support} from "./Reasoning"
 import "./setup.css"
 
+const providers={openrouter:"OpenRouter",chatgpt:"ChatGPT",openai:"OpenAI API"}
+type Provider=keyof typeof providers
+type Account={id:string;label:string;connected:boolean;signedIn:boolean}
 type Settings={
+  provider?:Provider;account?:string;accounts?:Account[];revoked?:boolean
   chatEfforts?:Efforts
   path:string;workspace:string;runtime:string;version:string;office:boolean;chatLocked:boolean;imageLocked:boolean
   sources:Record<string,string|null>;chat:string;image:string;chats:string[];images:string[];turns:number
@@ -30,12 +34,13 @@ function prepare(component:Stage){
   return preparing.get(component)!
 }
 
-type ModelList={chats?:string[];images?:string[];supportedEfforts?:Support}
+type ModelList={modelLabels?:Record<string,string>;chats?:string[];images?:string[];supportedEfforts?:Support}
 type PickerProps={
   fetchChats?:()=>Promise<ModelList>
+  labels?:Record<string,string>;choices?:string[]
   kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; credential:string; select:(id:string)=>void;list:(ids:string[])=>void
 }
-function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats}:PickerProps){
+function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats,labels,choices}:PickerProps){
   const chat=kind==="chat"
   const label=chat?"对话模型":"图像模型（可选）"
   const title=chat?"获取可选模型":"获取可选图像模型"
@@ -44,7 +49,9 @@ function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats}
   const [error,warn]=useState("")
   const [open,expand]=useState(false)
   const field=useRef<HTMLInputElement>(null)
-  const options=modelOptions(Array.from(new Set([...saved,...remote])))
+  const options=modelOptions(Array.from(new Set(choices||[...saved,...remote]))).map(o=>({
+    ...o,label:labels?.[o.value]||o.value
+  }))
   const id=value.trim()
   const valid=!!id&&!/\s/.test(id)&&id.length<=300
   function show(){expand(true)}
@@ -105,12 +112,28 @@ function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats}
 export function Desktop({children}:{children:(settings:()=>void,guide:boolean,reasoning?:Reasoning)=>ReactNode}){
   const [s,config]=useState<Settings>()
   const initial=useRef<Settings|undefined>(undefined)
+  const active=useRef<Settings|undefined>(undefined)
+  const provider=s?.provider||"openrouter"
+  const plan=provider==="chatgpt"
+  const account=s?.accounts?.find(a=>a.id===s.account)
+  const [labels,setLabels]=useState<Record<string,string>>({})
+  const [choices,setChoices]=useState<string[]>()
+  const [welcome,welcomeFor]=useState("")
   const [supported,setSupported]=useState<Support>({})
   const generation=useRef(0)
-  async function fetchChats(credential=""){
+  function resetModels(){
+    generation.current++
+    setSupported({});setLabels({});setChoices(undefined)
+  }
+  async function fetchChats(credential="",profile=s){
     const token=++generation.current
-    const data=await call<ModelList>("models",{kind:"chat",openrouter:credential,includeReasoning:true})
-    if(token===generation.current)setSupported(data.supportedEfforts||{})
+    const target=profile?.provider||"openrouter"
+    const data=await call<ModelList>("models",{kind:"chat",provider:target,account:profile?.account,
+      ...(target==="chatgpt"?{}:{[target]:credential}),includeReasoning:true})
+    if(token===generation.current){
+      setSupported(data.supportedEfforts||{});setLabels(data.modelLabels||{})
+      if(target==="chatgpt")setChoices(data.chats)
+    }
     return data
   }
   const [retry,retryAction]=useState("")
@@ -156,12 +179,12 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
   }
   const reload=()=>run("检查本机配置",async()=>{
     const data=await call<Settings>("status")
-    receive(data)
+    active.current=data;receive(data)
     if(data.office)tick(p=>({...p,office:"就绪"}))
-    if(data.chat&&data.sources.openrouter){
+    if(data.chat&&data.sources[data.provider||"openrouter"]){
       await call("start")
       ready(true);show(false)
-      if(data.chatEfforts)void fetchChats().catch(()=>{})
+      if(data.chatEfforts)void fetchChats("",data).catch(()=>{})
       if(data.runtime!=="开发环境")void background()
     }else show(true)
   })
@@ -174,26 +197,53 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
   const settings=()=>{warn("");say("");show(true);tab("模型与密钥")}
   const text=(k:string)=>s?.sources[k]||"未配置"
   const locked=(p:string)=>text(p).endsWith("_API_KEY")
+  function selectProfile(data:Settings){
+    resetModels();input("");receive(data)
+    if(data.provider==="chatgpt"&&data.sources.chatgpt)void fetchChats("",data).catch(e=>warn(e.message))
+  }
+  const switchTo=(next:Provider,slot?:string)=>run("切换接入方式",async()=>{
+    const data=await call<Settings>("profile",{provider:next,account:slot})
+    selectProfile({...data,turns:s!.turns})
+  })
+  const credentials={provider,account:s?.account,...(plan?{}:{[provider]:key})}
   const action=(name:string)=>run(name,async()=>{
+    if(name==="登录 ChatGPT"||name==="添加账号"){
+      const data=await call<Settings>("chatgptLogin",{provider:"chatgpt",account:name==="添加账号"?"":s?.account||""})
+      selectProfile({...data,turns:s!.turns})
+      if(!data.sources.chatgpt){
+        say("已登录，但未授权使用套餐。请重新授权或选择其他接入方式。")
+      }else{
+        say("已授权使用 ChatGPT 套餐。请选择模型并保存。")
+        if(!localStorage.getItem("cook.planNotice"))welcomeFor(data.sources.chatgpt)
+      }
+      return
+    }
+    if(name==="退出登录"){
+      const data=await call<Settings>("chatgptLogout",{provider,account:s?.account})
+      if(active.current?.provider==="chatgpt"&&active.current.account===s?.account)ready(false)
+      selectProfile({...data,turns:s!.turns})
+      say(data.revoked?"已退出登录。":"已清除本机登录。未确认远程撤销，请在 ChatGPT 设置中断开连接。")
+      return
+    }
     if(name==="浏览器授权"){
       const data=await call<Settings>("browser")
       config(old=>old?{...old,sources:data.sources}:data)
       input("");say("已连接 OpenRouter。请选择模型并保存。")
     }else if(name==="测试连接"){
-      await call("test",{openrouter:key});say("OpenRouter 已验证此密钥。")
+      await call("test",credentials);say(providers[provider]+" 连接正常。")
     }else if(name==="保存"){
-      const value=await call<Settings>("save",{openrouter:key,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
-      receive(value);input("");setExa("");reset(false)
+      const value=await call<Settings>("save",{...credentials,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
+      active.current=value;receive(value);input("");setExa("");reset(false)
       if(started){location.reload();return}
       firstRun(guide);ready(true);show(false)
-      if(value.chatEfforts&&!Object.keys(supported).length)void fetchChats().catch(()=>{})
+      if(value.chatEfforts&&!Object.keys(supported).length)void fetchChats("",value).catch(()=>{})
       if(value.runtime!=="开发环境")void background()
     }else version(await call(name))
   })
   const chatId=s?.chat.trim()||""
-  const defaults=initial.current?.chatEfforts
+  const defaults=active.current?.chatEfforts
   return <>
-    {started&&<div className="app-content" inert={visible}>{children(settings,first,defaults?{defaults,supported}:undefined)}</div>}
+    {started&&<div className="app-content" inert={visible}>{children(settings,first,defaults?{defaults,supported,labels,provider:active.current?.provider}:undefined)}</div>}
     {started&&!visible&&(update.state==="ready"||Object.values(progress).includes("需修复")||(!s?.office&&!progress.office))&&
       <button className="health" onClick={()=>{settings();tab("运行环境")}}>{update.state==="ready"?"更新已就绪":"检查运行环境"} <ChevronRight/></button>}
     {(!started||visible)&&<div className="setup"><section>
@@ -206,28 +256,56 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
       <div className="setup-content">
         {!s?<><h2>{pending||"检查运行环境"}</h2><p>正在查找本机的 Agent Cook 配置。</p></>:
           view==="模型与密钥"?<>
-            <h2>{started?"模型与密钥":"连接 OpenRouter"}</h2>
-            <p>任务在本机执行。对话和生图共用 OpenRouter 密钥。</p>
-            <label>OpenRouter API Key <small>{text("openrouter")}</small>
-              <input type="password" autoComplete="off" value={key} disabled={locked("openrouter")} placeholder={s.sources.openrouter?"已配置，留空保留":"粘贴密钥或使用浏览器授权"} onChange={e=>input(e.target.value)}/></label>
-            <div className="row">
-              <button className="accent" disabled={!!pending||locked("openrouter")} onClick={()=>action("浏览器授权")}>浏览器授权 <ArrowUpRight/></button>
-              <button disabled={!!pending} onClick={()=>action("测试连接")}>测试连接</button>
+            <h2>{started?"模型与密钥":"连接 "+providers[provider]}</h2>
+            <div className="provider-tabs" role="group" aria-label="对话接入方式">
+              {(Object.keys(providers) as Provider[]).map(id=>
+                <button key={id} disabled={!!pending} aria-pressed={id===provider} onClick={()=>{if(id!==provider)void switchTo(id)}}>
+                  {providers[id]}{s.sources[id]&&<Check aria-label="已连接"/>}
+                </button>)}
             </div>
+            {plan?<div className="plan-account">
+              <p>使用 ChatGPT 套餐，和 ChatGPT 共享用量。达到上限时不会切换到付费 API。</p>
+              {!!s.accounts?.length&&<select aria-label="ChatGPT 账号" value={s.account||""} disabled={!!pending}
+                onChange={e=>switchTo("chatgpt",e.target.value)}>
+                {!s.account&&<option value="">选择已添加的账号</option>}
+                {s.accounts.map(a=><option key={a.id} value={a.id}>{a.label} · {a.connected?"已授权":a.signedIn?"待授权":"已退出"}</option>)}
+              </select>}
+              <div className="row">
+                <button className="accent" disabled={!!pending} onClick={()=>action("登录 ChatGPT")}>
+                  {account?.connected?"重新授权":account?.signedIn?"授权使用套餐":"使用 ChatGPT 登录"} <ArrowUpRight/>
+                </button>
+                {account&&<button disabled={!!pending} onClick={()=>action("添加账号")}>添加账号</button>}
+                {account?.signedIn&&<button disabled={!!pending} onClick={()=>action("退出登录")}>退出登录</button>}
+                <button disabled={!!pending} onClick={()=>call("manageUsage").catch(e=>warn(e.message))}>管理用量 <ArrowUpRight/></button>
+              </div>
+              <small>请在系统浏览器中允许 Agent Cook 使用你的套餐。对话和后台任务都会消耗用量。</small>
+            </div>:<>
+              <p>{provider==="openai"?"对话使用 OpenAI 项目的 API 额度，按用量计费。":"任务在本机执行。对话和生图共用 OpenRouter 密钥。"}</p>
+              <label>{provider==="openai"?"OpenAI":"OpenRouter"} API Key <small>{text(provider)}</small>
+                <input type="password" autoComplete="off" value={key} disabled={locked(provider)}
+                  placeholder={s.sources[provider]?"已配置，留空保留":provider==="openai"?"粘贴 OpenAI 项目密钥":"粘贴密钥或使用浏览器授权"}
+                  onChange={e=>{input(e.target.value);resetModels()}}/></label>
+              <div className="row">
+                {provider==="openrouter"?<button className="accent" disabled={!!pending||locked("openrouter")} onClick={()=>action("浏览器授权")}>浏览器授权 <ArrowUpRight/></button>:
+                  <button className="accent" onClick={()=>call("openaiKeys").catch(e=>warn(e.message))}>获取 OpenAI 密钥 <ArrowUpRight/></button>}
+                <button disabled={!!pending} onClick={()=>action("测试连接")}>测试连接</button>
+              </div>
+            </>}
             <div className="catalog-head"><strong>可用模型</strong><small>选中即为默认。可添加多个模型，发送前随时切换。</small></div>
-            <ModelPicker kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key} fetchChats={()=>fetchChats(key)}
+            <ModelPicker key={provider+(s.account||"")} labels={labels} choices={plan?choices:undefined} kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key} fetchChats={()=>fetchChats(key)}
               select={chat=>config(old=>({...old!,chat}))} list={chats=>config(old=>({...old!,chats}))}/>
             {s.chatEfforts&&chatId&&!s.chatLocked&&<DefaultEffort selection={effortOptions(chatId,supported,s.chatEfforts[chatId])}
               choose={level=>config(old=>({...old!,chatEfforts:{...old!.chatEfforts,[chatId]:level}}))}/>}
-            <ModelPicker kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={key}
-              select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>
+            {provider!=="openrouter"&&<small>{s.sources.openrouter?"可选生图单独使用 OpenRouter 密钥并计费，留空即可关闭。":"如需生图，请先在 OpenRouter 中连接密钥。此处只使用对话模型。"}</small>}
+            {(provider==="openrouter"||s.sources.openrouter||s.image)&&<ModelPicker key={"image-"+provider} kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={provider==="openrouter"?key:""}
+              select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>}
             <details><summary>网页搜索和轮次设置</summary>
               <label>Exa API Key（可选）<small>{text("exa")}</small>
                 <input type="password" autoComplete="off" disabled={clear||locked("exa")} value={exa} onChange={e=>setExa(e.target.value)} placeholder="用于网页搜索和抓取"/></label>
               {s.sources.exa&&!locked("exa")&&<label><input type="checkbox" checked={clear} onChange={e=>reset(e.target.checked)}/>移除已存的 Exa 密钥</label>}
               <label>主循环轮次上限<input type="number" min={1} max={10000} value={s.turns} onChange={e=>config({...s,turns:+e.target.value})}/></label>
             </details>
-            <small>优先使用系统凭据库。不可用时保存在仅当前用户可读的配置文件中。浏览器授权成功会直接保存密钥。</small>
+            <small>优先使用系统凭据库。不可用时保存在仅当前用户可读的配置文件中。浏览器授权成功会保存本机登录，保存设置后切换服务。</small>
           </>:<>
             <h2>本地运行环境</h2>
             <p>文件工具按需使用这些组件。安装系统软件时可能出现授权提示。</p>
@@ -246,10 +324,18 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
       </div>
       <div className="row setup-actions">
         {!started&&s&&view==="模型与密钥"&&<label><input type="checkbox" checked={guide} onChange={e=>guideOn(e.target.checked)}/>进入后开启新手引导</label>}
-        {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);call<Settings>("status").then(receive).catch(()=>{})}}>返回工作台</button>}
-        {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources.openrouter)} onClick={()=>action("保存")}>
+        {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);resetModels()
+          if(active.current){receive(active.current);void fetchChats("",active.current).catch(()=>{})}
+        }}>返回工作台</button>}
+        {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources[provider])} onClick={()=>action("保存")}>
           {started?"保存并重载工作台":"进入工作台"}<ChevronRight/></button>}
       </div>
     </section></div>}
+    {welcome&&<div className="plan-welcome"><div role="dialog" aria-modal="true" aria-label="使用 ChatGPT 套餐">
+      <strong>已授权使用 ChatGPT 套餐</strong>
+      <p>{welcome}</p><p>保存后，对话和后台任务会使用你的套餐。你可以在 ChatGPT 设置中为 Agent Cook 设置每周用量上限。</p>
+      <div className="row"><button onClick={()=>call("manageUsage").catch(e=>warn(e.message))}>管理用量 <ArrowUpRight/></button>
+        <button className="solid" autoFocus onClick={()=>{welcomeFor("");localStorage.setItem("cook.planNotice","1")}}>知道了</button></div>
+    </div></div>}
   </>
 }

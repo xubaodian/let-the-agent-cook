@@ -6,24 +6,24 @@
 
 ## 下载 Agent Cook 桌面版
 
-在本机和 AI 一起处理文件、制作演示文稿、搭建网页。**选择系统下载安装包，打开后连接 OpenRouter 即可使用。** 无需克隆代码、安装 Python 或启动服务器。
+在本机和 AI 一起处理文件、制作演示文稿、搭建网页。**选择系统下载安装包，打开后可选 ChatGPT、OpenAI API 或 OpenRouter。** 无需克隆代码、安装 Python 或启动服务器。
 
-| 系统 | 直接下载 · 0.1.0-preview.7 | 安装方式 |
+| 系统 | 直接下载 · 0.1.0-preview.8 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.7/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
-| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.7/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
-| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.7/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
+| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
+| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
+| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
 
 > [!IMPORTANT]
 > Mac 预览版使用临时签名（Ad Hoc），未使用 Developer ID，未通过 Apple 公证。Windows 预览版未签名。系统仍可能阻止打开。遇到「已损坏」请停止安装，参阅[安装说明](client/README.md#mac-预览版)。
 
-首次打开时，选择浏览器授权或粘贴 OpenRouter Key，选一个支持工具调用的模型，点击「进入工作台」。文件处理组件首次准备时需要联网。模型使用费由 OpenRouter 账户承担。
+首次打开时可使用 ChatGPT 登录并授权套餐用量，粘贴 OpenAI 项目密钥，或继续使用 OpenRouter。选择支持工具调用的模型，点击「进入工作台」。三种连接分别保存，达到用量上限后不会自动切换到其他计费方式。文件处理组件首次准备时需要联网。
 
 在「设置与连接 → 发布与部署」连接 Cloudflare 和 GitHub，即可将网页、演示文稿和小游戏发布并收录到作品展。
 
 本版支持项目看板、从对话生成工作流、多助理协作和技能版本管理。后台学习默认开启，会调用模型并产生额外费用，可在「个人助理 → 记忆」中关闭。跨项目记忆需确认后才会生效。
 
-[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.7/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
+[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
 
 ## 推理档位与消息提醒
 

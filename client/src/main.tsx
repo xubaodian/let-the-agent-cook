@@ -16,7 +16,7 @@ import {Turn} from "./Turn"
 import {SearchSelect,modelOptions} from "./Select"
 import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
-import {Desktop,desktop} from "./Setup"
+import {Desktop,desktop,call} from "./Setup"
 import {TurnEffort,effortOptions,type Reasoning} from "./Reasoning"
 
 import {Workflow} from "lucide-react"
@@ -189,9 +189,12 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
       </div>)
   }
   const pickers=(compact:boolean)=>models&&<div className={compact?"quick-models":"model-fields"}>
+    {reasoning?.provider==="chatgpt"&&<button className="plan-usage" title="正在使用 ChatGPT 套餐，点击管理用量"
+      onClick={()=>call("manageUsage").catch(report)}>ChatGPT 套餐 · 管理用量</button>}
+    {reasoning?.provider==="openai"&&<small className="plan-usage">OpenAI API</small>}
     <div className="select-field">{!compact&&"对话模型"}
       <SearchSelect label="对话模型" value={model} choose={choose} disabled={!!running||sending}
-        options={modelOptions(models.chat.available)} icon={<MessageSquare/>}/></div>
+        options={models.chat.available.map(value=>({value,label:reasoning?.labels?.[value]||value}))} icon={<MessageSquare/>}/></div>
     {effort&&<div className="select-field turn-effort">{!compact&&"推理档位"}
       <TurnEffort selection={effort} choose={setOverride} disabled={!!running||sending}/>
       {!compact&&<small>{effort.hint}</small>}</div>}
@@ -322,7 +325,7 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
     {(modal==="accounts"||modal==="publishing")&&<Dialog title="账号与连接" close={()=>show("")}>
       <Personal projects={projects} visit={jump} center={modal} services={(settings||desktop||features?.extensions)?<>
-        {settings&&<button onClick={()=>{show("");settings()}}><Settings2/>OpenRouter、Exa 与模型密钥<ChevronRight/></button>}
+        {settings&&<button onClick={()=>{show("");settings()}}><Settings2/>ChatGPT、OpenAI、OpenRouter 与 Exa<ChevronRight/></button>}
         {desktop&&<button onClick={()=>show("remote")}><Link2/>远程助理<ChevronRight/></button>}
         {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>Plugin 与 MCP 工具<ChevronRight/></button>}
       </>:undefined}/>

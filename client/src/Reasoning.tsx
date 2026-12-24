@@ -2,7 +2,7 @@ import {BrainCircuit} from "lucide-react"
 
 export type Efforts=Record<string,string>
 export type Support=Record<string,string[]>
-export type Reasoning={defaults:Efforts;supported:Support}
+export type Reasoning={defaults:Efforts;supported:Support;provider?:string;labels?:Record<string,string>}
 const levels=["low","medium","high","xhigh"]
 export const effortLabels:Record<string,string>={default:"模型默认",low:"Low",medium:"Medium",high:"High",xhigh:"XHigh"}
 

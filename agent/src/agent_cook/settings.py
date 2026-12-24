@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from uuid import uuid4
 from contextlib import closing, suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from subprocess import SubprocessError, run
 from tempfile import mkstemp
@@ -18,6 +18,7 @@ from agent_cook.model.catalog import MODEL_APIS, ModelCatalog
 DATA = Path(__file__).parent / "data"
 SERVICE = "Agent Cook"
 ACCOUNT = "OpenRouter"
+PROVIDERS = ("openrouter", "openai", "chatgpt")
 CONFIG_FILE = "agent-cook.json"
 _TEXT = {"type": ["string", "null"]}
 _POSITIVE_INTEGER = {"type": "integer", "minimum": 1}
@@ -28,8 +29,11 @@ def _section(**properties: dict) -> dict:
 
 
 _CONFIG = Draft202012Validator(_section(
-    credential_ids=_section(openrouter=_TEXT, exa=_TEXT),
-    api_keys=_section(openrouter=_TEXT, exa=_TEXT, e2b=_TEXT),
+    provider={"enum": list(PROVIDERS)},
+    chatgpt_account={"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    provider_models={"type": "object", "propertyNames": {"pattern": "^(openai|chatgpt-[a-f0-9]{32})$"}},
+    credential_ids=_section(openrouter=_TEXT, openai=_TEXT, exa=_TEXT),
+    api_keys=_section(openrouter=_TEXT, openai=_TEXT, exa=_TEXT, e2b=_TEXT),
     models={"type": "object"},
     model_api={"enum": [*MODEL_APIS, None]},
     sandbox=_section(
@@ -74,6 +78,27 @@ class AgentConfig:
     server: dict = field(default_factory=dict, repr=False)
     run: dict = field(default_factory=dict)
     workspace_dir: str | None = None
+    provider: str = "openrouter"
+    chatgpt_account: str = ""
+    provider_models: dict[str, ModelCatalog] = field(default_factory=dict)
+
+    def select(self, provider: str, account: str | None = None) -> "AgentConfig":
+        if provider not in PROVIDERS:
+            raise ValueError("请选择有效的模型服务。")
+        return replace(self, provider=provider, chatgpt_account=self.chatgpt_account if account is None else account)
+
+    @property
+    def profile(self):
+        return f"chatgpt-{self.chatgpt_account}" if self.provider == "chatgpt" else self.provider
+
+    def catalog(self) -> ModelCatalog:
+        if self.provider == "openrouter":
+            return self.models or model_catalog(None)
+        return self.provider_models.get(self.profile, ModelCatalog())
+
+    @property
+    def model_variable(self):
+        return self.provider.upper() + "_MODEL"
 
     @classmethod
     def load(cls, path: Path | None = None) -> "AgentConfig":
@@ -87,6 +112,8 @@ class AgentConfig:
         except ValidationError as error:
             raise ValueError(f"Invalid configuration at {error.json_path} in '{path}'.") from None
         options = dict(data)
+        options["provider_models"] = {name: ModelCatalog.parse(value)
+                                      for name, value in data.get("provider_models", {}).items()}
         if "models" in data:
             try:
                 options["models"] = ModelCatalog.parse(data["models"])
@@ -102,6 +129,7 @@ class AgentConfig:
         image_model: str | None = None, secure: bool = False, max_turns: int | None = None,
         model_changes: dict[str, dict[str, list[str]]] | None = None,
         effort_changes: dict[str, str] | None = None,
+        activate: bool = False,
     ) -> "AgentConfig":
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -113,15 +141,23 @@ class AgentConfig:
             self._parse(path, data)
             if not exists:
                 data["api_keys"] = {"openrouter": None, "exa": None}
-                data["models"] = _catalog_data(catalog)
-                if model is None:
+                data["models"] = _catalog_data(catalog if self.provider == "openrouter" else self.models or ModelCatalog())
+                if model is None and self.provider == "openrouter":
                     with suppress(ValueError):
                         model = saved_model()
+            if activate:
+                data["provider"] = self.provider
+                if self.provider == "chatgpt":
+                    data["chatgpt_account"] = self.chatgpt_account
             if max_turns is not None:
                 data.setdefault("run", {})["max_turns"] = max_turns
+            # Only the original OpenRouter catalog uses the legacy top-level "models".
+            catalogs, profile = data, "models"
+            if self.provider != "openrouter" and (model_changes or effort_changes or model is not None or image_model is not None):
+                catalogs, profile = data.setdefault("provider_models", {}), self.profile
             # Apply only the edits made in the desktop UI, preserving unrelated CLI additions.
             if model_changes:
-                models = data.setdefault("models", _catalog_data(catalog))
+                models = catalogs.setdefault(profile, _catalog_data(catalog))
                 for group, edits in model_changes.items():
                     choices = models.setdefault(group, {"available": []})
                     removed = set(edits["remove"])
@@ -133,35 +169,35 @@ class AgentConfig:
                             models.get("chat_apis", {}).pop(name, None)
                             models.get("chat_efforts", {}).pop(name, None)
             if image_model is not None:
-                models = data.setdefault("models", _catalog_data(catalog))
+                models = catalogs.setdefault(profile, _catalog_data(catalog))
                 images = models.setdefault("image", {"available": []})
                 if image_model and image_model not in images["available"]:
                     images["available"].append(image_model)
                 images["default"] = image_model or None
             if model is not None:
-                if "models" not in data:
-                    data["models"] = _catalog_data(catalog)
-                chat = data["models"]["chat"]
+                if profile not in catalogs:
+                    catalogs[profile] = _catalog_data(catalog)
+                chat = catalogs[profile]["chat"]
                 if model not in chat["available"]:
                     chat["available"].append(model)
                 chat["default"] = model
             if effort_changes:
-                models = data.setdefault("models", _catalog_data(catalog))
+                models = catalogs.setdefault(profile, _catalog_data(catalog))
                 efforts = models.setdefault("chat_efforts", {})
                 for name, value in effort_changes.items():
                     if value == "default":
                         efforts.pop(name, None)
                     else:
                         efforts[name] = value
-            if "models" in data and not data["models"].get("chat_efforts"):
-                data["models"].pop("chat_efforts", None)
+            if profile in catalogs and not catalogs[profile].get("chat_efforts"):
+                catalogs[profile].pop("chat_efforts", None)
             self._parse(path, data)
             previous = dict(data.get("credential_ids", {}))
             created = []
             try:
                 for provider, key in (keys or {}).items():
                     ref = None
-                    if secure and key and provider in ("openrouter", "exa"):
+                    if secure and key and provider in ("openrouter", "openai", "exa"):
                         try:
                             account = f"{provider}-{uuid4().hex}"
                             _keyring().set_password(SERVICE, account, key)
@@ -177,7 +213,7 @@ class AgentConfig:
                         data.get("credential_ids", {}).pop(provider, None)
                     data.setdefault("api_keys", {})[provider] = None if ref else key
                 updated = self._parse(path, data)
-                if not exists or keys or model_changes or effort_changes or any(x is not None for x in (model, image_model, max_turns)):
+                if activate or not exists or keys or model_changes or effort_changes or any(x is not None for x in (model, image_model, max_turns)):
                     _write_private_json(path, data)
             except Exception:
                 for ref in created:
@@ -185,7 +221,7 @@ class AgentConfig:
                         _keyring().delete_password(SERVICE, ref)
                 raise
             for ref in [*created, *previous.values()]:
-                if (ref and re.fullmatch(r"(openrouter|exa)-[a-f0-9]{32}", ref)
+                if (ref and re.fullmatch(r"(openrouter|openai|exa)-[a-f0-9]{32}", ref)
                         and ref not in updated.credential_ids.values()):
                     with suppress(Exception):
                         _keyring().delete_password(SERVICE, ref)
