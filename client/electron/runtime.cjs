@@ -62,7 +62,7 @@ async function inspect(){
   for(const candidate of candidates()){
     try{
       const data=await bridge(candidate,{action:"status"})
-      if((candidate.id&&(!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider))||data.protocol!==1||data.ready!=="port-v1")continue
+      if((candidate.id&&(!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}
@@ -126,7 +126,7 @@ async function execute(input){
   if(input.action==="models")return bridge(candidates().at(-1),input)
   if(input.action==="profile")return {...await bridge(engine,input),runtime:engine.name,version:app.getVersion()}
   if(["prepare","test"].includes(input.action))return bridge(engine,input)
-  if(!["browser","save","chatgptLogin","chatgptLogout"].includes(input.action)||changing)throw Error("配置更新中，请稍后重试。")
+  if(!["browser","save","saveSearch","chatgptLogin","chatgptLogout"].includes(input.action)||changing)throw Error("配置更新中，请稍后重试。")
   changing=true
   try{
     await idle()
@@ -135,7 +135,7 @@ async function execute(input){
     const current=input.action==="chatgptLogout"?await bridge(engine,{action:"status"}):null
     const value=await bridge(writer,input)
     if(current?.provider==="chatgpt"&&current.account===input.account)await stop()
-    if(input.action==="save"){await idle();await stop();await start()}
+    if(["save","saveSearch"].includes(input.action)){await idle();await stop();await start()}
     return {...value,runtime:engine.name,version:app.getVersion()}
   }finally{changing=false}
 }

@@ -36,6 +36,7 @@ class Attempt:
     prompt: login.Prompt = field(default_factory=login.Prompt)
     session: login.Session | None = None
     choices: list = field(default_factory=list)
+    shared: bool = False
     error: str = ""
     task: asyncio.Task | None = None
     timer: asyncio.TimerHandle | None = None
@@ -106,9 +107,13 @@ class Connections:
                                if re.fullmatch(ACCOUNT, r["id"]))
             if len(rows) < (100 if provider == "github" else 50):
                 break
-        if not choices:
-            raise ValueError("没有找到可写的 GitHub 仓库。" if provider == "github" else "没有获得 Cloudflare 账号访问权限。")
+        if not choices and provider == "cloudflare":
+            raise ValueError("没有获得 Cloudflare 账号访问权限。")
         return choices
+
+    async def verify_notifications(self, token):
+        await self.get(GH + "/notifications", token, per_page=1)
+        return (await self.get(GH + "/user", token))["login"]
 
     async def verify(self, provider, destination, token):
         if provider == "github":
@@ -137,6 +142,8 @@ class Connections:
                 else:
                     session = await login.authorize(attempt.provider, prompt=attempt.prompt)
                 choices = await self.discover(attempt.provider, session.token)
+                if attempt.provider == "github" and (not choices or attempt.shared):
+                    choices.insert(0, {"id": "@notifications", "name": "仅连接通知，稍后选择仓库"})
                 attempt.choices, attempt.session = choices, session
         except Exception as exc:
             attempt.error = str(exc) if type(exc) is ValueError else "授权未完成，请检查网络或重新连接。"
@@ -180,10 +187,10 @@ class Connections:
             return
 
         @app.post(root + "/oauth/{provider}")
-        async def begin(provider: Provider, reuse: bool = False):
+        async def begin(provider: Provider, reuse: bool = False, shared: bool = False):
             self.guard()
             self.stop()
-            attempt = self.pending = Attempt(provider)
+            attempt = self.pending = Attempt(provider, shared=shared)
             attempt.task = asyncio.create_task(self.complete(attempt, reuse))
             attempt.timer = asyncio.get_running_loop().call_later(login.TIMEOUT, self.stop, attempt.key)
             return {"attempt": attempt.key}
@@ -220,14 +227,16 @@ class Connections:
                 else:
                     raise HTTPException(422, "请先完成授权。")
                 try:
-                    label = await self.verify(provider, body.destination, token)
+                    notifications_only = provider == "github" and body.attempt and body.destination == "@notifications"
+                    label = (await self.verify_notifications(token) if notifications_only else
+                             await self.verify(provider, body.destination, token))
                 except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
                     raise HTTPException(422, str(exc) if type(exc) is ValueError else "检查连接失败，请稍后重试。") from None
                 if body.attempt:
                     self.require(body.attempt)
                     if provider == "github" and label.casefold() != profile.casefold():
                         raise HTTPException(409, "GitHub 登录账号与授权不一致，请重新授权。")
-                self.desktop.update(**{dest: body.destination, token_key: None if profile else token,
+                self.desktop.update(**{dest: None if notifications_only else body.destination, token_key: None if profile else token,
                                        provider + "_grant": profile, provider + "_label": label})
                 self.stop()
                 self.tickets.clear()
@@ -238,10 +247,12 @@ class Connections:
             async with self.lock:
                 self.guard()
                 destination = self.desktop.data.get(KEYS[provider][0])
-                if not destination:
+                if not destination and not (provider == "github" and self.desktop.data.get("github_grant")):
                     raise HTTPException(409, "请先连接账号。")
                 try:
-                    label = await self.verify(provider, destination, await self.refresh(provider))
+                    token = await self.refresh(provider)
+                    label = (await self.verify(provider, destination, token) if destination
+                             else await self.verify_notifications(token))
                 except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
                     raise HTTPException(422, str(exc) if type(exc) is ValueError else "检查连接失败，请稍后重试。") from None
                 return {"label": label}

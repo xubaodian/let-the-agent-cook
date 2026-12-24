@@ -54,7 +54,7 @@ export function Guide({models,features,projects,project,session,draft,setDraft,v
       <p>{path==="memory"?"可在侧栏的记忆中心查看来源、修改偏好或恢复旧版本。":
         path==="workflows"?"打开侧栏工作流，填写参数后即可手动运行或定时执行。":
         path==="schedules"?"在定时任务中查看启用状态，执行结果会出现在收件箱。":
-        "下次任务会使用刚才保存的配置。可随时去扩展中心调整范围和权限。"}</p>
+        "下次任务会使用刚才保存的配置。可随时去插件管理调整范围和权限。"}</p>
       <button className="solid" onClick={close}>完成引导</button>
     </div>:<>
       <p className="guide-hint">{item.step}</p>

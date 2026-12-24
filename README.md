@@ -8,28 +8,32 @@
 
 在本机和 AI 一起处理文件、制作演示文稿、搭建网页。**选择系统下载安装包，打开后可选 ChatGPT、OpenAI API 或 OpenRouter。** 无需克隆代码、安装 Python 或启动服务器。
 
-| 系统 | 直接下载 · 0.1.0-preview.8 | 安装方式 |
+| 系统 | 直接下载 · 0.1.0-preview.9 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
-| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
-| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
+| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.9/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
+| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.9/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
+| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.9/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
 
 > [!IMPORTANT]
 > Mac 预览版使用临时签名（Ad Hoc），未使用 Developer ID，未通过 Apple 公证。Windows 预览版未签名。系统仍可能阻止打开。遇到「已损坏」请停止安装，参阅[安装说明](client/README.md#mac-预览版)。
 
 首次打开时可使用 ChatGPT 登录并授权套餐用量，粘贴 OpenAI 项目密钥，或继续使用 OpenRouter。选择支持工具调用的模型，点击「进入工作台」。三种连接分别保存，达到用量上限后不会自动切换到其他计费方式。文件处理组件首次准备时需要联网。
 
-在「设置与连接 → 发布与部署」连接 Cloudflare 和 GitHub，即可将网页、演示文稿和小游戏发布并收录到作品展。
+在「插件」连接 Cloudflare 和 GitHub。对话中可以发起作品发布，确认后上线，收录到作品展需要单独选择。
 
 本版支持项目看板、从对话生成工作流、多助理协作和技能版本管理。后台学习默认开启，会调用模型并产生额外费用，可在「个人助理 → 记忆」中关闭。跨项目记忆需确认后才会生效。
 
-[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.8/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
+[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.9/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
 
-## 推理档位与消息提醒
+## 插件、技能和模型
 
-在聊天框的对话模型旁切换推理档位，或在「设置与连接 → 模型、密钥与运行环境」按模型保存默认值。选择「模型默认」时由服务商决定。
+普通对话和个人助理共用 Gmail、Google Calendar、GitHub、Cloudflare、Google Drive、Google Tasks 授权。通过左侧「插件」搜索应用，在「技能」管理技能，在「管理」添加自定义插件包和 MCP 工具。Google 未预置桌面客户端时，首次需导入 JSON。
 
-从侧栏「账号与连接」管理 Gmail、Google 日历、GitHub 通知和发布授权。可以每 1 或 2 小时按自定义规则筛选新消息，并在桌面查看摘要。[首次连接与筛选设置](agent/docs/personal.md#桌面版连接与提醒)
+在「个人助理 → 记忆」描述想收到的提醒。保存后仅检查当前已连接的邮件、日历和 GitHub 通知。[首次连接与消息偏好](agent/docs/personal.md#桌面版连接与提醒)
+
+左下角「模型设置」管理账号、模型与默认推理强度。聊天框支持按模型切换推理档位，选择默认时由服务商决定。
+
+[Python SDK 使用指南](agent/sdk/README.md) · [下载 SDK wheel](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.9/agent_cook_sdk-0.1.0.dev9-py3-none-any.whl)
 
 ## 项目与开发文档
 

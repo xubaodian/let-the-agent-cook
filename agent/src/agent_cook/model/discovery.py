@@ -30,7 +30,7 @@ def _ids(payload, kind, efforts=None):
             reasoning = model.get("reasoning")
             levels = reasoning.get("supported_efforts", []) if isinstance(reasoning, dict) else []
             efforts[name] = [level for level in REASONING_EFFORTS
-                             if levels is None or (isinstance(levels, list) and level in levels)]
+                             if (levels is None and level != "max") or (isinstance(levels, list) and level in levels)]
     return sorted(found)
 
 

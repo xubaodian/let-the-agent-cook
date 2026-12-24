@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare only the three user-facing packages. Never publish updater metadata in a preview.
+# Prepare the three desktop packages and the standalone Python SDK. Never publish updater metadata in a preview.
 set -euo pipefail
 
 version="$(tr -d '\r\n' < client/preview-version)"
@@ -13,6 +13,10 @@ for file in "${packages[@]}"; do
     grep -Fq "$prefix/$file" "$doc" || { echo "Missing $file for $tag in $doc"; exit 1; }
   done
 done
+sdk=(packages/agent_cook_sdk-*.whl)
+[[ ${#sdk[@]} == 1 && -s "${sdk[0]}" && ! -L "${sdk[0]}" ]]
+wheel="${sdk[0]##*/}"
+packages+=("$wheel")
 cd packages
 sha256sum "${packages[@]}" > SHA256SUMS.txt
 cat > ../preview.md <<EOF
@@ -24,11 +28,13 @@ cat > ../preview.md <<EOF
 | [Windows 11 · x64]($prefix/${packages[1]}) | 双击 EXE，在开始菜单打开应用。 |
 | [Ubuntu 24.04 · x64]($prefix/${packages[2]}) | 用软件安装器打开 DEB，点击「安装」。 |
 
-在聊天框的模型旁可切换推理档位，也能在「设置与连接 → 模型、密钥与运行环境」按模型保存偏好。支持模型默认、Low、Medium、High 和 XHigh，选项随模型而定。选择模型默认会保留原有行为。
+[下载 Python SDK]($prefix/$wheel) · [查看使用示例](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/agent/sdk/README.md)
 
-在「账号与连接」统一管理 Gmail、Google 日历和 GitHub。可按自定义规则每 1 或 2 小时筛选新消息，通过桌面通知查看摘要。
+左侧「插件」集中管理 Gmail、Google Calendar、GitHub、Cloudflare、Google Drive 和 Google Tasks。技能与自定义插件包也在这里，MCP 服务可在「管理」中添加。普通对话和个人助理共用授权。Google 未预置桌面应用凭据时需首次导入 JSON，GitHub 设备码会自动复制。
 
-首次打开或在「设置与连接 → 模型、密钥与运行环境」选择 ChatGPT 套餐、OpenAI API Key 或 OpenRouter。使用 ChatGPT 登录后需授权套餐用量，可在聊天框旁管理用量。API 密钥与套餐分别计费，不自动切换。已有 OpenRouter 配置继续有效，生图仍走 OpenRouter。无需克隆仓库、安装 CLI 或部署服务。首次准备文件处理工具需要联网。
+在「个人助理 → 记忆」用一句话告诉助理哪些消息值得提醒。发布到 Cloudflare 需确认，收录到 GitHub 作品展需要单独选择。
+
+左下角「模型设置」可切换 ChatGPT、OpenAI API 和 OpenRouter。推理强度支持滑动选择，支持的档位随模型变化。已有配置保留，不自动切换计费方式。
 
 **Mac 预览版使用临时签名，未经 Apple 公证。Windows 预览版未签名。** 系统仍可能阻止打开。请保留系统安全设置。若旧版提示「已损坏」，请用本版替换旧应用。
 

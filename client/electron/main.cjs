@@ -63,6 +63,10 @@ async function command(event,input){
         input.provider==="cloudflare"&&url.origin==="https://dash.cloudflare.com"&&!url.username&&!url.password&&
         !url.hash&&/^[?]user_code=[A-Za-z0-9-]{6,25}$/.test(url.search)
       if(!allowed)throw Error("授权地址无效。")
+      if(input.provider==="github"&&typeof input.code==="string"&&/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(input.code)){
+        // Only the user-facing one-time code, never access or refresh tokens.
+        require("electron").clipboard.writeText(input.code)
+      }
       return shell.openExternal(url.href)
     }
     case "manageUsage":return shell.openExternal("https://chatgpt.com/settings/usage")

@@ -23,9 +23,9 @@ const required=(p:Catalog["plugins"][number],v:Selection)=>
 const missing=(data:Catalog,v:Selection)=>Array.from(new Set(data.plugins
   .filter(p=>v.plugins.includes(p.name)).flatMap(p=>required(p,v))))
 
-function Choices({data,value,change,probe,start="skills",add,highlight,onTab}:{
+function Choices({data,value,change,probe,start="skills",add,highlight,onTab,compact}:{
   data:Catalog;value:Selection;change:(v:Selection)=>void;probe?:(s:Server)=>void
-  start?:Kind;add?:(method:string)=>void;highlight?:string;onTab?:(k:Kind)=>void
+  compact?:boolean;start?:Kind;add?:(method:string)=>void;highlight?:string;onTab?:(k:Kind)=>void
 }){
   const [kind,tab]=useState<Kind>(start)
   const [query,search]=useState("")
@@ -50,9 +50,9 @@ function Choices({data,value,change,probe,start="skills",add,highlight,onTab}:{
   const available=requests.filter(r=>data.skills.includes(r))
   const fresh=(name:string)=>name===highlight?<small className="fresh">刚导入</small>:null
   return <>
-    <div className="row ex-tabs">{(Object.keys(names) as Kind[]).map(k=>
+    {(!compact||kind!=="skills")&&<div className="row ex-tabs">{(Object.keys(names) as Kind[]).map(k=>
       <button type="button" key={k} aria-pressed={kind===k} className={kind===k?"chosen":""} onClick={()=>show(k)}>
-        {names[k]} · {value[k].length}</button>)}</div>
+        {names[k]} · {value[k].length}</button>)}</div>}
     <div className="row ex-search">
       <input type="search" aria-label="搜索扩展" placeholder={kind==="mcp_tools"?"搜索服务或工具":"搜索 "+names[kind]}
         value={query} onChange={e=>search(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault()}}/>
@@ -100,7 +100,7 @@ function Choices({data,value,change,probe,start="skills",add,highlight,onTab}:{
             </div>
           </div>:<button type="button" onClick={()=>verify(s)}><Plug/>测试连接并发现工具</button>)}
           {!blocked&&(visible.length?visible.map(tool=><div key={tool} className="ex-item">{check("mcp_tools",s.name+"/"+tool,tool)}</div>):
-            <p>{probe?"尚未发现工具，请检查服务后重试。":"请先在扩展中心发现工具。"}</p>)}
+            <p>{probe?"尚未发现工具，请检查服务后重试。":"请先在插件管理中发现工具。"}</p>)}
           {!!unavailable.length&&<div className="ex-info">未在当前列表中发现以下已选工具，请重新测试或取消授权。
             {unavailable.map(t=><div key={t}>{check("mcp_tools",t)}</div>)}</div>}
           {!!selected.length&&<button type="button" onClick={()=>change({...clean(value),mcp_tools:value.mcp_tools.filter(t=>!selected.includes(t))})}>
@@ -220,8 +220,8 @@ function Install({install,initial,draft=false}:{initial:string;draft?:boolean;in
 }
 
 type Props={project:string;session:string;draft?:Selection;chat:boolean;setDraft:(v?:Selection)=>void
-  initialKind?:Kind;guided?:()=>void;projectScope?:boolean}
-export function Extensions({project,session,draft,chat,setDraft,initialKind="skills",guided,projectScope}:Props){
+  hub?:"skills"|"manage";initialKind?:Kind;guided?:()=>void;projectScope?:boolean}
+export function Extensions({project,session,draft,chat,setDraft,initialKind="skills",guided,projectScope,hub}:Props){
   const [scope,choose]=useState(chat?"session":projectScope?"project":"global")
   const [start,focus]=useState<Kind>(initialKind)
   const [highlight,mark]=useState("")
@@ -285,11 +285,12 @@ export function Extensions({project,session,draft,chat,setDraft,initialKind="ski
         mark(item?.name||"");load(next);add("")
         info(version?"草稿已保存，请比较版本并审批。":item?.kind==="mcp"?"已导入。请测试连接并选择需要的工具。":"已导入。请在列表选择并保存。")
       })}/>:<>
-        <p>{data.local?"本机":"服务端"} · {pending&&draft?"新会话":scopeName(data.scope)}设置 · {summary(value)}</p>
+        {hub==="skills"?<p>按任务选择技能。全局选择适用于没有单独设置的项目和会话。</p>:
+          <p>{data.local?"本机":"服务端"} · {pending&&draft?"新会话":scopeName(data.scope)}设置 · {summary(value)}</p>}
         {!data.local&&<small>由部署者安装扩展，此处仅能选择已开放的能力。</small>}
-        <Choices data={data} value={value} start={start} onTab={focus} highlight={highlight} add={data.local?install:undefined}
+        <Choices compact={hub==="skills"} data={data} value={value} start={start} onTab={focus} highlight={highlight} add={data.local?install:undefined}
           change={v=>{change(v);info("")}} probe={probe}/>
-        {data.local&&!chat&&<>
+        {data.local&&!chat&&start==="skills"&&<>
           <button onClick={()=>install("skill",true)}>提交 Skill 新版本或草稿</button>
           <SkillVersions reload={refresh}/>
         </>}
@@ -302,7 +303,7 @@ export function Extensions({project,session,draft,chat,setDraft,initialKind="ski
               })
             }}><Trash2/>移除</button></div>)}</details>}
         <div className="row ex-actions"><button onClick={()=>save(true)}>{scope==="global"?"恢复默认":"恢复继承"}</button>
-          <button onClick={()=>{info("");change({skills:[],plugins:[],mcp_tools:[]})}}>清空</button>
+          <button onClick={()=>{info("");change(hub==="skills"?{...value,skills:[]}:{skills:[],plugins:[],mcp_tools:[]})}}>清空</button>
           {dirty&&<small>尚未保存</small>}
           <button className="solid" disabled={!!missing(data,value).length||!!(guided&&!value[initialKind].length)}
             onClick={()=>save(false)}>保存选择</button></div>

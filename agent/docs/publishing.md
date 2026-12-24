@@ -6,7 +6,7 @@
 
 ### 桌面版
 
-1. 打开「设置与连接 → 发布与部署」。已完成任务也可以从交付卡「发布」右上角的设置按钮进入同一面板。
+1. 打开「插件」。已完成任务也可以从交付卡「发布」右上角的设置按钮进入同一面板。
 2. 点「连接 Cloudflare」，在系统浏览器核对设备码并授权 Wrangler。返回客户端，选择账号并确认绑定。自动读取 Account ID、检查 workers.dev 子域。没有子域时先在 [Workers & Pages](https://dash.cloudflare.com/) 中启用。
 3. 要同步作品展时，点「连接 GitHub」，前往 GitHub 官方授权页输入客户端显示的短码，授权 GitHub CLI。返回后搜索并选择自己的站点仓库，例如 xubaodian/let-the-agent-cook，再确认绑定。仓库须具有写权限，并包含本项目的 site/ 目录。
 4. 「检测连接」只读取账号、子域或仓库写入资格，实际上传或创建 PR 仍需在发布时确认。切换目标可复用现有授权。授权失效时点「重新授权」。关闭面板或取消不会用未确认的登录替换原有绑定。
@@ -15,7 +15,7 @@
 
 ### 手动配置与独立服务
 
-若只希望 GitHub 授权单一仓库，在「手动配置 GitHub」填写 owner/repo 与独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)。只选目标仓库，允许 Contents、Pull requests 读写，以及 Actions、Checks 和 Commit statuses 读取，以核对 CI。请勿复用读取通知的连接。Cloudflare 手动配置使用 32 位 Account ID 及限定此账号的 Workers Scripts Edit API Token。
+若只希望 GitHub 授权单一仓库，在「手动配置 GitHub」填写 owner/repo 与独立的 [fine-grained token](https://github.com/settings/personal-access-tokens/new)。只选目标仓库，允许 Contents、Pull requests 读写，以及 Actions、Checks 和 Commit statuses 读取，以核对 CI。手动配置的仓库令牌与通知独立。默认的 OAuth 登录可同时用于通知和收录。Cloudflare 手动配置使用 32 位 Account ID 及限定此账号的 Workers Scripts Edit API Token。
 
 仓库管理员按[主站说明](../../site/README.md#使用-github-pages-发布)启用 Pages，每个收录 PR 合并后由 Personal site 构建并发布。若已合并才启用，手动在 main 上运行一次该工作流。
 

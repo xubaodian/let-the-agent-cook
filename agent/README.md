@@ -81,7 +81,7 @@ agent-cook exec "用英文写一封简短邮件，邀请同事参加周五的项
 
 ### 创建和管理技能
 
-内置 skill-creator 可以根据任务经验生成并测试一个独立的技能草稿。提交的 `.skill.zip` 可在本地桌面交付卡中送审，也可从扩展中心提交新版。校验脚本改编自 anthropics/skills 的 skill-creator，目录包含 Apache-2.0 许可。沙箱只制作交付包，不能持有宿主的安装令牌。
+内置 skill-creator 可以根据任务经验生成并测试一个独立的技能草稿。提交的 `.skill.zip` 可在本地桌面交付卡中送审，也可从插件的技能页提交新版。校验脚本改编自 anthropics/skills 的 skill-creator，目录包含 Apache-2.0 许可。沙箱只制作交付包，不能持有宿主的安装令牌。
 
 以下命令在宿主终端使用。管理目录跟随配置文件，指定配置时把 `--config PATH` 放在 skill 之后、子命令之前。
 

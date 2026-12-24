@@ -109,7 +109,7 @@ function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats,
   </div>
 }
 
-export function Desktop({children}:{children:(settings:()=>void,guide:boolean,reasoning?:Reasoning)=>ReactNode}){
+export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"|"search")=>void,guide:boolean,reasoning?:Reasoning)=>ReactNode}){
   const [s,config]=useState<Settings>()
   const initial=useRef<Settings|undefined>(undefined)
   const active=useRef<Settings|undefined>(undefined)
@@ -194,7 +194,9 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
     const interval=setInterval(()=>call<Update>("updates").then(version).catch(()=>{}),4000)
     return ()=>{off();clearInterval(interval)}
   },[])
-  const settings=()=>{warn("");say("");show(true);tab("模型与密钥")}
+  const settings=(view:"models"|"runtime"|"search"="models")=>{
+    warn("");say("");show(true);tab(view==="runtime"?"运行环境":view==="search"?"网页搜索":"模型与密钥")
+  }
   const text=(k:string)=>s?.sources[k]||"未配置"
   const locked=(p:string)=>text(p).endsWith("_API_KEY")
   function selectProfile(data:Settings){
@@ -249,7 +251,7 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
     {(!started||visible)&&<div className="setup"><section>
       <div className="setup-side"><div className="brand"><span><Boxes/></span>Agent Cook</div>
         <h2>{started?"工作台设置":"开始使用"}</h2>
-        {["模型与密钥","运行环境"].map(t=><button key={t} className={view===t?"chosen":""} onClick={()=>tab(t)}>{t}</button>)}
+        {(started?[view]:["模型与密钥","运行环境","网页搜索"]).map(t=><button key={t} className={view===t?"chosen":""} onClick={()=>tab(t)}>{t}</button>)}
         {!started&&<ol className="setup-path"><li>连接账号，选择模型</li><li>选择想体验的功能</li><li>跟随指引创建任务</li></ol>}
         <small>{s?.runtime} {s?.version&&" · v"+s.version}</small>
       </div>
@@ -299,13 +301,17 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
             {provider!=="openrouter"&&<small>{s.sources.openrouter?"可选生图单独使用 OpenRouter 密钥并计费，留空即可关闭。":"如需生图，请先在 OpenRouter 中连接密钥。此处只使用对话模型。"}</small>}
             {(provider==="openrouter"||s.sources.openrouter||s.image)&&<ModelPicker key={"image-"+provider} kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={provider==="openrouter"?key:""}
               select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>}
-            <details><summary>网页搜索和轮次设置</summary>
-              <label>Exa API Key（可选）<small>{text("exa")}</small>
-                <input type="password" autoComplete="off" disabled={clear||locked("exa")} value={exa} onChange={e=>setExa(e.target.value)} placeholder="用于网页搜索和抓取"/></label>
-              {s.sources.exa&&!locked("exa")&&<label><input type="checkbox" checked={clear} onChange={e=>reset(e.target.checked)}/>移除已存的 Exa 密钥</label>}
+            <details><summary>轮次设置</summary>
               <label>主循环轮次上限<input type="number" min={1} max={10000} value={s.turns} onChange={e=>config({...s,turns:+e.target.value})}/></label>
             </details>
             <small>优先使用系统凭据库。不可用时保存在仅当前用户可读的配置文件中。浏览器授权成功会保存本机登录，保存设置后切换服务。</small>
+          </>:view==="网页搜索"?<>
+            <h2>Exa 网页搜索</h2>
+            <p>连接后可在任务中搜索和抓取公开网页。搜索请求将发送给 Exa。</p>
+              <label>Exa API Key（可选）<small>{text("exa")}</small>
+                <input type="password" autoComplete="off" disabled={clear||locked("exa")} value={exa} onChange={e=>setExa(e.target.value)} placeholder="用于网页搜索和抓取"/></label>
+              {s.sources.exa&&!locked("exa")&&<label><input type="checkbox" checked={clear} onChange={e=>reset(e.target.checked)}/>移除已存的 Exa 密钥</label>}
+            {!started&&<button className="accent" onClick={()=>tab("模型与密钥")}>返回模型设置并继续</button>}
           </>:<>
             <h2>本地运行环境</h2>
             <p>文件工具按需使用这些组件。安装系统软件时可能出现授权提示。</p>
@@ -320,13 +326,15 @@ export function Desktop({children}:{children:(settings:()=>void,guide:boolean,re
           </>}
         {pending&&<div><LoaderCircle className="spin"/> {pending}…</div>}
         {message&&<p role="status">{message}</p>}
-        {error&&<div role="alert">{error}<button onClick={()=>retry==="检查本机配置"?reload():action(retry)} disabled={!!pending}>重试</button></div>}
+        {error&&<div role="alert">{error}<button onClick={()=>retry==="检查本机配置"?reload():retry==="保存搜索"?warn(""):action(retry)} disabled={!!pending}>重试</button></div>}
       </div>
       <div className="row setup-actions">
         {!started&&s&&view==="模型与密钥"&&<label><input type="checkbox" checked={guide} onChange={e=>guideOn(e.target.checked)}/>进入后开启新手引导</label>}
         {started&&<button disabled={!!pending} onClick={()=>{setExa("");input("");reset(false);show(false);resetModels()
           if(active.current){receive(active.current);void fetchChats("",active.current).catch(()=>{})}
         }}>返回工作台</button>}
+        {s&&started&&view==="网页搜索"&&<button className="solid" disabled={!!pending||(!exa.trim()&&!clear)}
+          onClick={()=>run("保存搜索",async()=>{await call("saveSearch",{exa,clearExa:clear});location.reload()})}>保存并重载工作台</button>}
         {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources[provider])} onClick={()=>action("保存")}>
           {started?"保存并重载工作台":"进入工作台"}<ChevronRight/></button>}
       </div>

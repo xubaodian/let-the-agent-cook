@@ -1,36 +1,30 @@
-import {AccountSources,type Connections,type Source} from "./Accounts"
-import {WatchRules,type Rule} from "./WatchRules"
-import {PublishConnections} from "./PublishConnections"
+import type {Connections} from "./Accounts"
+import {Attention,type Preferences} from "./Attention"
 import {Memories} from "./Memories"
-import {useEffect,useState,type FormEvent,type ReactNode} from "react"
+import {useEffect,useState,type FormEvent} from "react"
 import {ExternalLink,Check,MailCheck} from "lucide-react"
 import {api,type Project} from "./api"
 
 type Goal={id:string;text:string;project_id:string|null;deadline?:string}
 type Item={reminder?:string;id:string;mode:string;title:string;detail:string;link:string;text?:string;session_id?:string;closed:number;follow_at?:string}
 type Draft={id:string;item:string;recipient:string;subject:string;body:string;expires:string;status:string;digest:string}
-type Dashboard={learning?:boolean;memories?:Goal[];goals:Goal[];rules:Rule[];items:Item[];drafts:Draft[];
+type Dashboard=Preferences&{learning?:boolean;memories?:Goal[];goals:Goal[];items:Item[];drafts:Draft[];
   connections:Connections}
 const states:Record<string,string>={pending:"待批准",sent:"已发送",sending:"发送中",unknown:"结果未知，请核对发件箱",rejected:"已拒绝",expired:"已过期"}
 const when=(t?:string)=>t?new Date(t).toLocaleString():""
-const tabs={follow:"待跟进",goals:"目标",watches:"关注规则",approval:"审批",accounts:"连接",memory:"记忆"}
-type Tab=keyof typeof tabs|"publishing"|"services"
+const tabs={follow:"待跟进",goals:"目标",approval:"审批",memory:"记忆"}
+type Tab=keyof typeof tabs
 
-type Props={projects:Project[];visit:(id:string)=>Promise<void>;center?:"accounts"|"publishing";services?:ReactNode}
-export function Personal({projects,visit,center,services}:Props){
+type Props={projects:Project[];visit:(id:string)=>Promise<void>;connect:()=>void;initialMemory?:boolean}
+export function Personal({projects,visit,connect,initialMemory}:Props){
   const [data,display]=useState<Dashboard>()
-  const [tab,select]=useState<Tab>(center||"follow")
-  const [source,start]=useState<Source>()
-  function navigate(index:Tab,initial?:Source){
-    select(index);start(initial);warn("")
-  }
+  const [tab,select]=useState<Tab>(initialMemory?"memory":"follow")
   const [error,warn]=useState("")
   const [busy,lock]=useState(false)
   async function load(){
     try{display(await api<Dashboard>("personal"))}catch(e){warn(String(e))}
   }
   useEffect(()=>{
-    if(tab==="publishing"||tab==="services")return
     void load()
     const id=setInterval(load,15000)
     return ()=>clearInterval(id)
@@ -55,26 +49,17 @@ export function Personal({projects,visit,center,services}:Props){
       if(path.endsWith("/draft"))select("approval")
     }
   }
-  const accountTabs:[Tab,string][]=[["accounts","消息来源"],["watches","关注规则"]]
-  if(window.cook)accountTabs.push(["publishing","发布与部署"])
-  if(services)accountTabs.push(["services","其他连接"])
-  const connectionTabs=center&&<div className="account-tabs">
-    {accountTabs.map(([key,label])=>
-      <button key={key} className={tab===key?"chosen":""} aria-pressed={tab===key} onClick={()=>navigate(key)}>{label}</button>)}
-  </div>
-  if(tab==="publishing"||tab==="services")return <div className="accounts">{connectionTabs}
-    {tab==="publishing"?<PublishConnections/>:<div className="other-connections">{services}</div>}
-  </div>
-  if(!data)return <>{connectionTabs}<p>{error||"正在读取关注事项…"}</p>
+  if(!data)return <><p>{error||"正在读取关注事项…"}</p>
     {error&&<button onClick={load}>重新加载</button>}</>
-  const {connections:c,goals,rules,items,drafts}=data
+  const {connections:c,goals,items,drafts}=data
   const review=drafts.filter(d=>d.status==="pending").length
-  return <div className={"panel personal"+(center?" accounts":"")}>
-    {connectionTabs||<div className="row tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(k=><button className={tab===k?"chosen":""} key={k}
-      onClick={()=>navigate(k)}>{tabs[k]}{k==="approval"&&review?" · "+review:""}</button>)}</div>}
+  return <div className="panel personal">
+    {<div className="row tabs">{(Object.keys(tabs) as Tab[]).map(k=><button className={tab===k?"chosen":""} key={k}
+      onClick={()=>{select(k);warn("")}}>{tabs[k]}{k==="approval"&&review?" · "+review:""}</button>)}</div>}
     {error&&<p role="alert">{error}</p>}
     {tab==="follow"&&<>
-      {!items.some(i=>!i.closed)&&<p>暂时没有要跟进的事项。连接应用后，添加你关注的关键词。</p>}
+      <div className="row"><button className="accent" onClick={connect}>连接应用</button><button onClick={()=>select("memory")}>消息偏好</button></div>
+      {!items.some(i=>!i.closed)&&<p>暂时没有待跟进事项。把你关心的消息告诉我，我会按记忆筛选。</p>}
       {items.filter(i=>!i.closed).map(i=><section key={i.id}>
         <b>{i.title}</b>{i.mode==="semantic"&&<small>模型筛选 · 请核对原文</small>}<p style={{whiteSpace:"pre-line"}}>{i.detail}</p>
         <a href={i.link} target="_blank" rel="noreferrer">查看来源 <ExternalLink/></a>
@@ -116,9 +101,8 @@ export function Personal({projects,visit,center,services}:Props){
       </form>
       {goals.map(g=><section key={g.id}><p>{g.text}</p>
         <small>{projects.find(p=>p.id===g.project_id)?.name||"所有项目"} {when(g.deadline)}</small>
-        <button onClick={()=>confirm("同时移除关联的关注规则？历史记录将保留。")&&update("goals/"+g.id,{},"DELETE")}>移除</button></section>)}
+        <button onClick={()=>confirm("同时移除关联的旧版提醒？历史记录将保留。")&&update("goals/"+g.id,{},"DELETE")}>移除</button></section>)}
     </>}
-    {tab==="watches"&&<WatchRules {...{c,rules,goals,busy,update}} initial={source} connect={()=>navigate("accounts")}/>}
     {tab==="approval"&&<>
       {!drafts.length&&<p>提交草稿后，核对收件人、主题和正文，再决定是否发送。</p>}
       {drafts.map(d=><section key={d.id}>
@@ -132,6 +116,7 @@ export function Personal({projects,visit,center,services}:Props){
         </>}
       </section>)}
     </>}
+    {tab==="memory"&&<Attention key={data.attention?.version} prefs={data} {...{c,update,busy,connect}}/>}
     {tab==="memory"&&data.learning&&<Memories projects={projects}/>}
     {tab==="memory"&&!data.learning&&<>
       <p>把希望助理记住的偏好写在这里。普通任务会使用最近 12 条适用的记忆。外部资料审阅不读取这些内容。删除后不再注入新请求，已有会话记录保留。</p>
@@ -146,6 +131,5 @@ export function Personal({projects,visit,center,services}:Props){
         <button disabled={busy} onClick={()=>update("memories/"+m.id,{},"DELETE")}>删除记忆</button>
       </section>)}
     </>}
-    {tab==="accounts"&&<AccountSources {...{c,update,busy}} reload={load} start={s=>navigate("watches",s)}/>}
   </div>
 }

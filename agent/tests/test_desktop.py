@@ -37,7 +37,7 @@ class SetupTest(unittest.TestCase):
         with patch("httpx.get", return_value=httpx.Response(200, json={"data": rows})):
             data = dispatch(dict(action="models", kind="chat", includeReasoning=True))
         self.assertEqual(data["supportedEfforts"], {
-            "some": ["low", "high"], "all": ["low", "medium", "high", "xhigh"],
+            "some": ["none", "low", "high"], "all": ["none", "minimal", "low", "medium", "high", "xhigh"],
             "omitted": [], "none": [], "invalid": [],
         })
         self.assertEqual(sorted(data["supportedEfforts"]), data["chats"])
@@ -48,7 +48,7 @@ class SetupTest(unittest.TestCase):
         efforts = {"demo/chat": "high", "other": "xhigh"}
         dispatch({**self.setup, "modelChanges": edits, "effortChanges": efforts})
         self.assertEqual(dispatch({"action": "status"})["chatEfforts"], efforts)
-        for invalid in ([], {"demo/chat": "max"}, {"nonexistent": "high"}):
+        for invalid in ([], {"demo/chat": "ultra"}, {"nonexistent": "high"}):
             with self.assertRaises(ValueError):
                 dispatch({**self.setup, "effortChanges": invalid})
             self.assertEqual(AgentConfig.load().models.chat_efforts, efforts)
