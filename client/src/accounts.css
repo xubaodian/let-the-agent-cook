@@ -1,0 +1,49 @@
+dialog:has(.accounts,.account-sources,.watch-rules){width:min(640px,94vw)}
+.account-tabs,.other-connections,.account-sources,.watch-consent,.desktop-alerts,.oauth-steps{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.account-tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--paper);border-radius:12px;padding:4px;margin-bottom:16px}
+.account-tabs button{justify-content:center;flex:auto;color:var(--muted);font-weight:500}
+.account-tabs button.chosen{background:var(--surface);box-shadow:0 1px 4px #132d241c;color:var(--accent);font-weight:650}
+.account-tabs button:hover:not(.chosen){color:var(--ink)}
+.account-help{font-size:13px;color:var(--muted);gap:5px;flex-wrap:wrap}
+.account-help button{color:var(--accent);padding:4px;gap:6px}
+.account-sources .google-mail{background:#fcefe9;color:#b84a2c}
+.account-sources .binding{gap:10px;padding:15px}
+.account-sources small,.desktop-alerts small,.watch-rules small{line-height:1.55;font-size:13px;flex-wrap:wrap;font-weight:400}
+.account-sources form{margin:0;gap:9px}
+.account-sources a{display:inline-flex;align-items:center;gap:3px;color:var(--accent);text-underline-offset:3px}
+.account-sources a svg{width:13px;height:13px}
+.source-row,.desktop-alerts strong,.account-token,.other-connections button{display:flex;align-items:center;gap:10px}
+.source-row{border-top:1px solid var(--line);padding-top:9px;flex-wrap:wrap}
+.source-row>svg{color:var(--muted)}
+.source-row>div{flex:1;min-width:140px;display:grid;gap:2px}
+.source-row strong{font-size:13px;font-weight:550}
+.source-row button,.desktop-alerts button{font-size:13px;padding:7px 12px}
+.account-sources .binding-tools{justify-content:space-between;gap:10px}
+.account-token{align-items:flex-end}
+.account-token label{flex:1}
+.account-token .solid{min-height:40px;font-size:13px;padding-inline:14px}
+.desktop-alerts,.watch-consent,.oauth-steps{background:var(--paper);padding:14px 16px;border-radius:12px;gap:8px}
+.desktop-alerts .row{flex-wrap:wrap}
+.desktop-alerts input,.watch-consent input{flex:none}
+.panel .desktop-alerts label,.watch-form .watch-consent label{font-size:13px;line-height:1.55}
+.oauth-steps{font-size:13px;gap:12px}
+.oauth-steps ol{padding-left:20px;margin:0;line-height:1.75}
+.oauth-steps li+li{margin-top:5px}
+.oauth-steps .solid{justify-self:start;padding-inline:12px}
+.oauth-steps summary{color:var(--accent);cursor:pointer}
+.oauth-steps details[open] form{margin:12px 0 0}
+.account-sources [role=alert],.desktop-alerts [role=alert]{color:var(--danger)}
+.other-connections button{border:1px solid var(--line);padding:16px}
+.other-connections button svg:last-child{margin-left:auto;color:var(--muted)}
+.watch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.watch-form textarea{min-height:84px;height:84px}
+.watch-form [role=status]{color:var(--accent);font-size:13px}
+.watch-rules section .row{margin-top:10px;justify-content:flex-start;gap:6px}
+.watch-rules section .row>button:last-child:not(.solid){margin-left:auto;color:var(--danger)}
+@media(max-width:520px){
+  .account-tabs{display:grid;grid-template-columns:1fr 1fr}
+  .watch-grid{grid-template-columns:1fr;gap:12px}
+  .account-token{display:grid;grid-template-columns:minmax(0,1fr)}
+  .account-sources .binding,.desktop-alerts,.watch-consent{padding:12px}
+  .source-row>div{min-width:118px}
+}

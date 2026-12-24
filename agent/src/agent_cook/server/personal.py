@@ -25,10 +25,15 @@ class Goal(BaseModel):
     deadline: AwareDatetime | None = None
 
 
-class Watch(BaseModel):
+class WatchPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    keyword: str = Field(min_length=1, max_length=500)
+    interval_hours: Literal[1, 2] = 1
+    review_limit: Literal[5, 12, 24] = 5
+
+
+class Watch(WatchPreferences):
     source: Literal["gmail", "github", "calendar"]
-    keyword: str = Field(min_length=1, max_length=150)
     goal_id: str | None = None
     mode: Literal["notify", "suggest", "prepare", "semantic"] = "notify"
 
@@ -75,6 +80,12 @@ class Personal:
                 CREATE UNIQUE INDEX IF NOT EXISTS open_draft ON approvals(item) WHERE status IN
                     ('pending','sending','sent','unknown');
             """)
+            # Keep old cursors, pending work and the previously approved model spend.
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(watches)")}
+            if "interval_hours" not in columns:
+                db.execute("ALTER TABLE watches ADD COLUMN interval_hours INTEGER NOT NULL DEFAULT 1")
+            if "review_limit" not in columns:
+                db.execute("ALTER TABLE watches ADD COLUMN review_limit INTEGER NOT NULL DEFAULT 5")
 
     def recover(self):
         with self.store.connection() as db:
@@ -150,13 +161,16 @@ class Personal:
             db.execute("UPDATE watches SET since=?,checked=?,error=NULL WHERE id=?", (stamp, stamp, key))
         self.queue.ready.set()
 
-    async def poll(self, key=None):
+    async def poll(self, key=None, *, scheduled=False):
         async with self.lock:
             with self.store.connection() as db:
                 watches = db.execute("SELECT * FROM watches WHERE ? IS NULL OR id=?", (key, key)).fetchall()
             for rule in watches:
                 now = datetime.now(UTC)
                 since = datetime.fromisoformat(rule["since"])
+                last = datetime.fromisoformat(rule["checked"]) if rule["checked"] else since
+                if scheduled and now < last + timedelta(hours=rule["interval_hours"]):
+                    continue
                 if rule["checked"]:
                     since -= timedelta(minutes=2)
                 try:
@@ -167,18 +181,19 @@ class Personal:
                     # No provider payloads or token-bearing exception messages in logs.
                     message = "读取失败，请检查授权、列表上限和网络。 " + type(e).__name__
                     with self.store.connection() as db:
-                        db.execute("UPDATE watches SET error=?,checked=? WHERE id=?",
-                                   (message, _now(), rule["id"]))
-                        if not rule["error"]:
+                        changed = db.execute("UPDATE watches SET error=?,checked=? WHERE id=?",
+                                             (message, _now(), rule["id"]))
+                        if changed.rowcount and not rule["error"]:
                             notify(db, uuid4().hex, rule["source"] + " · 关注规则异常", message, kind="follow")
 
     async def serve(self):
         while True:
             try:
-                await self.poll()
+                await self.poll(scheduled=True)
             except Exception as e:
                 log.warning("Connection check unavailable: %s", type(e).__name__)
-            await asyncio.sleep(300)
+            # Local due-time check only. Provider calls use persisted per-rule intervals.
+            await asyncio.sleep(60)
 
     def stage(self, item, draft):
         account = self.connectors.identity()
@@ -275,8 +290,21 @@ class Personal:
             with self.store.connection(write=True) as db:
                 if body.goal_id and not db.execute("SELECT 1 FROM goals WHERE id=?", (body.goal_id,)).fetchone():
                     raise HTTPException(404)
-                db.execute("INSERT INTO watches(id,source,keyword,goal_id,mode,since) VALUES (?,?,?,?,?,?)",
-                           (key, body.source, body.keyword, body.goal_id, body.mode, _now()))
+                db.execute("INSERT INTO watches(id,source,keyword,goal_id,mode,since,interval_hours,review_limit) "
+                           "VALUES (?,?,?,?,?,?,?,?)",
+                           (key, body.source, body.keyword, body.goal_id, body.mode, _now(),
+                            body.interval_hours, body.review_limit))
+            return {"id": key}
+
+        @app.put("/v1/watches/{key}")
+        async def preferences(key: str, body: WatchPreferences):
+            # A filter change must not apply a result generated for the old instructions.
+            with self.store.connection(write=True) as db:
+                if db.execute("SELECT 1 FROM reviews WHERE rule=? AND done=0", (key,)).fetchone():
+                    raise HTTPException(409, "本轮筛选还在进行，请稍后再保存。")
+                if not db.execute("UPDATE watches SET keyword=?,interval_hours=?,review_limit=? WHERE id=?",
+                                  (body.keyword, body.interval_hours, body.review_limit, key)).rowcount:
+                    raise HTTPException(404, "关注规则不存在。")
             return {"id": key}
 
         @app.delete("/v1/watches/{key}")

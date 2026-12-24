@@ -2,7 +2,7 @@ import "./style.css"
 import {useEffect, useRef, useState, type ReactNode} from "react"
 import {Personal} from "./Personal"
 import {Automations, Inbox, useInbox} from "./Automations"
-import {Inbox as InboxIcon, CalendarClock} from "lucide-react"
+import {Inbox as InboxIcon, CalendarClock, Link2} from "lucide-react"
 import {Extensions,type Selection} from "./Extensions"
 import {BookOpen,Compass,Image as ImageIcon,MessageSquare,Puzzle,Search} from "lucide-react"
 import {Guide} from "./Guide"
@@ -11,7 +11,6 @@ import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
 import {active, api, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
-import {PublishConnections} from "./PublishConnections"
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
 import {SearchSelect,modelOptions} from "./Select"
@@ -30,7 +29,8 @@ function Dialog({title,close,children}:{title:string;close:()=>void;children:Rea
 }
 function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
   const [models,setModels]=useState<Models>()
-  const inbox=useInbox(!!models)
+  const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
+  const inbox=useInbox(!!models,()=>show(current=>current||"inbox"))
   const unread=inbox.items.filter(i=>!i.seen).length
   const [features,configure]=useState<Features>()
   const [connecting,dial]=useState(false)
@@ -52,7 +52,6 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
   const [sending,lock]=useState(false)
   const [query,search]=useState("")
   const [side,toggle]=useState(innerWidth>760)
-  const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
   const [edit,change]=useState<Project|Thread>()
   const [archive,archived]=useState(false)
   const field=useRef<HTMLTextAreaElement>(null)
@@ -214,6 +213,7 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
+      <button onClick={()=>show("accounts")} title="Gmail、日历、GitHub 与桌面通知"><Link2/>账号与连接</button>
       {features?.memory&&<button onClick={()=>show("memory")}><BookOpen/>记忆中心</button>}
       <div className="nav-search"><Search/><input type="search" aria-label="查找项目和会话" placeholder="查找项目和会话" value={query} onChange={e=>search(e.target.value)}/></div>
       <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
@@ -311,12 +311,19 @@ function App({settings,guide}:{settings?:()=>void;guide?:boolean}){
       <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
     </Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
-    {modal==="publishing"&&desktop&&<Dialog title="发布与部署" close={()=>show("")}><PublishConnections/></Dialog>}
+    {(modal==="accounts"||modal==="publishing")&&<Dialog title="账号与连接" close={()=>show("")}>
+      <Personal projects={projects} visit={jump} center={modal} services={(settings||desktop||features?.extensions)?<>
+        {settings&&<button onClick={()=>{show("");settings()}}><Settings2/>OpenRouter、Exa 与模型密钥<ChevronRight/></button>}
+        {desktop&&<button onClick={()=>show("remote")}><Link2/>远程助理<ChevronRight/></button>}
+        {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>Plugin 与 MCP 工具<ChevronRight/></button>}
+      </>:undefined}/>
+    </Dialog>}
     {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
       <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
       {pickers(false)}
       <p>以上选择用于当前任务。{settings?"可在模型设置里修改列表和默认值。":"可用模型由服务端提供。"}</p>
       {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
+      <button onClick={()=>show("accounts")}><Link2/>账号与连接<ChevronRight/></button>
       {desktop&&<button onClick={()=>show("publishing")}><Settings2/>发布与部署<ChevronRight/></button>}
       {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
       {features?.extensions?<button onClick={()=>show("extensions")}><Puzzle/>管理扩展</button>:(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}

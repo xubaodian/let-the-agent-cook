@@ -38,7 +38,7 @@ codesign --verify --deep --strict --verbose=2 "/Applications/Agent Cook Desktop.
 
 可以直接说「把这个游戏发布到 Cloudflare，只给我网址」。在对话的确认卡检查文件和目标后才会上线。之后在同一对话说「把刚才的游戏收录到作品展」，确认后直接使用已上线的版本。客户端跟进该收录 PR，通过 CI 后自动合并。退出后暂停，重启后恢复，详情见[发布说明](../agent/docs/publishing.md)。
 
-在「设置与连接 → 发布与部署」点击连接 Cloudflare 或 GitHub，浏览器授权后选择目标。两项可以独立配置。开发环境可用 `python oauth_tools.py` 准备与安装包相同的官方登录工具，运行前需已安装 Node.js 24 与 npm。不要将生成的 engine/ 提交到仓库。
+在「账号与连接 → 发布与部署」点击连接 Cloudflare 或 GitHub，浏览器授权后选择目标。两项可以独立配置。开发环境可用 `python oauth_tools.py` 准备与安装包相同的官方登录工具，运行前需已安装 Node.js 24 与 npm。不要将生成的 engine/ 提交到仓库。
 
 已完成任务的 HTML、PPTX 和 .publish.zip 交付卡提供「发布」。可先在本地检查封面、公开文件和目标，再确认上线。作品公开访问、原件下载和提交作品展收录 PR 分开选择。参阅[连接配置、回滚与下架](../agent/docs/publishing.md)。
 
@@ -68,7 +68,7 @@ npm run local
 ## 持续服务
 
 - 打开「定时任务」，指定任务、时区、执行时间及轮次上限。服务独立运行时可关闭工作台。打开「收件箱」查阅结果或开启桌面提醒。[调度与补跑规则](../agent/docs/server.md#定时任务和收件箱)
-- 在「个人助理」中保存目标、连接 Google 或 GitHub，并设置明确的关注规则。[连接、隐私与邮件审批](../agent/docs/personal.md)
+- 在「账号与连接」配置 Gmail、Google 日历和 GitHub 通知。按来源设置过滤原则，每 1 或 2 小时检查一次。可选桌面通知及内容预览。「个人助理」保留目标和待跟进事项。[连接、隐私与邮件审批](../agent/docs/personal.md)
 
 ## 试用
 
