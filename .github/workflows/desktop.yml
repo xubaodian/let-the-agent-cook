@@ -31,10 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Use the newer arm64 pool for PR checks, keeping release builders pinned.
+        # Use the PR-tested arm64 pool for previews. Keep signed releases on macOS 15.
         os: >-
           ${{ fromJSON(inputs.verify_signed_mac && '["macos-15"]'
-            || github.event_name == 'pull_request' && '["ubuntu-24.04","macos-26","windows-2025"]'
+            || (github.event_name == 'pull_request' || inputs.stage_preview) && '["ubuntu-24.04","macos-26","windows-2025"]'
             || '["ubuntu-24.04","macos-15","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ (inputs.signed || inputs.verify_signed_mac) && 60 || 25 }}
