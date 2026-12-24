@@ -25,6 +25,13 @@ class Goal(BaseModel):
     deadline: AwareDatetime | None = None
 
 
+class Attention(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(max_length=750)
+    sources: list[Literal["gmail", "calendar", "github"]] = Field(max_length=3)
+    version: int = Field(ge=0)
+
+
 class WatchPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     keyword: str = Field(min_length=1, max_length=500)
@@ -64,6 +71,10 @@ class Personal:
                 CREATE TABLE IF NOT EXISTS goals (
                     id TEXT PRIMARY KEY, text TEXT, project_id TEXT, deadline TEXT, reminded INTEGER DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS personal_prompt (
+                    id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, version INTEGER NOT NULL
+                );
+                INSERT OR IGNORE INTO personal_prompt VALUES(1,'',0);
                 CREATE TABLE IF NOT EXISTS watches (
                     id TEXT PRIMARY KEY, source TEXT, keyword TEXT, goal_id TEXT, mode TEXT,
                     since TEXT, checked TEXT, error TEXT
@@ -82,6 +93,8 @@ class Personal:
             """)
             # Keep old cursors, pending work and the previously approved model spend.
             columns = {r["name"] for r in db.execute("PRAGMA table_info(watches)")}
+            if "binding" not in columns:
+                db.execute("ALTER TABLE watches ADD COLUMN binding TEXT")
             if "interval_hours" not in columns:
                 db.execute("ALTER TABLE watches ADD COLUMN interval_hours INTEGER NOT NULL DEFAULT 1")
             if "review_limit" not in columns:
@@ -161,11 +174,27 @@ class Personal:
             db.execute("UPDATE watches SET since=?,checked=?,error=NULL WHERE id=?", (stamp, stamp, key))
         self.queue.ready.set()
 
+    def binding(self, source):
+        if source == "github":
+            login = self.connectors.github_login()
+            token = self.connectors.github
+            if not login and not token:
+                return None
+            value = "login/" + login if login else "token/" + token
+        elif source in self.connectors.google_sources():
+            email = self.connectors.status().get("googleAccount")
+            value = "google/" + (email or self.connectors.identity())
+        else:
+            return None
+        return hashlib.sha256(value.encode()).hexdigest()
+
     async def poll(self, key=None, *, scheduled=False):
         async with self.lock:
             with self.store.connection() as db:
                 watches = db.execute("SELECT * FROM watches WHERE ? IS NULL OR id=?", (key, key)).fetchall()
             for rule in watches:
+                if rule["binding"] and rule["binding"] != self.binding(rule["source"]):
+                    continue
                 now = datetime.now(UTC)
                 since = datetime.fromisoformat(rule["since"])
                 last = datetime.fromisoformat(rule["checked"]) if rule["checked"] else since
@@ -176,7 +205,8 @@ class Personal:
                 try:
                     async with asyncio.timeout(100):
                         events = await self.connectors.signals(rule["source"], since, now)
-                    self.record(rule["id"], events, now)
+                    if not rule["binding"] or rule["binding"] == self.binding(rule["source"]):
+                        self.record(rule["id"], events, now)
                 except Exception as e:
                     # No provider payloads or token-bearing exception messages in logs.
                     message = "读取失败，请检查授权、列表上限和网络。 " + type(e).__name__
@@ -251,8 +281,12 @@ class Personal:
                     "goals": rows("SELECT * FROM goals ORDER BY rowid DESC"),
                     "learning": True,
                     "memories": rows("SELECT * FROM memories ORDER BY rowid DESC"),
+                    "attention": dict(db.execute("SELECT text,version FROM personal_prompt WHERE id=1").fetchone()),
+                    "watching": [{"source": r["source"], "checked": r["checked"], "error": r["error"],
+                                  "paused": r["binding"] != self.binding(r["source"])}
+                                 for r in db.execute("SELECT * FROM watches WHERE binding IS NOT NULL")],
                     "rules": rows("SELECT w.*, (SELECT count(*) FROM review_items i WHERE i.rule=w.id "
-                                  "AND i.batch IS NULL) AS waiting FROM watches w ORDER BY w.rowid DESC"),
+                                  "AND i.batch IS NULL) AS waiting FROM watches w WHERE binding IS NULL ORDER BY w.rowid DESC"),
                     "items": rows("SELECT f.*,r.text,r.status,c.text AS reminder FROM findings f "
                                   "LEFT JOIN runs r ON f.run_id=r.id LEFT JOIN commitments c ON f.id=c.item "
                                   "ORDER BY closed,created_at DESC LIMIT 100"),
@@ -281,10 +315,40 @@ class Personal:
                 db.execute("DELETE FROM goals WHERE id=?", (key,))
             return {"id": key}
 
+        @app.put("/v1/personal/attention")
+        async def remember(body: Attention):
+            # A single user-authored prompt. Its per-source cursors are internal, never model-editable.
+            from agent_cook.server.memory import SECRET
+            if SECRET.search(body.text):
+                raise HTTPException(422, "请移除凭据后再保存。")
+            desired = {name: self.binding(name) for name in body.sources} if body.text else {}
+            if not all(desired.values()):
+                raise HTTPException(409, "连接已变化，请刷新后重试。")
+            async with self.lock:
+                with self.store.connection(write=True) as db:
+                    if not db.execute("UPDATE personal_prompt SET text=?,version=version+1 WHERE id=1 AND version=?",
+                                      (body.text, body.version)).rowcount:
+                        raise HTTPException(409, "偏好已更新，请刷新后重试。")
+                    for old in db.execute("SELECT * FROM watches WHERE binding IS NOT NULL").fetchall():
+                        key, source = old["id"], old["source"]
+                        if desired.get(source) == old["binding"]:
+                            if db.execute("SELECT 1 FROM reviews WHERE rule=? AND done=0", (key,)).fetchone():
+                                raise HTTPException(409, "本轮检查结束后可更新偏好。")
+                            db.execute("UPDATE watches SET keyword=? WHERE id=?", (body.text, key))
+                            desired.pop(source)
+                        else:
+                            db.execute("DELETE FROM review_items WHERE rule=?", (key,))
+                            db.execute("DELETE FROM watches WHERE id=?", (key,))
+                    for source, binding in desired.items():
+                        db.execute("INSERT INTO watches(id,source,keyword,mode,since,interval_hours,review_limit,binding) "
+                                   "VALUES(?,?,?,'semantic',?,2,12,?)",
+                                   (uuid4().hex, source, body.text, _now(), binding))
+            return {"version": body.version + 1}
+
         @app.post("/v1/watches", status_code=201)
         async def watch(body: Watch):
             status = self.connectors.status()
-            if not status["github" if body.source == "github" else "google"]:
+            if not (status["github"] if body.source == "github" else body.source in self.connectors.google_sources()):
                 raise HTTPException(409, "请先连接对应服务。")
             key = uuid4().hex
             with self.store.connection(write=True) as db:
@@ -302,14 +366,16 @@ class Personal:
             with self.store.connection(write=True) as db:
                 if db.execute("SELECT 1 FROM reviews WHERE rule=? AND done=0", (key,)).fetchone():
                     raise HTTPException(409, "本轮筛选还在进行，请稍后再保存。")
-                if not db.execute("UPDATE watches SET keyword=?,interval_hours=?,review_limit=? WHERE id=?",
+                if not db.execute("UPDATE watches SET keyword=?,interval_hours=?,review_limit=? WHERE id=? AND binding IS NULL",
                                   (body.keyword, body.interval_hours, body.review_limit, key)).rowcount:
                     raise HTTPException(404, "关注规则不存在。")
             return {"id": key}
 
         @app.delete("/v1/watches/{key}")
         async def remove(key: str):
-            with self.store.connection() as db:
+            with self.store.connection(write=True) as db:
+                if db.execute("SELECT 1 FROM watches WHERE id=? AND binding IS NOT NULL", (key,)).fetchone():
+                    raise HTTPException(409, "请在个人助理的记忆中更新消息偏好。")
                 db.execute("DELETE FROM review_items WHERE rule=?", (key,))
                 db.execute("DELETE FROM watches WHERE id=?", (key,))
             return {"id": key}

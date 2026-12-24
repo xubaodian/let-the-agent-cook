@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import redirect_stdout
@@ -31,7 +32,7 @@ def status(config):
     selected = next((a for a in accounts if a["id"] == config.chatgpt_account), None)
     sources["chatgpt"] = selected["label"] if selected and selected["connected"] else None
     return {
-        "protocol": DESKTOP_API, "personal_local": True, "publish_oauth": True, "chat_publication": True, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
+        "protocol": DESKTOP_API, "shared_connectors": True, "personal_local": True, "publish_oauth": True, "chat_publication": True, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
         "sources": sources, "provider": config.provider, "accounts": accounts, "account": config.chatgpt_account,
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
@@ -83,6 +84,14 @@ def dispatch(body):
     config = AgentConfig.load()
     if action == "status":
         return status(config)
+    if action == "saveSearch":
+        value = body.get("exa", "").strip()
+        if os.getenv("EXA_API_KEY"):
+            raise ValueError("环境变量已覆盖此密钥。")
+        if not body.get("clearExa") and not re.fullmatch(r"[!-~]{1,4096}", value):
+            raise ValueError("请检查密钥格式。")
+        return status(config.update(keys={"exa": None if body.get("clearExa") else value},
+                                    secure=True, catalog=config.catalog()))
     provider = body.get("provider", "openrouter")
     config = config.select(provider, body.get("account") if provider == "chatgpt" else None)
     if action == "profile":

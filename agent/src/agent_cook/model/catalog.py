@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator, ValidationError
 
 _MODEL_ID = {"type": "string", "minLength": 1, "not": {"pattern": r"\s"}}
 MODEL_APIS = ("chat_completions", "responses")
-REASONING_EFFORTS = ("low", "medium", "high", "xhigh")
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 _CHOICES = {
     "type": "object",
     "required": ["available"],

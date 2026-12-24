@@ -60,7 +60,7 @@ export function Delivery({file,open,done}:{file:Asset;open:(a:Asset)=>void;done:
         if(blob.size>16*1024*1024)throw Error("草稿过大")
         const reader=new FileReader()
         reader.onload=()=>api("extensions/install?draft=true",{zip:String(reader.result).split(",")[1]})
-          .then(()=>fail("草稿已保存，请到扩展中心比较并审批。")).catch(e=>fail(String(e)))
+          .then(()=>fail("草稿已保存，请到插件的技能页比较并审批。")).catch(e=>fail(String(e)))
         reader.readAsDataURL(blob)
       }catch(e){fail(String(e))}
     }}>提交技能草稿</button>}

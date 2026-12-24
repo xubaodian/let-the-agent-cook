@@ -1,6 +1,7 @@
 import "./style.css"
 import {useEffect, useRef, useState, type ReactNode} from "react"
 import {Personal} from "./Personal"
+import {PluginHub} from "./PluginHub"
 import {Automations, Inbox, useInbox} from "./Automations"
 import {Inbox as InboxIcon, CalendarClock, Link2} from "lucide-react"
 import {Extensions,type Selection} from "./Extensions"
@@ -28,7 +29,7 @@ function Dialog({title,close,children}:{title:string;close:()=>void;children:Rea
   return <dialog aria-label={title} ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
     <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
 }
-function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reasoning?:Reasoning}){
+function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"search")=>void;guide?:boolean;reasoning?:Reasoning}){
   const [models,setModels]=useState<Models>()
   const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
   const inbox=useInbox(!!models,()=>show(current=>current||"inbox"))
@@ -196,7 +197,7 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
       <SearchSelect label="对话模型" value={model} choose={choose} disabled={!!running||sending}
         options={models.chat.available.map(value=>({value,label:reasoning?.labels?.[value]||value}))} icon={<MessageSquare/>}/></div>
     {effort&&<div className="select-field turn-effort">{!compact&&"推理档位"}
-      <TurnEffort selection={effort} choose={setOverride} disabled={!!running||sending}/>
+      <TurnEffort model={reasoning?.labels?.[model]||model} selection={effort} choose={setOverride} disabled={!!running||sending}/>
       {!compact&&<small>{effort.hint}</small>}</div>}
     {!!models.image.available.length&&<div className="select-field">{!compact&&"图像模型"}
       <SearchSelect label="图像模型" value={image} choose={pickImage} disabled={!!running||sending} icon={<ImageIcon/>}
@@ -204,7 +205,7 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
   </div>
   const notice=error&&<div role="alert">{error}<button type="button" aria-label="关闭提示" onClick={()=>warn("")}><X/></button></div>
   if(!models&&remoteDesktop)return <div className="welcome">{error?<div>{notice}<button onClick={connect}>重试连接</button></div>:"正在连接远程助理…"}</div>
-  if(!models&&settings)return <div className="welcome">{error?<div>{notice}<button onClick={settings}>检查本地设置</button></div>:"正在打开工作台…"}</div>
+  if(!models&&settings)return <div className="welcome">{error?<div>{notice}<button onClick={()=>settings()}>检查本地设置</button></div>:"正在打开工作台…"}</div>
   if(!models)return <div className="welcome"><form onSubmit={e=>{
     e.preventDefault()
     const token=String(new FormData(e.currentTarget).get("token")).trim()
@@ -217,18 +218,17 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
   </form></div>
   return <div className={"shell"+(side?" sidebar":"")+(preview?" opened":"")}>
     {side&&<nav>
-      <Brand/>
+      <div className="nav-top"><Brand/><button aria-label="新手引导" title="新手引导" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/></button></div>
       {remoteDesktop&&<div className="server-label">远程工作台</div>}
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
       <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
       {features?.workflows&&<button onClick={()=>show("workflows")}><Workflow/>工作流</button>}
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
-      {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>扩展中心</button>}
+      <button onClick={()=>show("plugins")}><Puzzle/>插件</button>
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
-      <button onClick={()=>show("accounts")} title="Gmail、日历、GitHub 与桌面通知"><Link2/>账号与连接</button>
       {features?.memory&&<button onClick={()=>show("memory")}><BookOpen/>记忆中心</button>}
       <div className="nav-search"><Search/><input type="search" aria-label="查找项目和会话" placeholder="查找项目和会话" value={query} onChange={e=>search(e.target.value)}/></div>
-      <div className="label">项目<button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
+      <div className="label">项目<button className="show-archives" aria-pressed={archive} title="显示归档内容" onClick={()=>archived(!archive)}>归档</button><button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
         {visibleProjects.map(p=><div key={p.id} className="tree">
           <div className="row"><button className="project" disabled={sending} onClick={()=>visit("",p.id)}><Folder/>{p.archived?"已归档 · ":""}{p.name}</button>
@@ -239,8 +239,7 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
         <div className="label">独立会话</div>{children("")}
         {query.trim()&&!visibleProjects.length&&!children("").length&&<button className="hint" onClick={()=>search("")}>没有匹配项，清除搜索</button>}
       </div>
-      <div className="nav-bottom"><button onClick={()=>show("settings")}><Settings2/>设置与连接<i/></button>
-        <button title="新手引导" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/>引导</button></div>
+      <div className="nav-bottom"><button onClick={()=>settings?settings():show("settings")}><Settings2/>模型设置</button></div>
     </nav>}
     <main>
       <header><button title="切换侧栏" onClick={()=>toggle(!side)}><Menu/></button>
@@ -312,36 +311,31 @@ function App({settings,guide,reasoning}:{settings?:()=>void;guide?:boolean;reaso
         }}/>
     </Dialog>}
     {modal==="remote"&&<Dialog title="远程助理" close={()=>show("")}><RemoteSettings/></Dialog>}
-    {modal==="personal"&&<Dialog title={remoteDesktop?"远程个人助理":"个人助理"} close={()=>show("")}>
+    {(modal==="personal"||modal==="preferences")&&<Dialog title={remoteDesktop?"远程个人助理":"个人助理"} close={()=>show("")}>
       {desktop&&<AssistantLocation configure={()=>show("remote")}/>}
       {remoteDesktop&&<p>当前使用远程服务器。关闭此窗口即可返回本机，服务器会继续运行。</p>}
-      <Personal projects={projects} visit={jump}/></Dialog>}
+      <Personal projects={projects} visit={jump} connect={()=>show("plugins")} initialMemory={modal==="preferences"}/></Dialog>}
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
-    {["extensions","choices","projectExtensions"].includes(modal)&&<Dialog title="扩展中心" close={()=>show("")}>
+    {["extensions","choices","projectExtensions"].includes(modal)&&<Dialog title="会话与项目能力" close={()=>show("")}>
       <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"} projectScope={modal==="projectExtensions"}/></Dialog>}
     {features?.workflows&&["workflows","extract"].includes(modal)&&<Dialog title="工作流" close={()=>show("")}>
       <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
     </Dialog>}
     {modal==="schedules"&&<Dialog title="定时任务" close={()=>show("")}><Automations extensions={features?.extensions} projects={projects} project={project} visit={jump}/></Dialog>}
-    {(modal==="accounts"||modal==="publishing")&&<Dialog title="账号与连接" close={()=>show("")}>
-      <Personal projects={projects} visit={jump} center={modal} services={(settings||desktop||features?.extensions)?<>
-        {settings&&<button onClick={()=>{show("");settings()}}><Settings2/>ChatGPT、OpenAI、OpenRouter 与 Exa<ChevronRight/></button>}
-        {desktop&&<button onClick={()=>show("remote")}><Link2/>远程助理<ChevronRight/></button>}
-        {features?.extensions&&<button onClick={()=>show("extensions")}><Puzzle/>Plugin 与 MCP 工具<ChevronRight/></button>}
-      </>:undefined}/>
+    {modal==="plugins"&&<Dialog title="插件" close={()=>show("")}>
+      <PluginHub preferences={()=>show("preferences")}
+        useExample={task=>{type(draft.trim()?draft+"\n"+task:task);show("");if(innerWidth<=760)toggle(false);requestAnimationFrame(()=>field.current?.focus())}}
+        extensions={features?.extensions?mode=><Extensions key={mode} project={project} session={session}
+          draft={extensionDraft} setDraft={setExtensionDraft} chat={false} hub={mode} initialKind={mode==="manage"?"plugins":"skills"}/>:undefined}
+        utilities={<>
+          {settings&&<><button onClick={()=>{show("");settings("search")}}><Search/>Exa 网页搜索<ChevronRight/></button>
+            <button onClick={()=>{show("");settings("runtime")}}><Settings2/>本地运行环境<ChevronRight/></button></>}
+          {desktop&&<button onClick={()=>show("remote")}><Link2/>远程助理<ChevronRight/></button>}
+          {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开工作区</button>}
+        </>}/>
     </Dialog>}
-    {modal==="settings"&&<Dialog title="设置与连接" close={()=>show("")}>
-      <p><i/> {location.host} · {features?.sandbox||"纯对话"}</p>
-      {pickers(false)}
-      <p>以上选择用于当前任务。{settings?"可在模型设置里修改列表和默认值。":"可用模型由服务端提供。"}</p>
-      {settings&&<button className="accent" onClick={()=>{show("");settings()}}>模型、密钥与运行环境</button>}
-      <button onClick={()=>show("accounts")}><Link2/>账号与连接<ChevronRight/></button>
-      {desktop&&<button onClick={()=>show("publishing")}><Settings2/>发布与部署<ChevronRight/></button>}
-      {desktop&&<button onClick={()=>show("remote")}>管理远程助理</button>}
-      {features?.extensions?<button onClick={()=>show("extensions")}><Puzzle/>管理扩展</button>:(["skills","plugins","mcp"] as const).map(k=><p key={k}><strong>{k.toUpperCase()}</strong>　{features?.[k]?.join(" · ")||"无显式选择"}</p>)}
-      <p>Exa 搜索 · {features?.search?"已启用":"未启用"}</p>
-      <label><input type="checkbox" checked={archive} onChange={e=>archived(e.target.checked)}/> 显示归档内容</label>
-      {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开连接</button>}{notice}
+    {modal==="settings"&&<Dialog title="模型设置" close={()=>show("")}>
+      {pickers(false)}<p>以上选择用于当前任务。可用模型由服务端提供。</p>{notice}
     </Dialog>}
     {["projects","sessions"].includes(modal)&&<Dialog title={edit?"编辑"+(modal==="projects"?"项目":"会话"):"新建项目"} close={()=>show("")}>
       <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget),modal,edit)}}>

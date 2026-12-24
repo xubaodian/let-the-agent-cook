@@ -85,6 +85,9 @@ class RunQueue:
             files = await asyncio.to_thread(restore, self.store, job, events.control)
             if getattr(self.store, "publications", None):
                 self.store.publications.attach(job, events.control)
+            if (job.session_id and not events.control.restricted and events.control.budget is None
+                    and events.control.workflow_file is None and not job.planning):
+                events.control.connectors = getattr(self.store, "connectors", None)
             result = await self.execute(
                 job, files, events, self.store.artifacts / f"{job.id}-artifacts",
             )
@@ -158,6 +161,7 @@ def create_app(
     scheduler = Scheduler(store, queue, chat_default, image_default if workspace else None)
     embedded = local_workspace is not None and os.getenv("AGENT_COOK_DESKTOP_READY") == "port-v1"
     personal = Personal(store, queue, chat_default, Connectors(directory, desktop=embedded))
+    store.connectors = personal.connectors
     from agent_cook.server import memory
     store.learning = memory.Learning(store, memory_complete)
     bearer = HTTPBearer(auto_error=False)
@@ -367,6 +371,7 @@ def create_app(
 
     from agent_cook.server import publications
     publications.mount(app, store, artifact_file, preview_factory, personal.connectors.desktop)
+    personal.connectors.publishing = store.publications.connections
 
     @app.get("/v1/runs/{run_id}/artifacts/{artifact_id}")
     async def artifact(run_id: str, artifact_id: str):

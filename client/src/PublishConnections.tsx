@@ -12,9 +12,9 @@ type Provider="github"|"cloudflare"
 type Status={url:string;code:string;options:{id:string;name:string}[]}
 const root="publications/"
 const names={github:"GitHub",cloudflare:"Cloudflare"}
-const open=(provider:Provider,url:string)=>window.cook!.call({action:"publishLogin",provider,url})
+const open=(provider:Provider,url:string,code:string)=>window.cook!.call({action:"publishLogin",provider,url,code})
 
-export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
+export function PublishConnections({changed,only}:{changed?:(state:Settings)=>void;only?:Provider}){
   const [settings,set]=useState<Settings>()
   const [active,select]=useState<Provider>()
   const [manual,edit]=useState<Provider>()
@@ -52,7 +52,7 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
     const id=generation.current
     let opened=false
     try{
-      const {attempt}=await api<{attempt:string}>(root+"oauth/"+provider+(reuse?"?reuse=true":""),{})
+      const {attempt}=await api<{attempt:string}>(root+"oauth/"+provider+(provider==="github"?"?shared=true"+(reuse?"&reuse=true":""):reuse?"?reuse=true":""),{})
       if(generation.current!==id){void api(root+"oauth/"+attempt,{},"DELETE").catch(()=>{});return}
       current.current=attempt
       while(id===generation.current){
@@ -62,12 +62,12 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
         if(result.options.length){
           const previous=provider==="github"?settings?.repo:settings?.account
           const found=result.options.find(o=>o.id===previous)
-          choose(found?.id||(result.options.length===1?result.options[0].id:""))
+          choose(found?.id||result.options.find(o=>o.id==="@notifications")?.id||(result.options.length===1?result.options[0].id:""))
           return
         }
         if(result.url&&!opened){
           opened=true
-          void open(provider,result.url).catch(()=>{if(id===generation.current)fail("请点击下方链接打开授权页。")})
+          void open(provider,result.url,result.code).catch(()=>{if(id===generation.current)fail("请点击下方链接打开授权页。")})
         }
         await new Promise(resolve=>setTimeout(resolve,1100))
       }
@@ -82,15 +82,15 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
       const state=await api<Settings>(root+"connections/"+provider,body,"PUT")
       current.current=""
       reset();update(state)
-      say(names[provider]+" 已连接，发布目标已保存。")
+      say(provider==="github"&&!state.gallery?"GitHub 通知已连接，可随时选择仓库。":names[provider]+" 已连接，发布目标已保存。")
     })
   }
   const readonly=!settings?.editable||!!settings.locked
   return <div className="publish-connections">
-    <p>连接后即可发布作品。每次公开前，你都可以检查文件和目标。</p>
+    {!only&&<p>发布前请检查作品文件和发布目标。</p>}
     {settings?.locked?<p role="alert">请解锁系统凭据库并重启。</p>:settings&&!settings.editable&&<p>当前连接由环境变量管理。</p>}
-    {settings&&(["cloudflare","github"] as const).map(provider=>{
-      const gh=provider==="github",name=names[provider],connected=gh?settings.gallery:settings.cloud
+    {settings&&(["cloudflare","github"] as const).filter(p=>!only||only===p).map(provider=>{
+      const gh=provider==="github",name=names[provider],connected=gh?settings.gallery||settings.githubOAuth:settings.cloud
       const oauth=gh?settings.githubOAuth:settings.cloudflareOAuth
       const target=gh?settings.repo:settings.account
       const label=gh?"作品展仓库":"发布账号"
@@ -99,12 +99,12 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
       return <div className="binding" key={provider}>
         <div className="binding-head">
           <span className={gh?"git":"workers"}>{gh?<FolderGit2/>:<Cloud/>}</span>
-          <div><strong>{name}</strong><small>{gh?"收录到作品展 · 可选":"发布网站、游戏和演示文稿"}</small></div>
+          <div><strong>{name}</strong><small>{gh?"读通知 · 可选作品展仓库":"发布网站、游戏和演示文稿"}</small></div>
           {connected?<span className="binding-ok"><CheckCircle2/>已连接</span>:
             <button className="solid" disabled={locked} onClick={()=>void start(provider)}>连接 {name}<ArrowUpRight/></button>}
         </div>
         {connected&&<div className="binding-target">
-          <b>{gh?target:settings.domain||target}</b>
+          <b>{gh?target||"仅通知":settings.domain||target}</b>
           <small>{gh?settings.login&&"@"+settings.login:settings.domain&&target} · {oauth?"OAuth":"令牌"}</small>
         </div>}
         {!active&&manual!==provider&&<>
@@ -113,7 +113,7 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
               const result=await api<{label:string}>(action+"/check",{})
               say(name+" 连接正常 · "+result.label)
             })}><RefreshCw/>检测连接</button>
-            {oauth&&<button disabled={locked} onClick={()=>void start(provider,true)}>{gh?"切换仓库":"切换目标"}</button>}
+            {oauth&&<button disabled={locked} onClick={()=>void start(provider,true)}>{gh?target?"切换仓库":"选择仓库":"切换目标"}</button>}
             <button disabled={locked} onClick={()=>void start(provider)}>重新授权</button>
             <button disabled={locked} onClick={()=>{
               if(confirm("仅在本机断开 "+name+"？已发布的作品保持在线。撤销授权需前往平台设置。"))
@@ -121,7 +121,7 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
             }}>断开</button>
           </div>}
           {!readonly&&<div className="binding-note">
-            <small>{gh?"登录将切换本机 GitHub CLI 的当前账号，并请求仓库、组织读取和 Gist 权限。仅授权单个仓库可用手动配置。":
+            <small>{gh?"登录会切换 GitHub CLI 当前账号并请求仓库、组织读取和 Gist 权限。一次性设备码将自动复制，粘贴到 GitHub 即可。":
               "Wrangler 会请求查看账号和编辑 Workers 脚本的权限。"}</small>
             <button disabled={locked} onClick={()=>{reset();edit(provider)}}>手动配置 {name}</button>
           </div>}
@@ -139,17 +139,17 @@ export function PublishConnections({changed}:{changed?:(state:Settings)=>void}){
         </form>}
         {active===provider&&<div className="approve">
           {reply?.options.length?<>
-            <small>授权成功，请确认{label}。</small>
+            <small>{gh?"授权成功。只看通知可跳过仓库，收录作品时再选。":"授权成功，请确认发布账号。"}</small>
             <SearchSelect label={label} value={choice} choose={choose} disabled={busy}
               options={reply.options.map(o=>({value:o.id,label:o.name}))}/>
           </>:<>
             <div role="status" className="row"><LoaderCircle/>{reply?.url?"请在官方页面确认授权":"正在准备连接…"}</div>
             {reply?.url&&<>
-              <small>请核对或输入本次设备码。授权完成后这里会自动更新。</small>
+              <small>{gh?"请在 GitHub 粘贴设备码并确认，授权完成后自动返回。":"请在 Cloudflare 核对授权，本页会自动更新。"}</small>
               <div className="binding-tools"><button aria-label="复制设备码" onClick={()=>{
                 navigator.clipboard.writeText(reply.code).then(()=>say("已复制设备码。")).catch(()=>fail("请手动复制设备码。"))
               }}><code>{reply.code}</code><Copy/></button>
-              <button onClick={()=>void open(provider,reply.url).catch(()=>fail("打开系统浏览器失败。"))}>打开授权页<ExternalLink/></button></div>
+              <button onClick={()=>void open(provider,reply.url,reply.code).catch(()=>fail("打开系统浏览器失败。"))}>打开授权页<ExternalLink/></button></div>
             </>}
           </>}
           <div className="row"><button disabled={busy} onClick={reset}>取消</button>

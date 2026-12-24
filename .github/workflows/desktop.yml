@@ -145,6 +145,11 @@ jobs:
           pattern: Desktop-*
           path: packages
           merge-multiple: true
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - name: Build and import the standalone Python SDK
+        run: |
+          uv build --wheel --out-dir "$PWD/packages" agent/sdk
+          uv run --no-project --isolated --with packages/agent_cook_sdk-*.whl python -c "from agent_cook_sdk import AgentCook"
       - id: prepare
         run: bash client/release-preview.sh
       - name: Stage verified installers
@@ -159,4 +164,5 @@ jobs:
             packages/AgentCook-Desktop-macos-arm64.dmg
             packages/AgentCook-Desktop-windows-x64.exe
             packages/AgentCook-Desktop-ubuntu-amd64.deb
+            packages/agent_cook_sdk-*.whl
             packages/SHA256SUMS.txt

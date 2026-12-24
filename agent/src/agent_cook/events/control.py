@@ -15,6 +15,7 @@ class RunControl:
         self.local = None
         self.memory = None
         self.publication = None
+        self.connectors = None
         self.workflow_file: bool | None = None
         self.budget: int | None = None
         self.pending: list[str] = []

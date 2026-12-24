@@ -85,6 +85,8 @@ def discover_direct(provider, credential):
         if plan and isinstance(row.get("display_name"), str):
             labels[model] = row["display_name"]
         levels = row.get("supported_reasoning_levels", row.get("supported_reasoning_efforts"))
+        if levels is None and isinstance(row.get("reasoning"), dict):
+            levels = row["reasoning"].get("supported_efforts")
         if isinstance(levels, list):
             values = [level.get("effort") if isinstance(level, dict) else level for level in levels]
             efforts[model] = [level for level in REASONING_EFFORTS if level in values]

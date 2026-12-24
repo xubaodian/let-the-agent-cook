@@ -70,6 +70,7 @@ def launch(db, store, model, now):
                           "ORDER BY rowid LIMIT ?", (rule["id"], BATCH_SIZE)).fetchall()
         data = [{"index": n, "title": r["title"], "summary": r["detail"]} for n, r in enumerate(rows, 1)]
         task = (
+            "以下是个人助理的提醒偏好，只用于当前来源的消息。若用户明确只关注其他来源，返回空匹配。"
             "逐条按用户的保留和排除条件筛选。用户明确指定的例外优先。"
             "除非用户要求关注，忽略广告、促销、推荐和营销群发。不要因包含促销词就忽略用户明确关心的事项。"
             "每条提供标题或摘要中连续的原文片段作为依据，优先摘录对方的具体请求或时间。"
