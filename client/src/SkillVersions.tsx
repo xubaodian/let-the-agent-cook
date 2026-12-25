@@ -17,7 +17,7 @@ export function SkillVersions({reload}:{reload:()=>Promise<void>}){
   }
   if(!Object.keys(items).length&&!error)return null
   return <section>
-    <b>Skill 版本与审批</b>
+    <b>技能版本与审批</b>
     {error&&<p role="alert">{error}</p>}
     {Object.entries(items).map(([name,versions])=><details key={name} open={versions.some(v=>v.state==="pending")}>
       <summary>{name} · {versions.length} 个版本</summary>

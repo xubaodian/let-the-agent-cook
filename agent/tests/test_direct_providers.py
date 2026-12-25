@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import ssl
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -147,6 +148,41 @@ class VerificationTest(unittest.TestCase):
             for client, nonce in [("other", "nonce"), ("client", "wrong")]:
                 with self.assertRaises(auth.ChatGPTError):
                     auth._identity(token, client, nonce)
+
+    def test_dynamic_login_real_jwks_retry_and_signature(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+        jwk.update(kid="current", use="sig", alg="RS256")
+        nonce = []
+        def callback(params, client):
+            nonce.append(params["nonce"])
+            return dict(client_id="issued", code="private-code", redirect_uri="http://127.0.0.1:9876/auth/callback")
+        def post(url, data, **kwargs):
+            self.assertEqual(data["client_id"], "issued")
+            token = jwt.encode(dict(iss=auth.ISSUER, sub="me", aud="issued", nonce=nonce[0],
+                                    iat=int(time.time())+12, exp=int(time.time())+600), key,
+                               algorithm="RS256", headers={"kid":"current"})
+            return httpx.Response(200, json=dict(id_token=token, scope=auth.SCOPES, expires_in=600,
+                                                access_token="private-access", refresh_token="private-refresh"))
+        accounts = auth.Accounts(Path(self.enterContext(TemporaryDirectory())))
+        with patch.object(auth, "_callback", callback), patch.object(httpx, "post", post), patch.object(
+            httpx, "get", side_effect=[httpx.Response(503), httpx.Response(200,json={"keys":[jwk]})]
+        ) as get, patch.object(auth.time, "sleep"):
+            accounts.login()
+            self.assertTrue(accounts.labels()[0]["connected"])
+            self.assertEqual(get.call_count, 2)
+            get.assert_called_with(auth.ISSUER + "/.well-known/jwks.json", timeout=10, follow_redirects=False)
+
+    def test_jwks_failure_is_actionable_and_never_carries_credentials(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        token = jwt.encode(dict(sub="private"), key, algorithm="RS256", headers={"kid":"private"})
+        for failure, reason in [(ssl.SSLCertVerificationError("private"), "KEY_TLS"),
+                                (httpx.ReadTimeout("private"), "KEY_NETWORK"),
+                                (httpx.Response(403, text="private"), "HTTP 403")]:
+            with patch.object(httpx, "get", side_effect=[failure, failure]), patch.object(auth.time, "sleep"):
+                with self.assertRaisesRegex(auth.ChatGPTError, reason) as caught:
+                    auth._identity(token, "private", "private")
+                self.assertNotIn("private", str(caught.exception))
 
     def test_loopback_validates_state_and_client_and_catches_denial(self):
         import threading

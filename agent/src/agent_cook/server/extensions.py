@@ -120,7 +120,7 @@ def mount(app, manager, store):
         return {"ok":True}
 
     @app.post("/v1/extensions/install", status_code=201)
-    async def install(request: Request, draft: bool=False):
+    async def install(request: Request, draft: bool=False, skill_only: bool=False):
         raw = bytearray()
         async for chunk in request.stream():
             raw.extend(chunk)
@@ -130,6 +130,8 @@ def mount(app, manager, store):
             body = json.loads(raw)
             source = body.get("github")
             files = await github_archive(source) if source else await asyncio.to_thread(unpack, body)
+            if skill_only and ("SKILL.md" not in files or "plugin.json" in files or "mcp.json" in files):
+                raise ValueError("请选择只含技能的文件夹或压缩包，根目录需要有 SKILL.md。")
             manager.reload()
             if draft:
                 name,v=versions.propose(manager,files,source or "本机草稿")

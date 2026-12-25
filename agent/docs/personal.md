@@ -6,11 +6,11 @@
 
 在左侧「插件」搜索应用。普通对话和个人助理共享同一工作台里的账号，连接本身不会启动新的定期检查。
 
-1. Google 应用共用桌面 OAuth 客户端。已预置客户端时直接在系统浏览器授权，否则在自己的 Google Cloud 项目启用所需的 Gmail、Calendar、Drive 或 Tasks API，在[授权受众](https://console.cloud.google.com/auth/audience)中添加测试用户，创建[桌面应用客户端](https://console.cloud.google.com/auth/clients)并首次导入 JSON。可用环境变量 `AGENT_COOK_GOOGLE_DESKTOP_CLIENT` 预置本应用的 installed JSON，请勿提交凭据。每增加一个应用会要求确认对应的只读范围。配置了允许的收件地址时还会申请 Gmail 发送权限，发送需逐封审批。
+1. Google 应用共用桌面 OAuth 客户端。预置客户端时直接在系统浏览器授权。未预置时，个人账号可选「打开 Google 并检测下载」，在个人模式中选择或创建项目，点击 Create Client 并下载。应用在十分钟内只检查下载目录中新出现的桌面凭据文件，点击确认后才读取并打开授权页，不删除原文件。也可手动选择已下载的文件。组织账号或缺少某项 API 时，可在自己的 Google Cloud 项目启用所需的 Gmail、Calendar、Drive 或 Tasks API，在[授权受众](https://console.cloud.google.com/auth/audience)中添加测试用户，创建[桌面应用客户端](https://console.cloud.google.com/auth/clients)并首次导入 JSON。可用环境变量 `AGENT_COOK_GOOGLE_DESKTOP_CLIENT` 预置本应用的 installed JSON，请勿提交凭据。每增加一个应用会要求确认对应的只读范围。配置了允许的收件地址时还会申请 Gmail 发送权限，发送需逐封审批。
 2. GitHub 打开官方设备授权页，设备码自动复制。在浏览器粘贴并确认登录。可选择仅使用通知，也可选择作品展仓库，之后可以更改。GitHub CLI 请求的权限包含仓库访问，即使未选择作品展仓库。旧通知令牌优先保留，断开后使用本机 OAuth 登录。
 3. 连接 Cloudflare 后选择 Workers 发布账号。在对话中要求发布游戏时先生成确认卡，确认后上线。仅在明确要求收录时才会创建 GitHub 作品展 PR。
 4. 在「个人助理 → 记忆」描述希望收到的提醒。保存时会显示参与检查的已连接来源，后续新增账号需重新保存。消息偏好只交给只读筛选任务。可在收件箱或消息偏好中开启桌面通知。内容预览默认关闭，开启后锁屏可能显示摘要。
-5. 「插件 → 技能」管理任务步骤。「插件 → 管理」管理自定义插件包与 MCP 工具。工具在测试连接、选择并保存后才会加入对应作用域。
+5. 「插件 → 技能」管理任务步骤。右上角「添加」接入 MCP，返回「插件」可查看新卡片。工具在测试连接、选择并保存后才会加入对应作用域。
 
 客户端只从 JSON 读取桌面应用的 ID 和密钥，回调端口自动分配。凭据优先存入系统凭据库，不可用时仅本次进程有效。断开本机连接后，如需撤销授权，请再从提供方的账号设置中移除。
 

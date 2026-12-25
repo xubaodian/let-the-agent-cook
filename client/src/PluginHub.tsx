@@ -1,6 +1,7 @@
 import {useEffect,useState, type ReactNode} from "react"
-import {ArrowLeft,ArrowUpRight,Check,ChevronRight,Cloud,Ellipsis,Github,ListFilter,Plus,Search} from "lucide-react"
+import {ArrowLeft,ArrowUpRight,BookOpen,Check,ChevronDown,ChevronRight,Plug,Cloud,Ellipsis,Github,ListFilter,Plus,Search} from "lucide-react"
 import {api} from "./api"
+import {Extensions,visibleServers,type Catalog,type ExtensionContext} from "./Extensions"
 import {GoogleConnector,LegacyGitHub,googleApps,type Connections} from "./Accounts"
 import {PublishConnections,type Settings} from "./PublishConnections"
 import "./plugins.css"
@@ -14,7 +15,7 @@ const apps={
   tasks:["Google Tasks","查看默认清单中的待办事项","整理 Google Tasks 中未完成的事项，按到期时间排列。"]
 }
 type Id=keyof typeof apps
-type Mode="apps"|"skills"|"manage"
+type Mode="apps"|"skills"
 const ids=Object.keys(apps) as Id[]
 const empty:Connections={google:false,github:false,oauth:false,recipients:[]}
 
@@ -34,7 +35,7 @@ function AppMark({id}:{id:Id}){
 }
 
 type Props={
-  extensions?:(mode:"skills"|"manage")=>ReactNode
+  extensions?:ExtensionContext
   preferences:()=>void
   useExample:(task:string)=>void
   utilities:ReactNode
@@ -42,6 +43,12 @@ type Props={
 export function PluginHub({extensions,preferences,useExample,utilities}:Props){
   const [mode,setMode]=useState<Mode>("apps")
   const [selected,select]=useState<Id>()
+  const [catalog,load]=useState<Catalog>()
+  const [catalogError,report]=useState("")
+  const [menu,expand]=useState(false)
+  const [add,install]=useState("")
+  const [service,openService]=useState("")
+  const [fresh,mark]=useState("")
   const [filter,toggle]=useState(false)
   const [query,search]=useState("")
   const [c,receive]=useState<Connections>(empty)
@@ -54,6 +61,22 @@ export function PluginHub({extensions,preferences,useExample,utilities}:Props){
       warn("")
     }catch{warn("未能读取账号状态，请检查连接。")}
   }
+  async function refresh(){
+    if(!extensions)return
+    try{
+      const data=await api<Catalog>("extensions")
+      if(Array.isArray(data.servers)){load(data);report("")}
+    }catch{report("自定义插件读取失败，请刷新后重试。")}
+  }
+  function tab(next:Mode){setMode(next);install("");expand(false);openService("");mark("")}
+  function start(method:string){
+    tab(method==="mcp"?"apps":"skills");install(method);toggle(false);search("")
+  }
+  function done(name?:string){
+    if(name)mark(name)
+    openService("");install("");void refresh()
+  }
+  useEffect(()=>{void refresh()},[!!extensions])
   useEffect(()=>{
     void reload()
     if(window.cook)void api<Settings>("publications/settings").then(pub).catch(()=>warn("未能读取发布账号。"))
@@ -62,6 +85,9 @@ export function PluginHub({extensions,preferences,useExample,utilities}:Props){
     id==="cloudflare"?!!p?.cloud:googleApps(c).includes(id)
   const choices=ids.filter(id=>(!filter||connected(id))&&
     [id,...apps[id],id==="calendar"?"日历":id==="drive"?"云盘":id==="gmail"?"邮箱":""].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
+  const enabled=(name:string)=>catalog?.selection.mcp_tools.filter(t=>t.startsWith(name+"/")).length||0
+  const custom=catalog?visibleServers(catalog).filter(s=>(!filter||enabled(s.name)>0)&&
+    [s.name,"MCP",...s.tools].join(" ").toLowerCase().includes(query.trim().toLowerCase())):[]
   const selectedGoogle=selected&&selected!=="github"&&selected!=="cloudflare"?selected:undefined
   return <div className="plugin-hub">
     {selected?<div className="app-detail">
@@ -80,34 +106,52 @@ export function PluginHub({extensions,preferences,useExample,utilities}:Props){
         </button>
         {["github","gmail","calendar"].includes(selected)&&<button className="accent" onClick={preferences}>个人助理的消息偏好<ChevronRight/></button>}
       </>}
+    </div>:extensions&&(service||add==="mcp")?<div className="app-detail">
+      {service&&<button className="hub-back" onClick={()=>done()}><ArrowLeft/>全部插件</button>}
+      <div className="app-identity"><span className="app-icon custom"><Plug/></span><div>
+        <strong>{service||"添加 MCP 服务"}</strong><small>{service?"自定义插件":"可填写服务地址、本机命令或导入 JSON"}</small>
+      </div></div>
+      <Extensions {...extensions} chat={false} hub="server" server={service||undefined} initialInstall={add}
+        onDone={done} onChange={refresh}/>
     </div>:<>
       <div className="hub-top">
         <div role="group" aria-label="插件分类">
-          <button aria-pressed={mode==="apps"} onClick={()=>setMode("apps")}>插件</button>
-          {extensions&&<button aria-pressed={mode==="skills"} onClick={()=>setMode("skills")}>技能</button>}
+          <button aria-pressed={mode==="apps"} onClick={()=>tab("apps")}>插件</button>
+          {extensions&&<button aria-pressed={mode==="skills"} onClick={()=>tab("skills")}>技能</button>}
         </div>
         <div>
           {mode==="apps"&&<button aria-label="只看已连接" title="只看已连接" aria-pressed={filter} onClick={()=>toggle(!filter)}><ListFilter/></button>}
-          <button aria-pressed={mode==="manage"} onClick={()=>setMode("manage")}>管理<ChevronRight/></button>
+          {catalog?.local&&<div className="hub-add" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))expand(false)}}
+            onKeyDown={e=>{if(menu&&e.key==="Escape"){e.preventDefault();e.stopPropagation();expand(false)}}}>
+            <button className="solid" aria-expanded={menu} onClick={()=>expand(!menu)}><Plus/>添加<ChevronDown/></button>
+            {menu&&<div className="add-options">
+              <button onClick={()=>start("mcp")}><Plug/>添加 MCP 服务</button>
+              <button onClick={()=>start("folder")}><BookOpen/>导入技能</button>
+            </div>}
+          </div>}
         </div>
       </div>
+      {catalogError&&<button onClick={refresh}>{catalogError}</button>}
       {mode==="apps"?<>
         <div className="hub-search"><Search/><input type="search" value={query} placeholder="搜索插件" aria-label="搜索插件" onChange={e=>search(e.target.value)}/></div>
-        <div className="row hub-heading"><strong>{filter?"已连接":"常用应用"}</strong>
+        <div className="row hub-heading"><strong>{filter?"已连接":"全部插件"}</strong>
           <small>普通对话与个人助理共享</small></div>
         <div className="app-grid">{choices.map(id=><button key={id} aria-label={apps[id][0]} onClick={()=>select(id)}>
           <AppMark id={id}/><span className="app-info"><b>{apps[id][0]}</b><small>{apps[id][1]}</small></span>
           {connected(id)?<span className="active-app" title="已连接"><Check/><Ellipsis/></span>:<Plus/>}
+        </button>)}{custom.map(s=><button key={"server/"+s.name} aria-label={s.name+" · 自定义插件"} onClick={()=>openService(s.name)}>
+          <span className="app-icon custom"><Plug/></span>
+          <span className="app-info"><b>{s.name}</b><small>{s.name===fresh?"刚导入 · ":""}
+            {enabled(s.name)?"已授权 "+enabled(s.name)+" 个工具":s.tools.length?"选择可用工具":"等待连接"}
+            {" · "}{s.type==="stdio"?"本机命令":"远程服务"}</small></span>
+          {enabled(s.name)?<span className="active-app" title="已授权"><Check/><Ellipsis/></span>:<Plus/>}
         </button>)}</div>
-        {!choices.length&&<p>{filter?"没有符合条件的已连接应用。":"没有匹配的应用。"}</p>}
+        {!choices.length&&!custom.length&&<p>{filter?"没有符合条件的已连接应用。":"没有匹配的应用。"}</p>}
         <div className="hub-foot"><small>连接后可以在对话中使用。定期检查只在保存消息偏好后开启。</small>
           <button className="accent" onClick={preferences}>消息偏好<ChevronRight/></button></div>
-      </>:mode==="skills"?extensions?.("skills"):<>
-        <div className="hub-tools">{utilities}</div>
-        {extensions&&<><h3>自定义插件</h3>
-          <p>技能提供任务步骤，插件包可以组合技能和工具。要接入外部工具服务，请在高级选项中选择 MCP。</p>
-          {extensions("manage")}</>}
-      </>}
+        <details className="hub-extra"><summary>更多设置</summary><div className="hub-tools">{utilities}</div></details>
+      </>:extensions&&<Extensions {...extensions} key={add||"skills"} chat={false} hub="skills" initialInstall={add}
+        onDone={done} onChange={refresh}/>}
     </>}
     {error&&<p role="alert">{error}</p>}
   </div>

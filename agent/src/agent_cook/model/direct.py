@@ -8,6 +8,7 @@ import httpx
 from httpx_sse import SSEError, aconnect_sse
 
 from agent_cook.core.types import AgentRunError
+from agent_cook.model.continuation import Socket, fingerprint, previous
 from agent_cook.model.catalog import REASONING_EFFORTS
 from agent_cook.model.chatgpt_auth import ChatGPTError, ChatGPTSession, RESOURCE
 from agent_cook.model.openrouter_responses import _decode_response, _encode_message, _OUTPUT_ITEMS
@@ -107,18 +108,25 @@ def _input(messages, replay_key):
 
 
 class DirectResponses:
-    def __init__(self, client: httpx.AsyncClient, credential: str | ChatGPTSession, efforts=None):
+    def __init__(self, client: httpx.AsyncClient, credential: str | ChatGPTSession, efforts=None, *, continuation=False, store=False):
         self.client = client
         self.credential = credential
         self.efforts = efforts or {}
         self.plan = isinstance(credential, ChatGPTSession)
         self.provider = "chatgpt" if self.plan else "openai"
+        self.store = bool(continuation and store and not self.plan)
+        self.socket = Socket() if continuation and not self.store else None
         self.replay = "openai_responses" if not self.plan else "chatgpt_" + credential.account
+
+    async def close(self):
+        if self.socket:
+            await self.socket.close()
 
     async def next_turn(self, *, model, messages, tools, web_enabled=False, on_text=None):
         if "/" in model:
             raise AgentRunError("请使用当前接入方式的模型 ID，或在模型设置中切换到 OpenRouter。")
-        body = {"model": model, "input": list(_input(messages, self.replay)), "store": False,
+        items = list(_input(messages, self.replay))
+        body = {"model": model, "input": items, "store": self.store,
                 "stream": True, "include": ["reasoning.encrypted_content"]}
         if effort := self.efforts.get(model):
             body["reasoning"] = {"effort": effort}
@@ -130,6 +138,55 @@ class DirectResponses:
             functions.append({"type": "web_search"})
         if functions:
             body["tools"] = functions
+
+        def decode(data, transport):
+            if data.get("status") != "completed":
+                raise AgentRunError(_problem(self.provider, data))
+            turn = _decode_response(data, web_enabled=web_enabled)
+            saved = turn.message.provider_data.get(_OUTPUT_ITEMS)
+            metadata = {self.replay: saved} if saved else {}
+            rid = data.get("id")
+            if self.store and isinstance(rid, str) and rid and saved:
+                prefix = [*items, *saved]
+                metadata["openai_chain"] = {"id": rid, "count": len(prefix),
+                    "signature": fingerprint(self.credential, model, [rid, prefix])}
+            usage = dict(turn.usage, provider=self.provider, transport=transport,
+                         continued="previous_response_id" in body)
+            return replace(turn, usage=usage, message=replace(turn.message, provider_data=metadata))
+
+        socket = self.socket
+        if socket and not socket.busy and not socket.disabled:
+            socket.busy = True
+            try:
+                key = await asyncio.to_thread(self.credential.access) if self.plan else self.credential
+                if await socket.open(_headers(key)):
+                    if socket.last:
+                        prior, offset = previous(messages, model, items, None, socket.last)
+                        if prior:
+                            body.update(previous_response_id=prior, input=list(_input(messages[offset:], self.replay)))
+                    socket.last = None
+                    attempt = {k:v for k,v in body.items() if k != "stream"}
+                    data = await socket.generate(attempt, on_text, lambda d: _problem(self.provider, d))
+                    if data is None:
+                        body.pop("previous_response_id")
+                        body["input"] = items
+                        data = await socket.generate({k:v for k,v in body.items() if k != "stream"},
+                                                     on_text, lambda d: _problem(self.provider, d))
+                    turn = decode(data, "websocket")
+                    if isinstance(data.get("id"), str) and data["id"]:
+                        socket.last = ((*messages, turn.message), model, data["id"])
+                    return turn
+            except ChatGPTError as error:
+                raise AgentRunError(str(error)) from None
+            except BaseException:
+                await socket.close()
+                raise
+            finally:
+                socket.busy = False
+        if self.store:
+            prior, offset = previous(messages, model, items, self.credential, None)
+            if prior:
+                body.update(previous_response_id=prior, input=items[offset:])
 
         emitted = False
 
@@ -145,7 +202,12 @@ class DirectResponses:
                         await response.aread()
                         if response.status_code in (502, 503, 504):
                             response.raise_for_status()
-                        raise AgentRunError(_problem(self.provider, _json(response), response.status_code, rid))
+                        data = _json(response)
+                        error = data.get("error", data) if isinstance(data, dict) else {}
+                        if ("previous_response_id" in body and isinstance(error, dict)
+                                and error.get("code") == "previous_response_not_found"):
+                            return None
+                        raise AgentRunError(_problem(self.provider, data, response.status_code, rid))
                     async for event in events.aiter_sse():
                         if not event.data or event.data == "[DONE]":
                             continue
@@ -156,23 +218,25 @@ class DirectResponses:
                             if on_text:
                                 on_text(item["delta"])
                         elif kind == "response.completed":
-                            data = item["response"]
-                            if data.get("status") != "completed":
-                                raise AgentRunError(_problem(self.provider, data, request_id=rid))
-                            turn = _decode_response(data, web_enabled=web_enabled)
-                            saved = turn.message.provider_data.get(_OUTPUT_ITEMS)
-                            if saved:
-                                return replace(turn, message=replace(turn.message, provider_data={self.replay: saved}))
-                            return turn
+                            return decode(item["response"], "http")
                         elif kind in ("response.failed", "response.incomplete", "error"):
-                            raise AgentRunError(_problem(self.provider, item.get("response", item), request_id=rid))
+                            data = item.get("response", item)
+                            if (not emitted and "previous_response_id" in body
+                                    and (data.get("error") or data).get("code") == "previous_response_not_found"):
+                                return None
+                            raise AgentRunError(_problem(self.provider, data, request_id=rid))
             except (SSEError, json.JSONDecodeError, KeyError, TypeError):
                 raise AgentRunError("OpenAI 返回的数据格式异常。") from None
             raise AgentRunError("OpenAI 响应中断，未收到完成事件。")
 
         try:
-            return await retry_transient(request, lambda e: not emitted and isinstance(
+            result = await retry_transient(request, lambda e: not emitted and isinstance(
                 e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError)))
+            if result is None:
+                body.pop("previous_response_id")
+                body["input"] = items
+                return await request()
+            return result
         except ChatGPTError as error:
             raise AgentRunError(str(error)) from None
         except httpx.HTTPStatusError as error:

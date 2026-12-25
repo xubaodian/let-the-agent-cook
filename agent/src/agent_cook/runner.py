@@ -43,6 +43,7 @@ class _OpenRouterModels:
                  efforts: Mapping[str, str] | None = None) -> None:
         self._chat = OpenRouterModel(client)
         self._responses = OpenRouterResponsesModel(client)
+        self._default_api = "responses" if hasattr(client, "responses") else "chat_completions"
         self._override = override
         self._apis = apis or {}
         self._efforts = efforts or {}
@@ -50,7 +51,7 @@ class _OpenRouterModels:
     async def next_turn(
         self, *, model: str, messages: Sequence[Message], tools: Sequence[ToolDefinition], web_enabled: bool = False, on_text=None,
     ) -> ModelTurn:
-        api = self._override or self._apis.get(model, "chat_completions")
+        api = self._override or self._apis.get(model, self._default_api)
         adapter = self._responses if api == "responses" else self._chat
         return await adapter.next_turn(
             model=model, messages=messages, tools=tools, web_enabled=web_enabled,
@@ -72,7 +73,7 @@ async def _router_client(resources, api_key, timeout, diagnostics=None):
 
 
 async def model_connection(resources, provider, credential, *, api=None, apis=None, efforts=None,
-                           diagnostics=None, seconds=180.0):
+                           diagnostics=None, seconds=180.0, continuation=False, openai_store=False):
     timeout = Timeout(seconds, connect=5.0)
     if provider == "openrouter" and isinstance(credential, str):
         client = await _router_client(resources, credential, timeout, diagnostics)
@@ -81,7 +82,9 @@ async def model_connection(resources, provider, credential, *, api=None, apis=No
             or (provider == "openai" and isinstance(credential, str))):
         # No router headers, API keys, or raw HTTP diagnostics on the subscription route.
         http = await resources.enter_async_context(AsyncClient(timeout=timeout, follow_redirects=False))
-        return DirectResponses(http, credential, efforts), None
+        direct = DirectResponses(http, credential, efforts, continuation=continuation, store=openai_store)
+        resources.push_async_callback(direct.close)
+        return direct, None
     raise AgentRunError("模型连接与凭据不匹配，请重新选择接入方式。")
 
 
@@ -96,6 +99,8 @@ async def run_task(
     artifact_dir: Path,
     provider: str = "openrouter",
     image_api_key: str | None = None,
+    continuation: bool = True,
+    openai_store: bool = False,
     model_api: str | None = None,
     model_apis: Mapping[str, str] | None = None,
     model_efforts: Mapping[str, str] | None = None,
@@ -117,7 +122,7 @@ async def run_task(
     async with AsyncExitStack() as resources:
         model, router = await model_connection(
             resources, provider, api_key, api=model_api, apis=model_apis, efforts=model_efforts,
-            diagnostics=events.diagnostics,
+            diagnostics=events.diagnostics, continuation=continuation, openai_store=openai_store,
         )
         if events.control and events.control.restricted:
             return await run_agent(

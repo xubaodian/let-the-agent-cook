@@ -33,6 +33,7 @@ class ModelTurn:
     prompt_tokens: int | None = None
     web_usage: dict[str, int] = field(default_factory=dict)
     web_sources: tuple[dict[str, str], ...] = ()
+    usage: dict = field(default_factory=dict)
 
 
 class ModelClient(Protocol):

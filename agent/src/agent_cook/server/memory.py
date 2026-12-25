@@ -280,6 +280,11 @@ class Learning:
         try:
             async with asyncio.timeout(90):
                 result=await self.complete(PROMPT+"\n"+guide,payload)
+                if not isinstance(result, str):
+                    with self.store.connection() as usage_db:
+                        usage_db.execute("INSERT INTO background_usage VALUES (?,?,?)",
+                                         (_now(), result.usage.get("model", ""), json.dumps(result.usage)))
+                    result = result.message.content or ""
             batch=Batch.model_validate_json(result)
         except Exception:
             with self.store.connection() as db:

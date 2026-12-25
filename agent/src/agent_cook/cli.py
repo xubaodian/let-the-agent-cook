@@ -171,6 +171,7 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
     options = {
         "provider": args.config.provider,
         "image_api_key": args.config.api_key("openrouter") if direct and (image_model or catalog.image.available) else None,
+        "continuation": args.config.response_continuation, "openai_store": args.config.openai_store,
         "model_api": model_api, "model_apis": catalog.chat_apis, "model_efforts": catalog.chat_efforts,
         "image_model": image_model, "skills": skills, "plugins": plugins,
         "mcp_tools": request.mcp_tools, "web": request.web, "browser_factory": browser_factory,
@@ -677,7 +678,8 @@ def _serve(args, catalog: ModelCatalog) -> int:
                                                  api=options["model_api"], apis=options["model_apis"], seconds=80)
             result = await adapter.next_turn(model=spec.model, tools=(), messages=[
                 Message("system",system),Message("user",payload)])
-            return result.message.content or ""
+            result.usage["model"] = spec.model
+            return result
 
     app = create_app(
         args.data_dir, token=token, execute=execute, memory_complete=reflect, concurrency=args.concurrency,

@@ -35,6 +35,8 @@ _CONFIG = Draft202012Validator(_section(
     credential_ids=_section(openrouter=_TEXT, openai=_TEXT, exa=_TEXT),
     api_keys=_section(openrouter=_TEXT, openai=_TEXT, exa=_TEXT, e2b=_TEXT),
     models={"type": "object"},
+    openai_store={"type": "boolean"},
+    response_continuation={"type": "boolean"},
     model_api={"enum": [*MODEL_APIS, None]},
     sandbox=_section(
         backend={"enum": ["native", "docker", "e2b", "none", None]},
@@ -80,6 +82,8 @@ class AgentConfig:
     workspace_dir: str | None = None
     provider: str = "openrouter"
     chatgpt_account: str = ""
+    openai_store: bool = False
+    response_continuation: bool = True
     provider_models: dict[str, ModelCatalog] = field(default_factory=dict)
 
     def select(self, provider: str, account: str | None = None) -> "AgentConfig":
@@ -129,7 +133,7 @@ class AgentConfig:
         image_model: str | None = None, secure: bool = False, max_turns: int | None = None,
         model_changes: dict[str, dict[str, list[str]]] | None = None,
         effort_changes: dict[str, str] | None = None,
-        activate: bool = False,
+        activate: bool = False, openai_store: bool | None = None, response_continuation: bool | None = None,
     ) -> "AgentConfig":
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -149,6 +153,10 @@ class AgentConfig:
                 data["provider"] = self.provider
                 if self.provider == "chatgpt":
                     data["chatgpt_account"] = self.chatgpt_account
+            if openai_store is not None:
+                data["openai_store"] = openai_store
+            if response_continuation is not None:
+                data["response_continuation"] = response_continuation
             if max_turns is not None:
                 data.setdefault("run", {})["max_turns"] = max_turns
             # Only the original OpenRouter catalog uses the legacy top-level "models".

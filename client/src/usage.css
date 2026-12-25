@@ -1,0 +1,27 @@
+body dialog:has(.usage-panel){width:min(650px,94vw)}
+.usage-panel,.run-usage[open]{display:grid;gap:12px}
+.usage-panel small,.run-usage small{display:block;line-height:1.6;font-size:12px}
+.usage-ranges,.usage-sub,.usage-metrics,.run-usage summary,.usage-model summary{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+.usage-ranges{flex-wrap:wrap;gap:3px}
+.usage-ranges button{border-radius:20px;font-size:13px;padding:8px 12px}
+.usage-ranges button:last-child{margin-left:auto}
+.usage-ranges [aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.usage-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:16px;background:var(--paper);border-radius:14px;color:var(--muted);font-size:13px}
+.usage-metrics b{color:var(--ink);display:block;font-size:clamp(15px,2.05vw,19px);margin-top:5px;overflow-wrap:anywhere}
+.usage-metrics span:last-child b{color:var(--accent)}
+.usage-sub{font-size:13px;gap:6px 18px;flex-wrap:wrap}
+.usage-panel h4{font-size:14px;margin:9px 0 0}
+.usage-model{border-top:1px solid var(--line);padding-top:12px}
+.usage-model summary{justify-content:space-between;cursor:pointer;font-size:14px;overflow-wrap:anywhere}
+.usage-model summary span:last-child{text-align:right;flex:none}
+.usage-model[open]>*+*{margin-top:12px}
+.run-usage{margin:14px 0 8px}
+.run-usage summary{width:fit-content;color:var(--muted);font-size:12px;cursor:pointer}
+.run-usage summary:hover,.usage-model summary:hover{color:var(--accent)}
+.run-usage summary svg{width:15px}
+main header .usage-link{font-size:13px;color:var(--muted);flex:none}
+@media(max-width:620px){
+ .usage-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+ .usage-ranges button{font-size:12px;padding:8px}
+ .usage-link span{display:none}
+}

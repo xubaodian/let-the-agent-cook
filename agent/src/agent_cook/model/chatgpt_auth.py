@@ -4,6 +4,7 @@ import hashlib
 import json
 import secrets
 import sqlite3
+import ssl
 import time
 import webbrowser
 from contextlib import closing, contextmanager
@@ -92,18 +93,55 @@ def _callback(url_params, known_client, timeout=180):
     return dict(reply, redirect_uri=redirect)
 
 
+class _SigningKeys(jwt.PyJWKClient):
+    def fetch_data(self):
+        # Use the same CA bundle and proxy handling as the token exchange. The
+        # system urllib CA paths may not exist in the frozen desktop runtime.
+        for attempt in range(2):
+            try:
+                response = httpx.get(self.uri, timeout=10, follow_redirects=False)
+                if response.status_code == 200:
+                    return response.json()
+                if attempt or response.status_code not in (502, 503, 504):
+                    raise ChatGPTError(f"ChatGPT 验签公钥下载失败（HTTP {response.status_code}），请检查网络或代理。")
+            except (httpx.HTTPError, OSError) as exc:
+                cause = exc
+                while cause is not None:
+                    if isinstance(cause, ssl.SSLCertVerificationError):
+                        raise ChatGPTError("无法验证 ChatGPT 公钥站点的证书（KEY_TLS），请检查代理和受信任证书。") from None
+                    cause = cause.__cause__
+                if attempt:
+                    raise ChatGPTError("无法下载 ChatGPT 验签公钥（KEY_NETWORK），请检查网络或代理后重试。") from None
+            if not attempt:
+                time.sleep(0.4)
+
+
 def _identity(token, client_id, nonce):
+    if not isinstance(token, str) or not token:
+        raise ChatGPTError("ChatGPT 未返回身份凭据（ID_MISSING），请重新授权。")
     try:
-        signing_key = jwt.PyJWKClient(ISSUER + "/.well-known/jwks.json", timeout=10).get_signing_key_from_jwt(token)
+        keys = _SigningKeys(ISSUER + "/.well-known/jwks.json", cache_jwk_set=False)
+        signing_key = keys.get_signing_key_from_jwt(token)
         identity = jwt.decode(token, signing_key.key, algorithms=["RS256"], issuer=ISSUER,
-                              audience=client_id, leeway=5,
+                              audience=client_id, leeway=30,
                               options={"require": ["iss", "aud", "exp", "iat", "sub", "nonce"]})
-        if (not isinstance(identity["nonce"], str) or not secrets.compare_digest(identity["nonce"].encode(), nonce.encode())
-                or identity.get("azp", client_id) != client_id or not identity["sub"]):
-            raise ValueError
+        if not isinstance(identity["nonce"], str) or not secrets.compare_digest(identity["nonce"].encode(), nonce.encode()):
+            raise ChatGPTError("登录请求不匹配（NONCE），请关闭旧授权页并重新登录。")
+        if identity.get("azp", client_id) != client_id or not identity["sub"]:
+            raise ChatGPTError("ChatGPT 返回的账号或应用不匹配（ACCOUNT），请重新登录。")
         return identity
-    except (jwt.PyJWTError, ValueError, TypeError, OSError):
-        raise ChatGPTError("ChatGPT 身份校验失败，请检查系统时间并重新登录。") from None
+    except ChatGPTError:
+        raise
+    except (jwt.ExpiredSignatureError, jwt.ImmatureSignatureError):
+        raise ChatGPTError("ChatGPT 登录凭据已过期或尚未生效（CLOCK），请同步系统时间后重新登录。") from None
+    except (jwt.InvalidAudienceError, jwt.InvalidIssuerError):
+        raise ChatGPTError("ChatGPT 授权来源或客户端不匹配（ISSUER_AUD），请重新授权。") from None
+    except (jwt.PyJWKClientError, jwt.PyJWKSetError):
+        raise ChatGPTError("没有找到匹配的 ChatGPT 验签公钥（KEY_ID），请稍后重试。") from None
+    except jwt.InvalidSignatureError:
+        raise ChatGPTError("ChatGPT 身份签名无效（SIGNATURE），请重新登录。") from None
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        raise ChatGPTError("ChatGPT 身份凭据或公钥格式无效（ID_FORMAT），请重新登录。") from None
 
 
 def _exchange(**form):

@@ -114,7 +114,7 @@ CLI 默认记录模型诊断，终端通过 `Model trace` 显示文件路径。�
 | 任务 JSON | `model` | `image_model` |
 | 环境变量 | `OPENROUTER_MODEL` | `OPENROUTER_IMAGE_MODEL` |
 
-对话默认使用 Chat Completions。要启用 Responses，可传入 `--model-api responses`、在任务或用户配置中设置 `model_api`，或设置 `OPENROUTER_MODEL_API`。用模型目录的 `chat_apis` 为指定模型设置协议。 [OpenRouter Responses](https://openrouter.ai/docs/api_reference/responses/overview)
+OpenRouter 对话默认使用无状态 Responses。兼容旧模型时，可传入 `--model-api chat_completions`、在任务或用户配置中设置 `model_api`，或设置 `OPENROUTER_MODEL_API`。用模型目录的 `chat_apis` 为指定模型设置协议。 [OpenRouter Responses](https://openrouter.ai/docs/api_reference/responses/overview)
 
 选择对话模型时，请确认其上下文窗口和最大输出满足固定预算。 [上下文预算与压缩](architecture.md#上下文预算与压缩)
 

@@ -88,6 +88,7 @@ class OpenRouterModel:
             ),
             finish_reason=choice.finish_reason,
             prompt_tokens=prompt_tokens if type(prompt_tokens) is int and prompt_tokens > 0 else None,
+            usage=token_usage(usage, chat=True),
             web_usage=_web_usage(usage) if web_enabled else {},
             web_sources=_web_sources(raw_message) if web_enabled else (),
         )
@@ -105,6 +106,24 @@ def _hosted_web_tools() -> list[dict[str, object]]:
 
 def _field(value: object, key: str) -> Any:
     return value.get(key) if isinstance(value, Mapping) else getattr(value, key, None)
+
+
+def token_usage(usage, *, chat=False):
+    """Keep only measured counters. Cached input and reasoning are subsets."""
+    def count(obj, key):
+        n = _field(obj, key)
+        return n if type(n) is int and 0 <= n <= 2**53-1 else None
+    prompt, completion = ("prompt_tokens", "completion_tokens") if chat else ("input_tokens", "output_tokens")
+    inputs, outputs = count(usage, prompt), count(usage, completion)
+    cached = count(_field(usage, prompt + "_details"), "cached_tokens")
+    reasoning = count(_field(usage, completion + "_details"), "reasoning_tokens")
+    total = count(usage, "total_tokens")
+    if total is None and inputs is not None and outputs is not None:
+        total = inputs + outputs
+    return {"input": inputs, "output": outputs, "total": total,
+            "cached": cached if inputs is not None and cached is not None and cached <= inputs else None,
+            "reasoning": reasoning if outputs is not None and reasoning is not None and reasoning <= outputs else None,
+            "provider": "openrouter", "api": "chat_completions" if chat else "responses", "continued": False}
 
 
 def _web_usage(usage: object) -> dict[str, int]:

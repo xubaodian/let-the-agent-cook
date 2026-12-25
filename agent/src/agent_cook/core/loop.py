@@ -81,7 +81,7 @@ async def run_loop(
         web = {"web_usage": turn.web_usage, "web_sources": list(turn.web_sources)} if hosted_context else {}
         events.emit(
             "model.finished", turn=turn_number, finish_reason=turn.finish_reason, prompt_tokens=turn.prompt_tokens,
-            **web,
+            usage=turn.usage, model=spec.model, **web,
         )
 
         if turn.finish_reason not in ("stop", "tool_calls"):

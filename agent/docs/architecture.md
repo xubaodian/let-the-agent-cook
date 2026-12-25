@@ -8,7 +8,7 @@
 
 ## 模型接口
 
-两种文本适配器通过 OpenAI SDK 访问 OpenRouter。Chat Completions 是默认接口，也可按模型选择 Responses。执行循环消费统一的 `ModelTurn`，其中包含消息、工具调用、结束原因和输入用量。生图通过单独配置的图像模型和工作区工具执行。 [模型配置](install.md#模型配置) · [Chat Completions 适配器](../src/agent_cook/model/openrouter.py) · [Responses 适配器](../src/agent_cook/model/openrouter_responses.py) · [生图工具](workspace-tools.md#生图)
+两种文本适配器通过 OpenAI SDK 访问 OpenRouter。默认使用无状态 Responses，可按模型选择 Chat Completions。执行循环消费统一的 `ModelTurn`，其中包含消息、工具调用、结束原因和输入用量。生图通过单独配置的图像模型和工作区工具执行。 [模型配置](install.md#模型配置) · [Chat Completions 适配器](../src/agent_cook/model/openrouter.py) · [Responses 适配器](../src/agent_cook/model/openrouter_responses.py) · [生图工具](workspace-tools.md#生图)
 
 ## 上下文预算与压缩
 

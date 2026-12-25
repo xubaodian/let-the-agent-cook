@@ -42,7 +42,7 @@ class OpenRouterTest(unittest.IsolatedAsyncioTestCase):
         responses = AsyncMock(return_value={"status": "completed", "output": []})
         client = sdk_client(chat)
         client.responses = SimpleNamespace(create=responses)
-        models = _OpenRouterModels(client, None, {"b": "responses", "c": "responses"},
+        models = _OpenRouterModels(client, None, {"a": "chat_completions", "d": "chat_completions"},
                                    {"a": "high", "b": "xhigh"})
         tool = ToolDefinition("fixture", "Return a value.", {"type": "object"})
         for model, expected in [("a", "high"), ("b", "xhigh"), ("c", None), ("d", None)]:

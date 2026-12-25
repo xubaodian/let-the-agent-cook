@@ -45,7 +45,7 @@ async def prepare_context(
                     boundary = len(session.messages)
                 events.emit("context.compaction_retry", reason=reason, covered_messages=boundary)
             try:
-                checkpoint = await _summarize(session, boundary, policy, model, model_id, workspace=workspace, repair=repair)
+                checkpoint = await _summarize(session, boundary, policy, model, model_id, workspace=workspace, repair=repair, events=events)
                 candidate = build_context(instructions, session, checkpoint=checkpoint)
                 reduced = budget.estimate(candidate)
                 if reduced > INPUT_TOKEN_LIMIT:
@@ -101,7 +101,7 @@ def _compression_boundary(
 
 async def _summarize(
     session: Session, end: int, policy: ContextPolicy, model: ModelClient, model_id: str,
-    *, workspace: dict[str, object], repair: bool,
+    *, workspace: dict[str, object], repair: bool, events: RunEvents,
 ) -> Checkpoint:
     previous = session.checkpoint
     start = previous.covered_messages if previous else 1
@@ -129,6 +129,8 @@ async def _summarize(
 
     async with model_call_deadline():
         turn = await model.next_turn(model=model_id, messages=messages, tools=())
+    if turn.usage:
+        events.emit("context.usage", model=model_id, usage=turn.usage)
     markdown = (turn.message.content or "").strip()
     headings = tuple(line[3:].strip() for line in markdown.splitlines() if line.startswith("## "))
     if (

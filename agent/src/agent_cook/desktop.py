@@ -36,7 +36,8 @@ def status(config):
         "sources": sources, "provider": config.provider, "accounts": accounts, "account": config.chatgpt_account,
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
-        "chatEfforts": catalog.chat_efforts,
+        "chatEfforts": catalog.chat_efforts, "continuation": config.response_continuation, "usageStats": True,
+        "openaiStore": config.openai_store,
         "chatLocked": bool(os.getenv(config.model_variable)), "imageLocked": legacy and bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
         "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
         "office": bool(office_executable()), "extension_center": True,
@@ -158,7 +159,13 @@ def dispatch(body):
             raise ValueError("请填写 OpenAI 原始模型 ID，无需 openai/ 前缀。")
         if provider != "openrouter" and image and not config.api_key("openrouter"):
             raise ValueError("请先连接 OpenRouter 或清除图像模型。")
-        updates = dict(activate=True, model=None if os.getenv(config.model_variable) else chat, effort_changes=efforts,
+        if provider != "openrouter" and type(body.get("continuation", True)) is not bool:
+            raise ValueError("请检查对话续接设置。")
+        if provider == "openai" and type(body.get("openaiStore", False)) is not bool:
+            raise ValueError("请检查响应存储设置。")
+        updates = dict(openai_store=body.get("openaiStore") if provider == "openai" else None,
+                       response_continuation=body.get("continuation") if provider != "openrouter" else None,
+                       activate=True, model=None if os.getenv(config.model_variable) else chat, effort_changes=efforts,
                        image_model=None if provider == "openrouter" and os.getenv("OPENROUTER_IMAGE_MODEL") else image,
                        max_turns=body["turns"], model_changes=catalog_edits(body, config))
         if body.get("clearExa") and not os.getenv("EXA_API_KEY"):

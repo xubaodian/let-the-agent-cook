@@ -9,7 +9,7 @@ type Provider=keyof typeof providers
 type Account={id:string;label:string;connected:boolean;signedIn:boolean}
 type Settings={
   provider?:Provider;account?:string;accounts?:Account[];revoked?:boolean
-  chatEfforts?:Efforts
+  chatEfforts?:Efforts;continuation?:boolean;openaiStore?:boolean
   path:string;workspace:string;runtime:string;version:string;office:boolean;chatLocked:boolean;imageLocked:boolean
   sources:Record<string,string|null>;chat:string;image:string;chats:string[];images:string[];turns:number
 }
@@ -234,7 +234,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
     }else if(name==="测试连接"){
       await call("test",credentials);say(providers[provider]+" 连接正常。")
     }else if(name==="保存"){
-      const value=await call<Settings>("save",{...credentials,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
+      const value=await call<Settings>("save",{...credentials,continuation:s!.continuation,openaiStore:s!.openaiStore,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
       active.current=value;receive(value);input("");setExa("");reset(false)
       if(started){location.reload();return}
       firstRun(guide);ready(true);show(false)
@@ -298,6 +298,20 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
               select={chat=>config(old=>({...old!,chat}))} list={chats=>config(old=>({...old!,chats}))}/>
             {s.chatEfforts&&chatId&&!s.chatLocked&&<DefaultEffort selection={effortOptions(chatId,supported,s.chatEfforts[chatId])}
               choose={level=>config(old=>({...old!,chatEfforts:{...old!.chatEfforts,[chatId]:level}}))}/>}
+            {provider!=="openrouter"&&s.continuation!==undefined&&<div>
+              <label><input type="checkbox" checked={s.continuation} onChange={e=>{
+                const continuation=e.target.checked
+                config(old=>({...old!,continuation}))
+              }}/>同一任务内使用增量续接</label>
+              <small>ChatGPT 和 OpenAI API 共用。连接可用时只发送新增内容，历史输入仍计入用量。</small>
+              {provider==="openai"&&s.continuation&&<>
+                <label><input type="checkbox" checked={!!s.openaiStore} onChange={e=>{
+                  const openaiStore=e.target.checked
+                  config(old=>({...old!,openaiStore}))
+                }}/>允许 OpenAI API 保存响应以跨任务续接</label>
+                <small>开启后，输入和输出将按 API 项目的数据策略保存。仅在同一会话、模型、密钥和上下文匹配时续接。</small>
+              </>}
+            </div>}
             {provider!=="openrouter"&&<small>{s.sources.openrouter?"可选生图单独使用 OpenRouter 密钥并计费，留空即可关闭。":"如需生图，请先在 OpenRouter 中连接密钥。此处只使用对话模型。"}</small>}
             {(provider==="openrouter"||s.sources.openrouter||s.image)&&<ModelPicker key={"image-"+provider} kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={provider==="openrouter"?key:""}
               select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>}

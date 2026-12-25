@@ -3,6 +3,11 @@ import {expect,test,type Page} from "@playwright/test"
 async function setup(page:Page){
   await page.addInitScript(()=>{
     window.cook={onLost:()=>()=>{},call:async input=>{
+      const action=(input as {action:string}).action
+      if(action==="googleStart")return "sample"
+      if(action==="googleCheck")return [{ref:"ref",name:"client_secret_demo.apps.googleusercontent.com.json"}]
+      if(action==="googleConfirm"){sessionStorage.setItem("confirmed","yes");return}
+      if(action==="googleStop")return
       if((input as {action:string}).action==="showInbox")sessionStorage.setItem("raised","yes")
       return {runtime:"开发环境",office:true,sources:{openrouter:"configured"},chat:"m",chats:["m"],images:[],image:"",turns:300}
     }}
@@ -109,4 +114,18 @@ test("desktop content previews require opt-in and only include new model matches
   await expect(page.getByRole("dialog",{name:"收件箱"})).toBeVisible()
   expect(await page.evaluate(()=>sessionStorage.getItem("count"))).toBe("2")
   expect(await page.evaluate(()=>sessionStorage.getItem("raised"))).toBe("yes")
+})
+
+test("personal mode waits for confirmation before launching Google authorization",async({page})=>{
+  const {click}=await setup(page)
+  await click("Gmail")
+  await click("打开 Google 并检测下载")
+  await expect(page.getByText("client_secret_demo.apps.googleusercontent.com.json")).toBeVisible()
+  expect(await page.evaluate(()=>sessionStorage.getItem("confirmed"))).toBeNull()
+  expect(await page.evaluate(()=>sessionStorage.getItem("opened"))).toBeNull()
+  await page.screenshot({path:"test-results/views/google-quick.png"})
+  await click("确认并授权")
+  await expect(page.getByText(/等待授权/)).toBeVisible()
+  expect(await page.evaluate(()=>sessionStorage.getItem("confirmed"))).toBe("yes")
+  expect(await page.evaluate(()=>sessionStorage.getItem("opened"))).toContain("https://accounts.google.com/")
 })
