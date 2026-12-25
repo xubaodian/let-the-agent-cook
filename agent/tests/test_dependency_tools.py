@@ -47,7 +47,7 @@ class DependencyToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await install(self.registry, workspace, "python", "Babel==2.17.0")).is_error)
         self.assertEqual(workspace.request.call_args.args[1]["packages"], ["humanize==4.13.0", "Babel==2.17.0"])
 
-    async def check_registry_install(self, factory):
+    async def check_registry_install(self, factory, *, fresh_factory=None):
         async with factory.open("dependency-test") as workspace:
             for ecosystem, spec, argv, expected in (
                 ("python", "humanize==4.13.0", ["python", "-c", "from humanize import intcomma; print(intcomma(1234))"], "1,234"),
@@ -61,14 +61,31 @@ class DependencyToolTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(command.exit_code, 0, command.stderr)
                 self.assertEqual(command.stdout.strip(), expected)
 
-        async with factory.open("fresh-task") as workspace:
+        async with (fresh_factory or factory).open("fresh-task") as workspace:
             clean = await workspace.exec(["python", "-c", "import humanize"], cwd=".", timeout_seconds=20)
             self.assertNotEqual(clean.exit_code, 0)
             self.assertIn("No module named 'humanize'", clean.stderr)
 
     @unittest.skipUnless(os.environ.get("AGENT_COOK_TEST_NATIVE") == "1", "Needs native isolation and registry access.")
     async def test_native_installs_python_and_node_into_the_task(self):
-        await self.check_registry_install(NativeSandboxFactory())
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch("agent_cook.sandbox.native.packages.cache_directory", return_value=root))
+        factory = NativeSandboxFactory(session="same-session", owner="dependency-test")
+        await self.check_registry_install(factory, fresh_factory=NativeSandboxFactory())
+
+        resumed = NativeSandboxFactory(session="same-session", owner="next-turn")
+        with patch("agent_cook.sandbox.native.factory.run_installer", side_effect=AssertionError("reinstalled")):
+            async with resumed.open("next-turn") as workspace:
+                for argv in (
+                    ["python", "-c", "from humanize import intcomma; assert intcomma(1234) == '1,234'"],
+                    ["node", "--input-type=module", "-e", "import kleur from 'kleur'; kleur.green('ready')"],
+                ):
+                    command = await workspace.exec(argv, cwd=".", timeout_seconds=25)
+                    self.assertEqual(command.exit_code, 0, command.stderr)
 
     @unittest.skipUnless(IMAGE, "Needs a Docker workspace image and registry access.")
     async def test_docker_installs_python_and_node_into_the_task(self):
