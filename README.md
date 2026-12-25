@@ -8,16 +8,18 @@
 
 在本机和 AI 一起处理文件、制作演示文稿、搭建网页。**选择系统下载安装包，打开后可选 ChatGPT、OpenAI API 或 OpenRouter。** 无需克隆代码、安装 Python 或启动服务器。
 
-| 系统 | 直接下载 · 0.1.0-preview.11 | 安装方式 |
+| 系统 | 直接下载 · 0.1.0-preview.12 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.11/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
-| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.11/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
-| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.11/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
+| macOS · Apple Silicon | [**下载 Mac 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.12/AgentCook-Desktop-macos-arm64.dmg) | 打开 DMG，将 Agent Cook Desktop 拖到「应用程序」 |
+| Windows 11 · x64 | [**下载 Windows 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.12/AgentCook-Desktop-windows-x64.exe) | 双击 EXE，安装后从开始菜单打开 |
+| Ubuntu 24.04 · x64 | [**下载 Ubuntu 版 ↓**](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.12/AgentCook-Desktop-ubuntu-amd64.deb) | 用系统软件安装器打开 DEB，点击「安装」 |
 
 > [!IMPORTANT]
 > Mac 预览版使用临时签名（Ad Hoc），未使用 Developer ID，未通过 Apple 公证。Windows 预览版未签名。系统仍可能阻止打开。遇到「已损坏」请停止安装，参阅[安装说明](client/README.md#mac-预览版)。
 
 首次打开时可使用 ChatGPT 登录并授权套餐用量，粘贴 OpenAI 项目密钥，或继续使用 OpenRouter。选择支持工具调用的模型，点击「进入工作台」。三种连接分别保存，达到用量上限后不会自动切换到其他计费方式。文件处理组件首次准备时需要联网。
+
+在本地桌面端打开 HTML 或网页作品包，点击「交互预览」即可操作网页。制作 3D 场景时可选用 [Blender](agent/docs/workspace-tools.md#可选的-blender-环境)，在「插件 → 更多设置 → 本地运行环境」检查 GLB 导出。
 
 在「插件」连接 Cloudflare 和 GitHub。对话中可以发起作品发布，确认后上线，收录到作品展需要单独选择。
 
@@ -25,7 +27,7 @@
 
 后台学习默认开启，会调用模型并产生额外费用，可在「个人助理 → 记忆」中关闭。跨项目记忆需确认后才会生效。
 
-[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.11/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
+[安装与使用](client/README.md) · [校验下载文件](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.12/SHA256SUMS.txt) · [所有版本](https://github.com/xubaodian/let-the-agent-cook/releases) · [配置常驻助理](deploy/README.md)
 
 ## 插件、技能和模型
 
@@ -35,7 +37,7 @@
 
 右上角「用量」按模型统计输入、输出、推理和缓存命中率。点开每次回复下的用量可核对任务数据。左下角「模型设置」管理账号、模型与默认推理强度。聊天框支持按模型切换推理档位，选择默认时由服务商决定。
 
-[Python SDK 使用指南](agent/sdk/README.md) · [下载 SDK wheel](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.11/agent_cook_sdk-0.1.0.dev11-py3-none-any.whl)
+[Python SDK 使用指南](agent/sdk/README.md) · [下载 SDK wheel](https://github.com/xubaodian/let-the-agent-cook/releases/download/desktop-v0.1.0-preview.12/agent_cook_sdk-0.1.0.dev11-py3-none-any.whl)
 
 ## 项目与开发文档
 
