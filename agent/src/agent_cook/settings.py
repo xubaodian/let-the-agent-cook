@@ -98,7 +98,7 @@ class AgentConfig:
     def catalog(self) -> ModelCatalog:
         if self.provider == "openrouter":
             return self.models or model_catalog(None)
-        return self.provider_models.get(self.profile, ModelCatalog())
+        return self.provider_models.get(self.profile, ModelCatalog()).for_provider(self.provider)
 
     @property
     def model_variable(self):

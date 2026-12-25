@@ -3,7 +3,9 @@ from pathlib import PurePosixPath
 from typing import Any
 from uuid import uuid4
 
-from agent_cook.model.openrouter_images import ImageGenerationError, OpenRouterImageGenerator
+from agent_cook.model.images import ImageGenerationError
+from agent_cook.model.openai_images import OpenAIImageGenerator
+from agent_cook.model.openrouter_images import OpenRouterImageGenerator
 from agent_cook.sandbox.paths import workspace_path
 from agent_cook.tools.registry import ToolRegistry
 from agent_cook.tools.spec import ToolContext, ToolDefinition, ToolError, ToolResult
@@ -11,7 +13,7 @@ from agent_cook.tools.spec import ToolContext, ToolDefinition, ToolError, ToolRe
 
 _GENERATE_IMAGE = ToolDefinition(
     "generate_image",
-    "Generate one original image with the configured OpenRouter image model. "
+    "Generate one original image with the configured image model. "
     "Use it when new imagery supports the deliverable, such as a website hero, PowerPoint cover, "
     "campaign concept, or explanatory illustration. Reuse suitable supplied assets first. "
     "Match the aspect ratio to the layout and place the returned workspace file in the final work. "
@@ -46,7 +48,7 @@ _GENERATE_IMAGE = ToolDefinition(
 )
 
 
-def register_image_tool(registry: ToolRegistry, generator: OpenRouterImageGenerator) -> str:
+def register_image_tool(registry: ToolRegistry, generator: OpenRouterImageGenerator | OpenAIImageGenerator) -> str:
     async def generate_image(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
         prompt = arguments["prompt"].strip()
         if not prompt:
@@ -65,6 +67,8 @@ def register_image_tool(registry: ToolRegistry, generator: OpenRouterImageGenera
         except ImageGenerationError as error:
             raise ToolError(str(error)) from error
 
+        if context.events:
+            context.events.emit("image.usage", model=generator.model, usage=image.usage)
         path = (PurePosixPath(directory) / f"{uuid4().hex}{image.extension}").as_posix()
         await sandbox.put_file(path, image.content)
         return ToolResult(json.dumps({

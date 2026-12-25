@@ -311,7 +311,7 @@ export function Extensions({project,session,draft,chat,setDraft,initialKind="ski
               })
             }}><Trash2/>移除</button></div>)}</details>}
         <div className="row ex-actions">
-          {!hub&&!guided&&<button onClick={()=>save(true)}>{scope==="global"?"恢复默认":"恢复继承"}</button>}
+          {!guided&&(!hub||skills&&scope!=="global")&&<button title="恢复该范围内的技能和工具授权" onClick={()=>save(true)}>{scope==="global"?"恢复默认":"恢复继承"}</button>}
           {skills&&<button onClick={()=>change({...value,skills:data.initial.skills})}>恢复默认技能</button>}
           {!tools&&<button onClick={()=>{info("");change(skills?{...value,skills:[]}:{skills:[],plugins:[],mcp_tools:[]})}}>清空</button>}
           {dirty&&<small>尚未保存</small>}

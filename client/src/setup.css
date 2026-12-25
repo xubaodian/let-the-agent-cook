@@ -66,9 +66,7 @@
 .plan-welcome>div{display:grid;gap:14px;background:var(--surface);padding:26px;border-radius:16px;width:min(400px,90vw);box-shadow:var(--shadow);overflow-wrap:anywhere}
 .plan-welcome strong{font-size:18px}
 .plan-welcome p{color:var(--muted);line-height:1.65}
-.plan-usage{font-size:12px;color:var(--accent);white-space:nowrap;padding:6px;align-self:center;min-width:fit-content}
-.quick-models:has(.plan-usage){flex-wrap:wrap;align-items:center}
-@media(max-width:600px){.provider-tabs button{font-size:12px}.provider-tabs svg{display:none}.quick-models .plan-usage{font-size:11px;padding:3px}}
+@media(max-width:600px){.provider-tabs button{font-size:12px}.provider-tabs svg{display:none}}
 .turn-setting .select-trigger{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .effort-popover{margin:0;padding:16px;border-radius:18px;border:1px solid var(--line);box-shadow:var(--shadow);background:var(--surface);color:var(--ink)}
 .effort-heading{position:relative;display:grid;text-align:center;gap:4px;padding:0 30px 14px}

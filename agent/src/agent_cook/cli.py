@@ -23,7 +23,7 @@ from agent_cook.events.journal import RunEvents, write_jsonl
 from agent_cook.extensions.plugins import bundled_plugins, load_plugins, plugin_path
 from agent_cook.extensions.skills import SkillCatalog
 from agent_cook.local_files import PortablePaths, collect_inputs, portable_path
-from agent_cook.model.catalog import MODEL_APIS, ModelCatalog
+from agent_cook.model.catalog import MODEL_APIS, ModelCatalog, validate_image_model
 from agent_cook.onboarding import connect, read_key
 from agent_cook.protocol.events import RunEvent
 from agent_cook.protocol.request import RunRequest
@@ -94,7 +94,7 @@ async def _run(
             name = trace_path.name.removesuffix(".jsonl") + ".model.ndjson"
             exa_key = (options.get("exa_api_key") or os.environ.get("EXA_API_KEY", "")).strip()
             diagnostics = resources.enter_context(local_model_trace(
-                trace_path.with_name(name), run_id, (api_key if isinstance(api_key, str) else "", exa_key, options.get("image_api_key") or ""),
+                trace_path.with_name(name), run_id, (api_key if isinstance(api_key, str) else "", exa_key),
             ))
 
         def record(event: RunEvent) -> None:
@@ -130,6 +130,7 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
         args.image_model, request.image_model, "OPENROUTER_IMAGE_MODEL",
         getattr(args, "session_image_model", None) or catalog.image.default,
     ))
+    validate_image_model(args.config.provider, image_model)
     spec = AgentSpec(
         model=chat_model, max_model_turns=args.max_turns, planning=getattr(args,'swarm',False),
         require_submission=False if args.sandbox == "native" else None,
@@ -170,7 +171,6 @@ def _prepare(args: argparse.Namespace, request: RunRequest, catalog: ModelCatalo
             raise ValueError("Mounted skills, plugin files, and hooks require --sandbox.")
     options = {
         "provider": args.config.provider,
-        "image_api_key": args.config.api_key("openrouter") if direct and (image_model or catalog.image.available) else None,
         "continuation": args.config.response_continuation, "openai_store": args.config.openai_store,
         "model_api": model_api, "model_apis": catalog.chat_apis, "model_efforts": catalog.chat_efforts,
         "image_model": image_model, "skills": skills, "plugins": plugins,
@@ -217,7 +217,7 @@ def _parser(mode: str) -> argparse.ArgumentParser:
     parser.add_argument("--provider", choices=PROVIDERS, help="Override the saved chat provider for this process")
     parser.add_argument("-m", "--model", help="Chat model ID (or set the selected provider's *_MODEL)")
     parser.add_argument("--model-api", choices=MODEL_APIS, help="OpenRouter chat protocol (or set OPENROUTER_MODEL_API)")
-    parser.add_argument("--image-model", help="Image API model ID (or set OPENROUTER_IMAGE_MODEL)")
+    parser.add_argument("--image-model", help="GPT Image ID for OpenAI API or OpenRouter image slug for OpenRouter")
     if mode in ("local", "exec"):
         parser.add_argument("--json", action="store_true", help="Stream JSONL run events on stdout")
     if mode in ("local", "exec", "resume"):
@@ -317,7 +317,7 @@ def _configure(args: argparse.Namespace, directory: Path, mode: str) -> ModelCat
                 setattr(args, name, config.server.get(name, default))
         data_dir = Path(config.server.get("data_dir") or ".agent-cook/server").expanduser()
         args.data_dir = args.data_dir or directory / data_dir
-    return model_catalog(args.models_config) if args.models_config is not None else config.catalog()
+    return model_catalog(args.models_config).for_provider(config.provider) if args.models_config is not None else config.catalog()
 
 
 def _request(args: argparse.Namespace, task: str) -> RunRequest:
@@ -663,11 +663,15 @@ def _serve(args, catalog: ModelCatalog) -> int:
         elif job.reasoning_effort:
             efforts[job.model] = job.reasoning_effort
         override["model_efforts"] = efforts
+        # Jobs queued before a provider change must never spend on a different service.
+        job_image = job.image_model
+        if job_image and job_image != options["image_model"] and job_image not in catalog.image.available:
+            job_image = None
         return await run_task(
             limits, job.task, api_key, factory, inputs,
             events=events, artifact_dir=artifact_dir,
             session=control.history if control else None,
-            **{**options, **override, "image_model": job.image_model},
+            **{**options, **override, "image_model": job_image},
         )
 
     async def reflect(system, payload):
@@ -689,7 +693,7 @@ def _serve(args, catalog: ModelCatalog) -> int:
         chat_choices=catalog.chat.available, image_choices=catalog.image.available,
         extension_manager=manager,
         capabilities={
-            "extensions": True, "sandbox": args.sandbox, "skills": options["skills"].names if options["skills"] else (),
+            "extensions": True, "image_opt_out": True, "sandbox": args.sandbox, "skills": options["skills"].names if options["skills"] else (),
             "plugins": [p.name for p in options["plugins"]], "mcp": options["mcp_tools"] or (),
             "search": bool(options["exa_api_key"]),
         },

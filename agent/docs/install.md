@@ -104,9 +104,9 @@ CLI 默认记录模型诊断，终端通过 `Model trace` 显示文件路径。�
 
 ### 模型配置
 
-`models.chat` 和 `models.image` 分别配置对话模型和生图模型。每组用 `default` 指定默认模型，用 `available` 列出候选模型。`--models-config` 可以单独指定模型目录。 [模型目录示例](../models.example.json)
+OpenRouter 使用 `models.chat` 和 `models.image`。OpenAI API 使用 `provider_models.openai.chat` 和 `provider_models.openai.image`，生图使用当前项目的原始 GPT Image ID。ChatGPT 模式不提供生图。每组用 `default` 指定默认模型，用 `available` 列出候选模型。`--models-config` 可以单独指定模型目录。 [模型目录示例](../models.example.json)
 
-单次任务按命令行参数、任务 JSON、环境变量、已保存的会话模型、默认模型的顺序选择模型。
+OpenRouter 单次任务按命令行参数、任务 JSON、环境变量、已保存的会话模型、默认模型的顺序选择模型。
 
 | 配置位置 | 对话模型 | 生图模型 |
 | --- | --- | --- |

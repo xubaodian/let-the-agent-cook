@@ -20,6 +20,7 @@ from agent_cook.model.client import ModelTurn
 from agent_cook.model.chatgpt_auth import ChatGPTSession
 from agent_cook.model.direct import DirectResponses
 from agent_cook.model.openrouter import OPENROUTER_BASE_URL, OpenRouterModel
+from agent_cook.model.openai_images import OpenAIImageGenerator
 from agent_cook.model.openrouter_images import OpenRouterImageGenerator
 from agent_cook.model.openrouter_responses import OpenRouterResponsesModel
 from agent_cook.protocol.request import WebOptions
@@ -98,7 +99,6 @@ async def run_task(
     events: RunEvents,
     artifact_dir: Path,
     provider: str = "openrouter",
-    image_api_key: str | None = None,
     continuation: bool = True,
     openai_store: bool = False,
     model_api: str | None = None,
@@ -147,13 +147,12 @@ async def run_task(
                     tool_names += (register_request_tool(registry, events.control.publication),)
             if getattr(factory, "supports_dependency_installation", False):
                 tool_names += (register_dependency_tool(registry),)
-            if image_model is not None:
-                if router is None:
-                    if not image_api_key:
-                        raise AgentRunError("生图需要独立的 OpenRouter 密钥，请先连接或清除图像模型。")
-                    router = await _router_client(resources, image_api_key, Timeout(180.0, connect=5.0))
-                image_tool = register_image_tool(registry, OpenRouterImageGenerator(router, image_model))
-                tool_names = (*tool_names, image_tool)
+            if image_model and provider != "chatgpt":
+                if provider == "openai":
+                    generator = OpenAIImageGenerator(model.client, api_key, image_model)
+                else:
+                    generator = OpenRouterImageGenerator(router, image_model)
+                tool_names += (register_image_tool(registry, generator),)
         if events.control and events.control.memory:
             events.control.memory(registry)
             tool_names += ("memory",)

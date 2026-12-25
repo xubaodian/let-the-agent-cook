@@ -24,11 +24,13 @@ class SDKTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             sdk.AgentCook("https://user@external.invalid", "test")
 
+        submitted = []
         def respond(req):
             self.assertEqual(req.headers["authorization"], "Bearer fixture")
             if req.url.path == "/v1/runs":
                 self.assertEqual(req.headers["idempotency-key"], "fixed")
                 self.assertEqual(json.loads(req.content)["reasoning_effort"], "max")
+                submitted.append(json.loads(req.content))
             return httpx.Response(200, json={
                 "/v1/usage": [{"cached": 87}],
                 "/v1/connectors": {"sources": {"github": "notifications"}},
@@ -44,6 +46,13 @@ class SDKTest(unittest.TestCase):
             self.assertEqual(app.usage(session_id="session")[0]["cached"], 87)
             job = app.submit("check", session_id=app.session("Test"), reasoning_effort="max", request_id="fixed")
             self.assertEqual(app.run(job["run_id"])["status"], "running")
+            self.assertNotIn("disable_image", submitted[-1])
+            app.submit("draw", session_id="s", image_model="gpt-image-2", reasoning_effort="max", request_id="fixed")
+            self.assertEqual(submitted[-1]["image_model"], "gpt-image-2")
+            app.submit("text", session_id="s", disable_image=True, reasoning_effort="max", request_id="fixed")
+            self.assertTrue(submitted[-1]["disable_image"])
+            with self.assertRaises(ValueError):
+                app.submit("bad", session_id="s", disable_image=True, image_model="gpt-image-2")
             with self.assertRaises(ValueError):
                 app.run("../secrets")
 

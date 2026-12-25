@@ -36,11 +36,12 @@ function prepare(component:Stage){
 
 type ModelList={modelLabels?:Record<string,string>;chats?:string[];images?:string[];supportedEfforts?:Support}
 type PickerProps={
-  fetchChats?:()=>Promise<ModelList>
+  fetchModels:()=>Promise<ModelList>
+  projectImages?:boolean
   labels?:Record<string,string>;choices?:string[]
-  kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; credential:string; select:(id:string)=>void;list:(ids:string[])=>void
+  kind:"chat"|"image"; value:string; saved:string[]; locked:boolean; select:(id:string)=>void;list:(ids:string[])=>void
 }
-function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats,labels,choices}:PickerProps){
+function ModelPicker({kind,value,saved,locked,select,list,fetchModels,projectImages,labels,choices}:PickerProps){
   const chat=kind==="chat"
   const label=chat?"对话模型":"图像模型（可选）"
   const title=chat?"获取可选模型":"获取可选图像模型"
@@ -59,9 +60,9 @@ function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats,
   async function refresh(){
     show();wait(true);warn("")
     try{
-      const data=fetchChats?await fetchChats():await call<ModelList>("models",{kind,openrouter:credential})
+      const data=await fetchModels()
       const models=chat?data.chats:data.images
-      if(!models?.length)throw Error("未找到可用模型，请稍后重试。")
+      if(!models?.length)throw Error(projectImages?"当前项目未返回 GPT Image 模型，请检查项目权限。":"未找到可用模型，请稍后重试。")
       update(models)
     }catch(e){warn((e as Error).message)}
     finally{wait(false)}
@@ -80,7 +81,7 @@ function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats,
       </button>}
     </div>
     <div className="model-input">
-      <input ref={field} id={kind+"-id"} maxLength={300} disabled={locked} value={value} placeholder={chat?"选择支持工具调用的模型，或输入 ID":"选择模型或输入 ID，留空不设默认"}
+      <input ref={field} id={kind+"-id"} maxLength={300} disabled={locked} value={value} placeholder={chat?"选择支持工具调用的模型，或输入 ID":projectImages?"选择项目可用的 GPT Image 模型":"选择模型或输入 ID，留空不设默认"}
         onChange={e=>select(e.target.value)} onFocus={()=>expand(false)}
         onKeyDown={e=>{if(e.key==="ArrowDown"){e.preventDefault();if(!remote.length&&!loading)void refresh();else show()}}}/>
       {!locked&&<button title={chat?"选择对话模型":"选择图像模型"} aria-expanded={open} onClick={()=>{
@@ -89,7 +90,7 @@ function ModelPicker({kind,value,saved,locked,credential,select,list,fetchChats,
         else show()
       }}><ChevronDown/></button>}
     </div>
-    {error&&<div role="alert">{error} 也可手动填写 ID。</div>}
+    {error&&<div role="alert">{error}{!projectImages&&" 也可手动填写 ID。"}</div>}
     {open&&<OptionList label={chat?"对话模型":"图像模型"} options={options} value={value} choose={choose} close={close} loading={loading}/>}
     {!locked&&<>
       {id&&!valid&&<small role="alert">模型 ID 不能包含空白字符。</small>}
@@ -144,7 +145,8 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
     const diff=(before:string[],after:string[])=>({
       add:after.filter(v=>!before.includes(v)),remove:before.filter(v=>!after.includes(v))
     })
-    return {chat:diff(initial.current!.chats,data.chats),image:diff(initial.current!.images,data.images)}
+    const chat=diff(initial.current!.chats,data.chats)
+    return plan?{chat}:{chat,image:diff(initial.current!.images,data.images)}
   }
   function effortChanges(data:Settings){
     if(data.chatLocked)return {}
@@ -234,7 +236,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
     }else if(name==="测试连接"){
       await call("test",credentials);say(providers[provider]+" 连接正常。")
     }else if(name==="保存"){
-      const value=await call<Settings>("save",{...credentials,continuation:s!.continuation,openaiStore:s!.openaiStore,exa,clearExa:clear,chat:s!.chat,image:s!.image,turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
+      const value=await call<Settings>("save",{...credentials,continuation:s!.continuation,openaiStore:s!.openaiStore,exa,clearExa:clear,chat:s!.chat,...(plan?{}:{image:s!.image}),turns:s!.turns,modelChanges:changes(s!),effortChanges:effortChanges(s!)})
       active.current=value;receive(value);input("");setExa("");reset(false)
       if(started){location.reload();return}
       firstRun(guide);ready(true);show(false)
@@ -266,7 +268,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
                 </button>)}
             </div>
             {plan?<div className="plan-account">
-              <p>使用 ChatGPT 套餐，和 ChatGPT 共享用量。达到上限时不会切换到付费 API。</p>
+              <p>对话使用 ChatGPT 套餐。此接入方式暂不支持生图，达到上限时不会切换到付费 API。</p>
               {!!s.accounts?.length&&<select aria-label="ChatGPT 账号" value={s.account||""} disabled={!!pending}
                 onChange={e=>switchTo("chatgpt",e.target.value)}>
                 {!s.account&&<option value="">选择已添加的账号</option>}
@@ -282,7 +284,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
               </div>
               <small>请在系统浏览器中允许 Agent Cook 使用你的套餐。对话和后台任务都会消耗用量。</small>
             </div>:<>
-              <p>{provider==="openai"?"对话使用 OpenAI 项目的 API 额度，按用量计费。":"任务在本机执行。对话和生图共用 OpenRouter 密钥。"}</p>
+              <p>{provider==="openai"?"对话和生图都使用当前 OpenAI 项目的 API Key，按用量计费。":"任务在本机执行。对话和生图共用 OpenRouter 密钥。"}</p>
               <label>{provider==="openai"?"OpenAI":"OpenRouter"} API Key <small>{text(provider)}</small>
                 <input type="password" autoComplete="off" value={key} disabled={locked(provider)}
                   placeholder={s.sources[provider]?"已配置，留空保留":provider==="openai"?"粘贴 OpenAI 项目密钥":"粘贴密钥或使用浏览器授权"}
@@ -294,7 +296,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
               </div>
             </>}
             <div className="catalog-head"><strong>可用模型</strong><small>选中即为默认。可添加多个模型，发送前随时切换。</small></div>
-            <ModelPicker key={provider+(s.account||"")} labels={labels} choices={plan?choices:undefined} kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} credential={key} fetchChats={()=>fetchChats(key)}
+            <ModelPicker key={provider+(s.account||"")} labels={labels} choices={plan?choices:undefined} kind="chat" value={s.chat} saved={s.chats} locked={s.chatLocked} fetchModels={()=>fetchChats(key)}
               select={chat=>config(old=>({...old!,chat}))} list={chats=>config(old=>({...old!,chats}))}/>
             {s.chatEfforts&&chatId&&!s.chatLocked&&<DefaultEffort selection={effortOptions(chatId,supported,s.chatEfforts[chatId])}
               choose={level=>config(old=>({...old!,chatEfforts:{...old!.chatEfforts,[chatId]:level}}))}/>}
@@ -312,9 +314,12 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
                 <small>开启后，输入和输出将按 API 项目的数据策略保存。仅在同一会话、模型、密钥和上下文匹配时续接。</small>
               </>}
             </div>}
-            {provider!=="openrouter"&&<small>{s.sources.openrouter?"可选生图单独使用 OpenRouter 密钥并计费，留空即可关闭。":"如需生图，请先在 OpenRouter 中连接密钥。此处只使用对话模型。"}</small>}
-            {(provider==="openrouter"||s.sources.openrouter||s.image)&&<ModelPicker key={"image-"+provider} kind="image" value={s.image} saved={s.images} locked={s.imageLocked} credential={provider==="openrouter"?key:""}
-              select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>}
+            {!plan&&<>
+              <ModelPicker key={"image-"+provider} kind="image" value={s.image} saved={s.images} locked={s.imageLocked}
+                projectImages={provider==="openai"} fetchModels={()=>call<ModelList>("models",{...credentials,kind:"image"})}
+                select={image=>config(old=>({...old!,image}))} list={images=>config(old=>({...old!,images}))}/>
+              {provider==="openai"&&<small>图片由 OpenAI API 单独计费。留空默认关闭，也可发送前按需选择。</small>}
+            </>}
             <details><summary>轮次设置</summary>
               <label>主循环轮次上限<input type="number" min={1} max={10000} value={s.turns} onChange={e=>config({...s,turns:+e.target.value})}/></label>
             </details>
@@ -349,7 +354,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
         }}>返回工作台</button>}
         {s&&started&&view==="网页搜索"&&<button className="solid" disabled={!!pending||(!exa.trim()&&!clear)}
           onClick={()=>run("保存搜索",async()=>{await call("saveSearch",{exa,clearExa:clear});location.reload()})}>保存并重载工作台</button>}
-        {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+s.image.trim())||(!key.trim()&&!s.sources[provider])} onClick={()=>action("保存")}>
+        {s&&view==="模型与密钥"&&<button className="solid" disabled={!!pending||!s.chat.trim()||/\s/.test(s.chat.trim()+(plan?"":s.image.trim()))||(!key.trim()&&!s.sources[provider])} onClick={()=>action("保存")}>
           {started?"保存并重载工作台":"进入工作台"}<ChevronRight/></button>}
       </div>
     </section></div>}

@@ -30,13 +30,12 @@ cat > ../preview.md <<EOF
 
 [下载 Python SDK]($prefix/$wheel) · [查看使用示例](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/agent/sdk/README.md)
 
-插件中心只保留「插件」和「技能」。从右上角「添加」接入 MCP，和 Gmail、GitHub 等应用一起管理。Google 个人模式支持检测新下载的凭据，确认后打开授权页。ChatGPT 登录统一证书和代理处理，增加公钥下载重试和分类提示。
+## 本版更新
 
-在会话右上角查看模型用量、缓存命中率与增量续接次数。每次回答下方也可展开任务用量。ChatGPT 和 OpenAI API 支持同一连接内续接，OpenAI API 可选择保存响应以跨任务续接。OpenRouter 默认使用无状态 Responses。SDK 新增 usage()。
-
-在「个人助理 → 记忆」用一句话告诉助理哪些消息值得提醒。发布到 Cloudflare 需确认，收录到 GitHub 作品展需要单独选择。
-
-左下角「模型设置」可切换 ChatGPT、OpenAI API 和 OpenRouter。推理强度支持滑动选择，支持的档位随模型变化。已有配置保留，不自动切换计费方式。
+- 任务成功后，「执行记录」默认收起为一行，点击可逐轮查看工具调用。运行中和任务失败时默认展开。收起后仍可查看失败次数、补充要求和最终结果。
+- 精简聊天输入框。收件箱和记忆中心移到侧栏顶部，工作流排在主菜单最后。技能和连接统一在「插件」管理，ChatGPT 套餐用量可从右上角「用量」查看。
+- 使用 OpenAI API 时，可在「模型设置」选择当前项目可用的 GPT Image 模型。OpenRouter 继续使用自己的生图配置。ChatGPT 套餐模式隐藏生图选项，不会自动调用付费 API。
+- 用量面板单列生图张数和服务商返回的图片 Token。Python SDK 支持按任务指定图像模型或关闭生图。
 
 **Mac 预览版使用临时签名，未经 Apple 公证。Windows 预览版未签名。** 系统仍可能阻止打开。请保留系统安全设置。若旧版提示「已损坏」，请用本版替换旧应用。
 

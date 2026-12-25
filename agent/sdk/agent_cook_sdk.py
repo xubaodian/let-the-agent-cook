@@ -40,9 +40,16 @@ class AgentCook:
         return self._http.post("sessions", json=data).raise_for_status().json()["id"]
 
     def submit(self, task: str, *, session_id: str, model: str | None = None,
+               image_model: str | None = None, disable_image: bool = False,
                reasoning_effort: str | None = None, request_id: str | None = None) -> dict[str, Any]:
         """Start a task. Reuse request_id to retry the same submission safely."""
         data = {"session_id": session_id, "task": task, "model": model, "reasoning_effort": reasoning_effort}
+        if disable_image and image_model is not None:
+            raise ValueError("Cannot select and disable image generation at the same time.")
+        if image_model is not None:
+            data["image_model"] = image_model
+        if disable_image:
+            data["disable_image"] = True
         headers = {"Idempotency-Key": request_id or uuid4().hex}
         return self._http.post("runs", json=data, headers=headers).raise_for_status().json()
 

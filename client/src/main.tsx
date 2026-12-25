@@ -5,7 +5,7 @@ import {PluginHub} from "./PluginHub"
 import {Automations, Inbox, useInbox} from "./Automations"
 import {Inbox as InboxIcon, CalendarClock, Link2} from "lucide-react"
 import {Extensions,type Selection} from "./Extensions"
-import {BookOpen,Compass,Image as ImageIcon,MessageSquare,Puzzle,Search} from "lucide-react"
+import {BookOpen,Compass,Image as ImageIcon,MessageSquare,Puzzle,Search,UsersRound} from "lucide-react"
 import {Guide} from "./Guide"
 import {Memories} from "./Memories"
 import {createRoot} from "react-dom/client"
@@ -36,6 +36,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
   const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
   const inbox=useInbox(!!models,()=>show(current=>current||"inbox"))
   const unread=inbox.items.filter(i=>!i.seen).length
+  const inboxTitle=["收件箱",unread?unread+" 条未读":"",inbox.issue].filter(Boolean).join(" · ")
   const [features,configure]=useState<Features>()
   const [connecting,dial]=useState(false)
   const [model,setModel]=useState("")
@@ -43,6 +44,8 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
   function choose(id:string){setModel(id);setOverride(undefined)}
   const effort=reasoning&&effortOptions(model,reasoning.supported,override??reasoning.defaults[model])
   const [image,pickImage]=useState("")
+  const allowImages=reasoning?.provider!=="chatgpt"
+  const canDisableImage=!!features?.image_opt_out||!models?.image.default
   const [projects,listProjects]=useState<Project[]>([])
   const [threads,listThreads]=useState<Thread[]>([])
   const [project,group]=useState("")
@@ -153,14 +156,18 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
           setExtensionDraft(undefined)
         }
-        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null,
+        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,...(allowImages?{image_model:image||null}:{}),
+          ...(allowImages&&!image&&models?.image.default&&canDisableImage?{disable_image:true}:{}),
           ...(effort?{reasoning_effort:effort.value}:{})}
         const id=crypto.randomUUID()
         const started=await api<Run>("runs",turn,"POST",id).catch(e=>{
           if(e instanceof TypeError)return api<Run>("runs",turn,"POST",id)
           throw e
         })
-        if(current.current===key)reviewTurn(started?.run_id||"")
+        if(current.current===key){
+          reviewTurn(started?.run_id||"")
+          pickImage(models?.image.default||"")
+        }
         signal("");await Promise.all([index(),reload(key)])
       }
       type("");attach([])
@@ -192,18 +199,16 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
       </div>)
   }
   const pickers=(compact:boolean)=>models&&<div className={compact?"quick-models":"model-fields"}>
-    {reasoning?.provider==="chatgpt"&&<button className="plan-usage" title="正在使用 ChatGPT 套餐，点击管理用量"
-      onClick={()=>call("manageUsage").catch(report)}>ChatGPT 套餐 · 管理用量</button>}
-    {reasoning?.provider==="openai"&&<small className="plan-usage">OpenAI API</small>}
     <div className="select-field">{!compact&&"对话模型"}
       <SearchSelect label="对话模型" value={model} choose={choose} disabled={!!running||sending}
+        action={compact&&allowImages&&models.image.available.length?{label:"本次任务设置",open:()=>show("settings")}:undefined}
         options={models.chat.available.map(value=>({value,label:reasoning?.labels?.[value]||value}))} icon={<MessageSquare/>}/></div>
     {effort&&<div className="select-field turn-effort">{!compact&&"推理档位"}
       <TurnEffort model={reasoning?.labels?.[model]||model} selection={effort} choose={setOverride} disabled={!!running||sending}/>
       {!compact&&<small>{effort.hint}</small>}</div>}
-    {!!models.image.available.length&&<div className="select-field">{!compact&&"图像模型"}
+    {!compact&&allowImages&&!!models.image.available.length&&<div className="select-field">图像模型
       <SearchSelect label="图像模型" value={image} choose={pickImage} disabled={!!running||sending} icon={<ImageIcon/>}
-        options={[...(!models.image.default?[{value:"",label:"不使用图像模型"}]:[]),...modelOptions(models.image.available)]}/></div>}
+        options={[...(canDisableImage?[{value:"",label:"不使用图像模型"}]:[]),...modelOptions(models.image.available)]}/></div>}
   </div>
   const notice=error&&<div role="alert">{error}<button type="button" aria-label="关闭提示" onClick={()=>warn("")}><X/></button></div>
   if(!models&&remoteDesktop)return <div className="welcome">{error?<div>{notice}<button onClick={connect}>重试连接</button></div>:"正在连接远程助理…"}</div>
@@ -220,15 +225,23 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
   </form></div>
   return <div className={"shell"+(side?" sidebar":"")+(preview?" opened":"")}>
     {side&&<nav>
-      <div className="nav-top"><Brand/><button aria-label="新手引导" title="新手引导" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/></button></div>
+      <div className="nav-top">
+        <Brand/>
+        <div className="nav-actions" role="group" aria-label="快捷入口">
+          <button aria-label="收件箱" title={inboxTitle} aria-description={inboxTitle}
+            onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>
+            {unread>0&&<em aria-hidden="true">{unread>9?"9+":unread}</em>}
+          </button>
+          {features?.memory&&<button aria-label="记忆中心" title="记忆中心" onClick={()=>show("memory")}><BookOpen/></button>}
+          <button aria-label="新手引导" title="新手引导" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/></button>
+        </div>
+      </div>
       {remoteDesktop&&<div className="server-label">远程工作台</div>}
       <button className="new" onClick={()=>visit()} disabled={sending}><SquarePen/>新会话</button>
-      <button title={inbox.issue} onClick={()=>{inbox.refresh();show("inbox")}}><InboxIcon/>收件箱 {unread>0&&<em>{unread}</em>}</button>
-      {features?.workflows&&<button onClick={()=>show("workflows")}><Workflow/>工作流</button>}
       <button onClick={()=>show("schedules")}><CalendarClock/>定时任务</button>
       <button onClick={()=>show("plugins")}><Puzzle/>插件</button>
       <button onClick={()=>show("personal")}><Sparkles/>个人助理</button>
-      {features?.memory&&<button onClick={()=>show("memory")}><BookOpen/>记忆中心</button>}
+      {features?.workflows&&<button onClick={()=>show("workflows")}><Workflow/>工作流</button>}
       <div className="nav-search"><Search/><input type="search" aria-label="查找项目和会话" placeholder="查找项目和会话" value={query} onChange={e=>search(e.target.value)}/></div>
       <div className="label">项目<button className="show-archives" aria-pressed={archive} title="显示归档内容" onClick={()=>archived(!archive)}>归档</button><button title="新建项目" onClick={()=>editor("projects")}><FolderPlus/></button></div>
       <div className="navigation">
@@ -289,8 +302,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
               {dir?<Folder/>:<Paperclip/>}
               <input type="file" multiple hidden ref={el=>{if(dir)el?.setAttribute("webkitdirectory","")}}
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
-            {features?.extensions&&!running&&<button title="选择会话扩展" onClick={()=>show("choices")}><Puzzle/>扩展</button>}
-            {features?.planning&&!running&&<button aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}>协作</button>}
+            {features?.planning&&!running&&<button className="plan-toggle" aria-label="协作" aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}><UsersRound/><span>协作</span></button>}
             {pickers(true)}
             <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>
           </div>
@@ -319,8 +331,8 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
       {remoteDesktop&&<p>当前使用远程服务器。关闭此窗口即可返回本机，服务器会继续运行。</p>}
       <Personal projects={projects} visit={jump} connect={()=>show("plugins")} initialMemory={modal==="preferences"}/></Dialog>}
     {modal==="inbox"&&<Dialog title="收件箱" close={()=>show("")}><Inbox data={inbox} visit={jump} follow={()=>show("personal")}/></Dialog>}
-    {["extensions","choices","projectExtensions"].includes(modal)&&<Dialog title="会话与项目能力" close={()=>show("")}>
-      <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={modal==="choices"} projectScope={modal==="projectExtensions"}/></Dialog>}
+    {modal==="projectExtensions"&&<Dialog title="会话与项目能力" close={()=>show("")}>
+      <Extensions project={project} session={session} draft={extensionDraft} setDraft={setExtensionDraft} chat={false} projectScope/></Dialog>}
     {features?.workflows&&["workflows","extract"].includes(modal)&&<Dialog title="工作流" close={()=>show("")}>
       <Workflows source={modal==="extract"?selected:undefined} project={project} projects={projects} features={features} models={models} visit={jump}/>
     </Dialog>}
@@ -336,9 +348,15 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
           {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开工作区</button>}
         </>}/>
     </Dialog>}
-    {modal==="usage"&&<Dialog title="模型用量" close={()=>show("")}><Usage session={session}/></Dialog>}
-    {modal==="settings"&&<Dialog title="模型设置" close={()=>show("")}>
-      {pickers(false)}<p>以上选择用于当前任务。可用模型由服务端提供。</p>{notice}
+    {modal==="usage"&&<Dialog title="模型用量" close={()=>show("")}>
+      <Usage session={session} managePlan={reasoning?.provider==="chatgpt"?()=>call("manageUsage").catch(report):undefined}/>
+      {notice}
+    </Dialog>}
+    {modal==="settings"&&<Dialog title={settings?"本次任务设置":"模型设置"} close={()=>show("")}>
+      {pickers(false)}
+      <p>{settings?"选择只在当前工作台生效，默认设置保持不变。":"可用模型由服务端提供。"}</p>
+      {allowImages&&!!models.image.available.length&&<small>发送后图像模型恢复默认。{reasoning?.provider==="openai"?"图片由 OpenAI API 单独计费。":reasoning?.provider==="openrouter"?"图片由 OpenRouter 计费。":""}</small>}
+      {notice}
     </Dialog>}
     {["projects","sessions"].includes(modal)&&<Dialog title={edit?"编辑"+(modal==="projects"?"项目":"会话"):"新建项目"} close={()=>show("")}>
       <form onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget),modal,edit)}}>

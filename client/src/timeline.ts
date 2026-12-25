@@ -10,7 +10,7 @@ export function append(history:Log[],batch:Log[]){
   for(const e of batch){
     const last=next.at(-1)
     if(last&&e.seq<=last.seq)continue
-    if(e.type==="context.usage"||e.parent_run_id&&e.type==="model.finished"){next.push(e);continue}
+    if(e.type==="context.usage"||e.type==="image.usage"||e.parent_run_id&&e.type==="model.finished"){next.push(e);continue}
     if(e.parent_run_id&&!e.type.startsWith("tool."))continue
     if(e.type==="team.updated"||e.type==="team.message"){
       if(e.type==="team.updated"){
@@ -36,7 +36,7 @@ export function timeline(history:Log[]){
   let turn:number|undefined
   for(const e of history){
     const {seq,type,data}=e
-    if(type.startsWith("team.")||type==="context.usage"||e.parent_run_id&&type==="model.finished")continue
+    if(type.startsWith("team.")||type==="context.usage"||type==="image.usage"||e.parent_run_id&&type==="model.finished")continue
     if(type==="run.steering"){
       rows.push({seq,user:true,text:data.text||"",tools:[]})
       row=undefined
@@ -70,5 +70,8 @@ export function timeline(history:Log[]){
   }
   // The last text-only turn belongs to the answer, not to progress.
   const last=row&&!row.tools.length&&!row.retry?rows.pop():undefined
-  return {rows,answer:last?.text,current:row?.turn,submitted,count:calls.size}
+  const rounds=rows.reduce((n,entry)=>entry.user?n:n+1,0)
+  let failed=0
+  for(const tool of calls.values())if(tool.state==="failed")failed++
+  return {rows,answer:last?.text,current:row?.turn,submitted,count:calls.size,rounds,failed}
 }

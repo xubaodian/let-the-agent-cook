@@ -1,5 +1,3 @@
-import base64
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from functools import partial
@@ -8,21 +6,10 @@ from typing import TYPE_CHECKING
 
 from agent_cook.model.client import ModelCallTimeout, model_call_deadline
 from agent_cook.retry import retry_transient
-from agent_cook.sandbox.limits import MAX_FILE_BYTES
+from agent_cook.model.images import GeneratedImage, ImageGenerationError, decode_image
 
 if TYPE_CHECKING:
     from openai import APIStatusError, AsyncOpenAI
-
-
-class ImageGenerationError(RuntimeError):
-    """OpenRouter could not return a usable image."""
-
-
-@dataclass(frozen=True, slots=True)
-class GeneratedImage:
-    content: bytes
-    media_type: str
-    extension: str
 
 
 class OpenRouterImageGenerator:
@@ -58,7 +45,7 @@ class OpenRouterImageGenerator:
                 f"OpenRouter image generation failed (HTTP {error.status_code}). "
                 "Check the configured image model and its supported options."
             ) from error
-        return _decode_image(response)
+        return decode_image(response, "OpenRouter")
 
 
 def _retry_after(error: "APIStatusError") -> float:
@@ -73,30 +60,3 @@ def _retry_after(error: "APIStatusError") -> float:
         except (TypeError, ValueError, OverflowError):
             return 0
     return seconds if isfinite(seconds) else 0
-
-
-def _decode_image(response: object) -> GeneratedImage:
-    images = response.get("data") if isinstance(response, dict) else None
-    if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
-        raise ImageGenerationError("OpenRouter did not return a single image.")
-    encoded = images[0].get("b64_json")
-    if not isinstance(encoded, str) or not encoded:
-        raise ImageGenerationError("OpenRouter did not return image data.")
-
-    size_error = "The generated image exceeds the workspace file limit. Try a lower resolution."
-    if len(encoded) > 4 * ((MAX_FILE_BYTES + 2) // 3):
-        raise ImageGenerationError(size_error)
-    try:
-        content = base64.b64decode(encoded, validate=True)
-    except ValueError as error:
-        raise ImageGenerationError("OpenRouter returned invalid base64 image data.") from error
-    if len(content) > MAX_FILE_BYTES:
-        raise ImageGenerationError(size_error)
-
-    if content.startswith(b"\x89PNG\r\n\x1a\n"):
-        return GeneratedImage(content, "image/png", ".png")
-    if content.startswith(b"\xff\xd8\xff"):
-        return GeneratedImage(content, "image/jpeg", ".jpg")
-    if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
-        return GeneratedImage(content, "image/webp", ".webp")
-    raise ImageGenerationError("OpenRouter returned an unsupported image format. Expected PNG, JPEG, or WebP.")

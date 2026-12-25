@@ -70,6 +70,20 @@ class ServerConfigTest(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("fastapi") and find_spec("httpx"), "Install the server and MCP extras.")
 class ServerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_disable_image_overrides_the_default_for_one_request(self):
+        from httpx import ASGITransport, AsyncClient
+        from agent_cook.server.app import create_app
+        with TemporaryDirectory() as directory:
+            app = create_app(Path(directory), token="fixture-token", execute=AsyncMock(),
+                             workspace=True, chat_default="test", image_default="gpt-image-2")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fixture", headers=AUTH) as client:
+                for data, expected in [({}, "gpt-image-2"), ({"disable_image": True}, None), ({}, "gpt-image-2")]:
+                    reply = await client.post("/v1/runs", json={"task":"test", **data})
+                    self.assertEqual(reply.status_code, 202, reply.text)
+                    self.assertEqual(RunStore(Path(directory)).claim().image_model, expected)
+                conflict = await client.post("/v1/runs", json={"task":"test", "disable_image":True, "image_model":"gpt-image-2"})
+                self.assertEqual(conflict.status_code, 422)
+
     async def test_upload_submission_replay_and_download(self):
         from httpx import ASGITransport, AsyncClient
 

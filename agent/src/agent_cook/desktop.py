@@ -8,7 +8,7 @@ import sys
 from contextlib import redirect_stdout
 
 from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS
-from agent_cook.model.catalog import REASONING_EFFORTS
+from agent_cook.model.catalog import REASONING_EFFORTS, is_gpt_image, validate_image_model
 from agent_cook.model.chatgpt_auth import Accounts, ChatGPTError, ChatGPTSession
 from agent_cook.model.direct import discover_direct
 from agent_cook.model.discovery import discover
@@ -37,7 +37,7 @@ def status(config):
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
         "chatEfforts": catalog.chat_efforts, "continuation": config.response_continuation, "usageStats": True,
-        "openaiStore": config.openai_store,
+        "openaiStore": config.openai_store, "providerImages": True,
         "chatLocked": bool(os.getenv(config.model_variable)), "imageLocked": legacy and bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
         "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
         "office": bool(office_executable()), "extension_center": True,
@@ -58,6 +58,9 @@ def catalog_edits(body, config):
                 or any(c.isspace() for c in name) for name in names
             ):
                 raise ValueError("请检查模型 ID，不能包含空白字符。")
+        if kind == "image":
+            for model in edits["add"]:
+                validate_image_model(config.provider, model)
         variable = config.model_variable if kind == "chat" else "OPENROUTER_IMAGE_MODEL"
         if (kind == "image" and config.provider != "openrouter") or not os.getenv(variable):
             result[kind] = edits
@@ -136,8 +139,13 @@ def dispatch(body):
         if efforts is not None:
             result["supportedEfforts"] = efforts
         return result
+    if action == "models" and body.get("kind") == "image" and provider == "chatgpt":
+        return {"images": []}
     if not key:
         raise ValueError("请先配置 OpenAI API Key。" if provider == "openai" else "请先配置 OpenRouter。")
+    if action == "models" and body.get("kind") == "image":
+        return discover_direct(provider, key, images_only=True)
+    catalog = None
     if provider == "openrouter":
         if action != "save" or "openrouter" in keys:
             _openrouter("/key", key=key)
@@ -161,8 +169,18 @@ def dispatch(body):
             raise ValueError("请检查推理档位。")
         if provider != "openrouter" and "/" in chat:
             raise ValueError("请填写 OpenAI 原始模型 ID，无需 openai/ 前缀。")
-        if provider != "openrouter" and image and not config.api_key("openrouter"):
-            raise ValueError("请先连接 OpenRouter 或清除图像模型。")
+        if provider != "openrouter" and is_gpt_image(chat):
+            raise ValueError("请选择对话模型，GPT Image 只能用于生图。")
+        validate_image_model(provider, image)
+        edits = catalog_edits(body, config)
+        if provider == "openai":
+            selected = set(edits.get("image", {}).get("add", []))
+            if image and (image != config.catalog().image.default or provider in keys):
+                selected.add(image)
+            if selected:
+                catalog = catalog or discover_direct(provider, key, images_only=True)
+                if selected.difference(catalog["images"]):
+                    raise ValueError("当前 OpenAI 项目未提供所选的 GPT Image 模型。请刷新图像列表或清除默认。")
         if provider != "openrouter" and type(body.get("continuation", True)) is not bool:
             raise ValueError("请检查对话续接设置。")
         if provider == "openai" and type(body.get("openaiStore", False)) is not bool:
@@ -171,7 +189,7 @@ def dispatch(body):
                        response_continuation=body.get("continuation") if provider != "openrouter" else None,
                        activate=True, model=None if os.getenv(config.model_variable) else chat, effort_changes=efforts,
                        image_model=None if provider == "openrouter" and os.getenv("OPENROUTER_IMAGE_MODEL") else image,
-                       max_turns=body["turns"], model_changes=catalog_edits(body, config))
+                       max_turns=body["turns"], model_changes=edits)
         if body.get("clearExa") and not os.getenv("EXA_API_KEY"):
             keys["exa"] = None
     updated = config.update(keys=keys, secure=True, catalog=config.catalog(), **updates)
