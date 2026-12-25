@@ -25,6 +25,7 @@ from agent_cook.sandbox.native.blender import blender_runtime, check_blender, fi
 from agent_cook.sandbox.native.factory import NativeSandbox, NativeSandboxFactory
 from agent_cook.sandbox.worker.__main__ import _execute
 from agent_cook.server.store import Job, RunStore
+from agent_cook.settings import DATA
 from agent_cook.tools.artifacts import ArtifactExporter
 from agent_cook.tools.publish import draft
 from agent_cook.tools.spec import ToolContext
@@ -69,7 +70,22 @@ class Web3D(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.getenv("AGENT_COOK_TEST_NATIVE") == "1" and find_blender(), "Needs Blender and native isolation")
     async def test_real_isolated_blender(self):
-        self.assertTrue((await check_blender(NativeSandboxFactory()))["ready"])
+        factory = NativeSandboxFactory()
+        probe = await check_blender(factory)
+        self.assertTrue(probe["ready"])
+        self.assertTrue(probe["version"])
+        async with factory.open("landing") as box:
+            script = "web-3d/scripts/landing.py"
+            await box.put_file(script, (DATA / "skills" / script).read_bytes())
+            result = await box.exec(["blender", "--background", "--python", script], cwd=".", timeout_seconds=90)
+            self.assertEqual(result.exit_code, 0, result.stderr + result.stdout)
+            asset = await box.get_file("dist/assets/landing.glb")
+            self.assertEqual(asset[:8], b"glTF\x02\0\0\0")
+            self.assertEqual(int.from_bytes(asset[8:12], "little"), len(asset))
+            self.assertEqual(asset[16:20], b"JSON")
+            scene = json.loads(asset[20:20 + int.from_bytes(asset[12:16], "little")])
+            self.assertEqual(len(scene["meshes"]), 19)
+            self.assertEqual({v["name"] for v in scene["materials"]}, {"Limestone", "Splash line", "Mooring iron"})
 
     async def test_large_site_survives_draft_submit_delivery_and_resume(self):
         box = NativeSandbox(self.root)
