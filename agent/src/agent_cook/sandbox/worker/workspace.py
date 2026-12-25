@@ -207,6 +207,22 @@ class WindowsWorkspace(PosixWorkspace):
 Workspace = WindowsWorkspace if os.name == "nt" else PosixWorkspace
 
 
+def snapshot_manifest(workspace: Workspace) -> dict[str, Any]:
+    """Report regular, single-link workspace files without reading their contents."""
+    entries, truncated = workspace.entries(".", recursive=True, skip_directories=_SEARCH_SKIPS)
+    files = []
+    for path, kind in entries:
+        if kind == "file":
+            try:
+                with workspace.open_file(path) as stream:
+                    info = os.fstat(stream.fileno())
+                stamp = f"{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+                files.append((path, info.st_size, stamp))
+            except (ValueError, OSError):
+                truncated = True
+    return {"files": files, "truncated": truncated}
+
+
 def list_files(
     workspace: Workspace, directory: str = ".", recursive: bool = False, max_results: int = 80,
     kind: str = "all", cursor: str | None = None,

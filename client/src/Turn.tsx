@@ -2,7 +2,7 @@ import {effortLabels} from "./Reasoning"
 import {RunUsage} from "./Usage"
 import {Plan} from "./Plan"
 import {memo, useEffect, useId, useMemo, useRef, useState} from "react"
-import {Check, ChevronRight, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
+import {History,Play,Check, ChevronRight, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
 import {type Log, type Run, type Asset, active, stream} from "./api"
 import {Message} from "./Preview"
 import {PublicationCard,type Receipt} from "./Publish"
@@ -33,11 +33,14 @@ function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
   })}</div>
 }
 
-export function Turn({run,assets,open,finish,signalState,autoReview}:{
+export function Turn({run,assets,open,finish,signalState,autoReview,resume,sending,hasDraft}:{
+  resume?:()=>void; sending?:boolean; hasDraft?:boolean;
   autoReview?:boolean;
   run:Run; assets:Asset[]; open:(a:Asset)=>void; finish:()=>void; signalState:(s:string)=>void
 }) {
   const [logs,set]=useState<Log[]>([])
+  const [liveRecovery,restore]=useState<Run["restored"]>()
+  const restored=run.restored??liveRecovery
   const traceId=useId()
   const [traceOpen,toggleTrace]=useState<boolean>()
   const [lost,show]=useState("")
@@ -53,8 +56,10 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
     stream(run.run_id,stop.signal,items=>{
       if(stop.signal.aborted)return
       set(old=>append(old,items))
-      if(busy)for(const {type,parent_run_id} of items){
+      if(busy)for(const {type,parent_run_id,data} of items){
         if(parent_run_id)continue
+        if(type==="context.restored"&&data.source)restore({source:data.source,rounds:data.rounds??0,
+          files:data.files??0,partial:!!data.partial,legacy:data.legacy})
         if(type==="run.pausing"||type==="run.paused"||type==="run.resumed"||type==="run.started")signalState(type)
       }
     },show,busy).then(()=>{
@@ -76,6 +81,11 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
   </>
   return <article>
     <div className="question">{run.task}</div>
+    {restored&&<div className="restored" role="status"><History/>
+      {restored.legacy?"已找回原任务，旧版进度可能不完整":
+        `已恢复上次任务 · 已完成 ${restored.rounds} 轮 · ${restored.files} 个工作文件`}
+      {restored.partial&&!restored.legacy&&" · 部分文件可能缺失"}
+    </div>}
     {rounds>0?<button type="button" className="trace trace-toggle"
       aria-controls={traceId} aria-expanded={expanded} title={expanded?"收起执行记录":"展开执行记录"}
       onClick={()=>toggleTrace(!expanded)}>{summary}<ChevronRight className="trace-arrow"/></button>:
@@ -98,6 +108,18 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
     {run.error&&<p role="alert">{run.error}</p>}
     {run.status==="succeeded"&&<PublicationCard run={run} value={receipt||run.receipt} auto={autoReview} done={record}/>}
     {run.status==="cancelled"&&<small>已停止</small>}
+    {run.recovery&&resume&&<div className="recovery">
+      <History/>
+      <div>
+        <strong>{run.recovery.legacy?"可以找回原任务":`进度已保存 · ${run.recovery.rounds} 轮`}</strong>
+        <small>{run.recovery.legacy?"旧版仅保留任务描述、附件和部分记录。":
+          (run.recovery.files?`已保存 ${run.recovery.files} 个工作文件。`:"")+
+          (run.recovery.partial?"部分文件可能缺失。":"")+"直接发送消息也会接着上次的进度处理。"}</small>
+      </div>
+      <button className="solid" disabled={sending} onClick={resume}>
+        <Play/>{hasDraft?"带上补充继续":run.planning?"继续协作":"继续执行"}
+      </button>
+    </div>}
     {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open} done={record}/>)}</div>}
   </article>
 }

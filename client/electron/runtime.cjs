@@ -63,7 +63,7 @@ async function inspect(){
     try{
       const data=await bridge(candidate,{action:"status"})
       // Fall back to the bundled engine if a managed CLI lacks desktop capabilities.
-      if((candidate.id&&(data.blender===undefined||!data.providerImages||!data.usageStats||!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
+      if((candidate.id&&(!data.taskRecovery||data.blender===undefined||!data.providerImages||!data.usageStats||!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}

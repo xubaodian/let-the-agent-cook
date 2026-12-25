@@ -29,6 +29,7 @@ class Job:
     extensions: dict | None = None
     planning: bool = False
     reasoning_effort: str | None = None
+    resume_from: str | None = None
 
 
 def _now() -> str:
@@ -76,8 +77,14 @@ class RunStore:
                 CREATE INDEX IF NOT EXISTS usage_events_v2 ON events(run_id)
                     WHERE json_extract(event,'$.type') IN ('model.finished','context.usage','image.usage');
                 DROP INDEX IF EXISTS usage_events;
+                CREATE TABLE IF NOT EXISTS restored_runs (
+                    run_id TEXT PRIMARY KEY, session_id TEXT, summary TEXT, file_ids TEXT
+                );
+                CREATE INDEX IF NOT EXISTS restored_session ON restored_runs(session_id);
             """)
 
+            from agent_cook.state import recovery
+            recovery.initialize(db)
             from agent_cook.server.projects import initialize
             initialize(db)
             from agent_cook.server import workflows
@@ -138,6 +145,8 @@ class RunStore:
     def enqueue_in(db, job: Job, key: str | None) -> str:
         request = asdict(job)
         request.pop("id")
+        if job.resume_from is None:
+            request.pop("resume_from")
         if job.reasoning_effort is None:
             request.pop("reasoning_effort")
         if not job.planning:
@@ -211,7 +220,11 @@ class RunStore:
         error: str | None = None, event: RunEvent | None = None, expected: str = "running",
     ) -> None:
         with self.connection(write=True) as db:
-            if session:
+            if session and status == "succeeded" and db.execute(
+                "SELECT 1 FROM runs WHERE id=? AND status=?", (run_id, expected),
+            ).fetchone():
+                from agent_cook.state.recovery import clear
+                clear(db, session[-1])
                 db.execute("UPDATE sessions SET history=?,model=?,updated_at=? WHERE id=?", session)
             self._finish(db, run_id, status, result=result, error=error, event=event, expected=expected)
 

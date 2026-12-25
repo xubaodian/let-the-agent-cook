@@ -33,7 +33,7 @@ def status(config):
     selected = next((a for a in accounts if a["id"] == config.chatgpt_account), None)
     sources["chatgpt"] = selected["label"] if selected and selected["connected"] else None
     return {
-        "protocol": DESKTOP_API, "shared_connectors": True, "personal_local": True, "publish_oauth": True, "chat_publication": True, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
+        "protocol": DESKTOP_API, "taskRecovery": True, "shared_connectors": True, "personal_local": True, "publish_oauth": True, "chat_publication": True, "ready": "port-v1", "path": str(config.path), "workspace": str(config.workspace()),
         "sources": sources, "provider": config.provider, "accounts": accounts, "account": config.chatgpt_account,
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),

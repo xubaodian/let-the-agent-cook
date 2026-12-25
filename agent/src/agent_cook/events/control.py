@@ -12,6 +12,7 @@ class RunControl:
         self.history = Session()
         self.instructions = ""
         self.restricted = False
+        self.protected_files: set[str] = set()
         self.local = None
         self.memory = None
         self.publication = None

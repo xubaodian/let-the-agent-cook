@@ -10,7 +10,7 @@ from agent_cook.sandbox.interface import CommandResult, SandboxError, SandboxTra
 from agent_cook.sandbox.limits import CHUNK_BYTES, MAX_FILE_BYTES, MAX_RPC_BYTES, WORKER_VERSION, file_limit
 from agent_cook.sandbox.paths import workspace_path
 
-_READ_OPERATIONS = frozenset({"download", "list_files", "read_file", "search_files"})
+_READ_OPERATIONS = frozenset({"download", "snapshot_manifest", "list_files", "read_file", "search_files"})
 _LEGACY_COMMAND_LIMIT = 120
 _LEGACY_COMMAND_LIMIT_ERROR = "Command timeout must be between 0 and 120 seconds."
 

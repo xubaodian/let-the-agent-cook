@@ -26,6 +26,11 @@ class RunEvents:
         self.diagnostics = diagnostics
         self.control: RunControl | None = None
         self.team = None
+        self.recovery = None
+
+    @property
+    def action_ledger(self):
+        return self._root.recovery
 
     def child(self) -> "RunEvents":
         return RunEvents(self._sink, parent=self, diagnostics=self.diagnostics)

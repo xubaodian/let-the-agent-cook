@@ -43,7 +43,7 @@ Agent Cook 是一个支持 OpenRouter、OpenAI API 和 ChatGPT 套餐的终端�
 | --- | --- |
 | `agent-cook` | 打开交互会话，直接输入任务。 |
 | `agent-cook exec "任务"` | 执行一次任务。用 `--input "路径"` 添加文件或文件夹，可重复传入。 |
-| `agent-cook resume --last` | 继续当前工作目录的最近一次会话。 |
+| `agent-cook resume --last` | 继续当前工作目录的最近一次会话，包括断线、停止或退出前已保存的进度。 |
 | `agent-cook update` | 更新全局源码版，等同于交互模式的 `/update`。 |
 | `agent-cook publish 作品.publish.zip --dry-run` | 检查发布内容、目标和历史版本。[发布作品与收录](docs/publishing.md) |
 | `agent-cook doctor` | 检查模型配置和本机沙箱。 |

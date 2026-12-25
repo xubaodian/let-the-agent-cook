@@ -23,7 +23,9 @@ from agent_cook.sandbox.native.runtime import (
     chromium_runtime, node_runtime, npm_cli, python_runtime, run_installer, uv_executable,
 )
 from agent_cook.sandbox.paths import portable_path
-from agent_cook.sandbox.worker.workspace import Workspace, copy_file, list_files, read_file, search_files, write_file
+from agent_cook.sandbox.worker.workspace import (
+    Workspace, copy_file, list_files, read_file, search_files, snapshot_manifest, write_file,
+)
 from agent_cook.settings import DATA
 
 _FILES = {
@@ -210,6 +212,8 @@ class NativeSandbox:
     ) -> dict[str, Any]:
         async with self._lock:
             try:
+                if operation == "snapshot_manifest":
+                    return await asyncio.to_thread(snapshot_manifest, self.workspace)
                 if tool := _FILES.get(operation):
                     return tool(self.workspace, **arguments)
                 if operation == "run_hook":

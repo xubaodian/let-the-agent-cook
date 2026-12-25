@@ -66,6 +66,12 @@ class ToolRegistry:
             location = error.json_path
             return ToolResult(f"Tool arguments at {location} failed schema validation.", is_error=True)
 
+        ledger = context.events.action_ledger if context.events else None
+        if ledger and not ledger.reserve(call.name, arguments):
+            return ToolResult(
+                "Duplicate external action blocked after recovery. It was already dispatched. "
+                "Use the previous result or verify the outcome. Do not retry it.", is_error=True,
+            )
         try:
             if context.hook is not None:
                 await context.hook("before_tool", call, arguments, context, None)

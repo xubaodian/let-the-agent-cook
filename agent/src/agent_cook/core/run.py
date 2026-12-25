@@ -45,9 +45,13 @@ async def run_agent(
         spec = replace(spec, tool_names=(*spec.tool_names, DELEGATE_TOOL))
     session = session if session is not None else Session()
     session.messages.append(Message(role="user", content=task))
+    recovery = events.recovery
+    if recovery:
+        recovery.save(session)
     inputs = dict(input_files) if isinstance(input_files, Mapping) else input_files
     events.emit(
         "run.started", model=spec.model, input_budget=INPUT_TOKEN_LIMIT, max_output_tokens=OUTPUT_TOKEN_LIMIT,
+        **({"recoverable": True} if recovery else {}),
     )
 
     @asynccontextmanager
@@ -55,6 +59,8 @@ async def run_agent(
         if sandbox_factory is None:
             raise RuntimeError("This run has no sandbox backend configured.")
         files = await asyncio.to_thread(inputs) if callable(inputs) else inputs
+        if recovery:
+            files = await asyncio.to_thread(recovery.mount, files or {})
         async with sandbox_factory.open(events.run_id) as environment:
             if files is not None:
                 for path, content in files.items():
@@ -95,6 +101,8 @@ async def run_agent(
                 # Workers may still be transferring results into the lazily opened lead sandbox.
                 if team is not None:
                     await team.close()
+                if recovery and recovery.dirty:
+                    await recovery.flush(session, sandbox)
     except asyncio.CancelledError:
         events.emit("run.cancelled")
         raise
