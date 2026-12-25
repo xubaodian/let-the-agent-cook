@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from fastapi import HTTPException
+from importlib.util import find_spec
 from websockets.protocol import State
 
 from agent_cook.core.types import AgentRunError
@@ -14,7 +14,6 @@ from agent_cook.model.chatgpt_auth import ChatGPTSession
 from agent_cook.model.direct import DirectResponses
 from agent_cook.model.openrouter import token_usage
 from agent_cook.server.store import Job, RunStore
-from agent_cook.server.usage import totals
 from agent_cook.state.session import Message
 from test_direct_providers import completed, sse
 
@@ -106,8 +105,11 @@ class Continuation(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(seen),1)
 
 
+@unittest.skipUnless(find_spec("fastapi"), "Requires server")
 class Usage(unittest.TestCase):
     def test_single_owner_report_uses_only_known_denominator_and_includes_children(self):
+        from fastapi import HTTPException
+        from agent_cook.server.usage import totals
         store=RunStore(Path(self.enterContext(TemporaryDirectory())))
         with store.connection() as db:
             db.execute("INSERT INTO sessions(id,name,updated_at) VALUES ('s','stub','2026-01-01')")
@@ -129,6 +131,7 @@ class Usage(unittest.TestCase):
                          (1070,3,200,700,2))
         self.assertEqual(legacy["input"],87)
         self.assertIsNone(legacy["total"])
+        self.assertEqual(legacy["partial"],87)
         self.assertIsNone(legacy["cached"])
         self.assertEqual(totals(store,"other"),[])
         self.assertEqual(totals(store,since="2099-01-01T00:00:00Z"),[])

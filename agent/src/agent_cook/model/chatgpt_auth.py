@@ -116,18 +116,23 @@ class _SigningKeys(jwt.PyJWKClient):
                 time.sleep(0.4)
 
 
+def signing_keys():
+    return _SigningKeys(ISSUER + "/.well-known/jwks.json", cache_jwk_set=False)
+
+
 def _identity(token, client_id, nonce):
     if not isinstance(token, str) or not token:
         raise ChatGPTError("ChatGPT 未返回身份凭据（ID_MISSING），请重新授权。")
     try:
-        keys = _SigningKeys(ISSUER + "/.well-known/jwks.json", cache_jwk_set=False)
-        signing_key = keys.get_signing_key_from_jwt(token)
+        signing_key = signing_keys().get_signing_key_from_jwt(token)
         identity = jwt.decode(token, signing_key.key, algorithms=["RS256"], issuer=ISSUER,
                               audience=client_id, leeway=30,
                               options={"require": ["iss", "aud", "exp", "iat", "sub", "nonce"]})
         if not isinstance(identity["nonce"], str) or not secrets.compare_digest(identity["nonce"].encode(), nonce.encode()):
             raise ChatGPTError("登录请求不匹配（NONCE），请关闭旧授权页并重新登录。")
-        if identity.get("azp", client_id) != client_id or not identity["sub"]:
+        if (identity.get("azp", client_id) != client_id or not identity["sub"]
+                or not isinstance(identity["sub"], str)
+                or (isinstance(identity["aud"], list) and len(identity["aud"]) > 1 and identity.get("azp") != client_id)):
             raise ChatGPTError("ChatGPT 返回的账号或应用不匹配（ACCOUNT），请重新登录。")
         return identity
     except ChatGPTError:

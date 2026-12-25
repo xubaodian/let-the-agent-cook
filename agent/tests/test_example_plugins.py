@@ -6,7 +6,7 @@ import socket
 import subprocess
 import sys
 import unittest
-from contextlib import ExitStack, asynccontextmanager, contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -240,10 +240,6 @@ class ExamplePluginsTest(unittest.TestCase):
 
         client = sdk_client(AsyncMock(side_effect=next_turn))
 
-        @asynccontextmanager
-        async def open_client(**_):
-            yield client
-
         environment = {
             "OPENROUTER_API_KEY": "fixture-key", "OPENROUTER_MODEL": "fixture/model", "OPENROUTER_IMAGE_MODEL": "",
         }
@@ -261,7 +257,9 @@ class ExamplePluginsTest(unittest.TestCase):
                 source = self.root / "request.json"
                 source.write_text(json.dumps(document), encoding="utf-8")
             resources.enter_context(patch.dict(os.environ, environment))
-            resources.enter_context(patch.dict(sys.modules, {"openai": SimpleNamespace(AsyncOpenAI=open_client)}))
+            # Patching all of sys.modules discards MCP's lazy Pydantic and AnyIO
+            # imports on teardown and leaves the next HTTP transport half-loaded.
+            resources.enter_context(patch("agent_cook.runner._router_client", return_value=client))
             resources.enter_context(patch("agent_cook.cli.NativeSandboxFactory", return_value=worker))
             resources.enter_context(redirect_stdout(io.StringIO()))
             stderr = resources.enter_context(stderr_path.open("w", encoding="utf-8"))

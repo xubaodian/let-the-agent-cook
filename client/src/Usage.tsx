@@ -5,15 +5,18 @@ import "./usage.css"
 
 type Count=number|null
 export type Counters={input:Count;output:Count;cached:Count;reasoning:Count;total:Count;provider:string;api:string;transport?:string;continued:boolean}
-type Row=Omit<Counters,"continued">&{model:string;calls:number;continued:number;cacheInput:number;cacheCalls:number;totalCalls:number}
+type Row=Omit<Counters,"continued">&{partial:Count;model:string;calls:number;continued:number;cacheInput:number;cacheCalls:number;totalCalls:number}
 const fmt=(n:Count)=>n==null?"未提供":n.toLocaleString("zh-CN")
 const routes:Record<string,string>={openai:"OpenAI API",chatgpt:"ChatGPT",openrouter:"OpenRouter"}
 function summarize(rows:Row[]){
-  const sum=(key:"input"|"output"|"cached"|"reasoning"|"total")=>
+  const sum=(key:"input"|"output"|"cached"|"reasoning"|"total"|"partial")=>
     rows.reduce<Count>((v,r)=>r[key]==null?v:(v||0)+r[key],null)
   const count=(key:"calls"|"totalCalls"|"cacheCalls"|"cacheInput"|"continued")=>rows.reduce((n,r)=>n+r[key],0)
   const cached=sum("cached"),base=count("cacheInput")
-  return {total:sum("total"),input:sum("input"),output:sum("output"),reasoning:sum("reasoning"),cached,
+  const total=sum("total"),partial=sum("partial")
+  const minimum=total===null&&partial===null?null:(total||0)+(partial||0)
+  const incomplete=count("totalCalls")<count("calls")
+  return {label:(minimum!==null&&incomplete?"≥ ":"")+fmt(minimum),input:sum("input"),output:sum("output"),reasoning:sum("reasoning"),cached,
     base,calls:count("calls"),totalCalls:count("totalCalls"),cacheCalls:count("cacheCalls"),continued:count("continued"),
     rate:base>0&&cached!=null?(100*cached/base).toFixed(1)+"%":"未提供"}
 }
@@ -21,16 +24,16 @@ function Stats({rows}:{rows:Row[]}){
   const s=summarize(rows)
   return <>
     <div className="usage-metrics">
-      <span>总 Token<b>{fmt(s.total)}</b></span>
+      <span>总 Token<b>{s.label}</b></span>
       <span>输入<b>{fmt(s.input)}</b></span>
       <span>输出<b>{fmt(s.output)}</b></span>
       <span>缓存命中率<b>{s.rate}</b></span>
     </div>
     <div className="usage-sub">
-      <span>缓存读取 {fmt(s.cached)}</span><span>推理 {fmt(s.reasoning)}</span>
+      <span>缓存读取 {fmt(s.cached)}{s.cacheCalls>0?" / "+fmt(s.base):""}</span><span>推理 {fmt(s.reasoning)}</span>
       <span>增量续接 {s.continued} / {s.calls} 次</span>
     </div>
-    {(s.cacheCalls<s.calls||s.totalCalls<s.calls)&&<small>共 {s.calls} 次调用，{s.totalCalls} 次返回总量，{s.cacheCalls} 次返回缓存数据。仅汇总已提供的值。</small>}
+    {(s.cacheCalls<s.calls||s.totalCalls<s.calls)&&<small>共 {s.calls} 次调用，{s.totalCalls} 次返回总量，{s.cacheCalls} 次返回缓存数据。缺少总量时只累加已知部分。</small>}
   </>
 }
 const protocol=(row:Row)=>[routes[row.provider]||"历史记录",row.api==="responses"?
@@ -42,14 +45,14 @@ export function RunUsage({logs}:{logs:Log[]}){
     if(!u?.provider&&!data.prompt_tokens)return []
     const input=u?.input??data.prompt_tokens??null
     return [{input,output:u?.output??null,total:u?.total??null,reasoning:u?.reasoning??null,cached:u?.cached??null,
-      model:data.model||"",provider:u?.provider||"",api:u?.api||"",transport:u?.transport,
+      partial:u?.total==null&&input!=null?input:null,model:data.model||"",provider:u?.provider||"",api:u?.api||"",transport:u?.transport,
       continued:Number(!!u?.continued),calls:1,totalCalls:Number(u?.total!=null),
       cacheInput:u?.cached!=null?input||0:0,cacheCalls:Number(u?.cached!=null)}]
   })
   if(!rows.length)return null
   const s=summarize(rows)
   return <details className="run-usage">
-    <summary><ChartNoAxesColumn/>{s.total==null?"输入 "+fmt(s.input):fmt(s.total)} Token · 缓存命中 {s.rate}</summary>
+    <summary><ChartNoAxesColumn/>{s.label} Token · 缓存命中 {s.rate}</summary>
     <Stats rows={rows}/>
     <small>{Array.from(new Set(rows.map(protocol))).join(" / ")} · 包含子任务和上下文压缩</small>
   </details>
@@ -88,7 +91,7 @@ export function Usage({session}:{session:string}){
       <h4>按模型和接入方式</h4>
       {rows.map((r,i)=><details key={i} className="usage-model">
         <summary><span><b>{r.model||"未记录模型"}</b><small>{protocol(r)} · {r.calls} 次</small></span>
-          <span>{fmt(r.total)}{r.total!=null?" Token":""}<small>命中 {summarize([r]).rate}</small></span></summary>
+          <span>{summarize([r]).label}{r.total!=null||r.partial!=null?" Token":""}<small>命中 {summarize([r]).rate}</small></span></summary>
         <Stats rows={[r]}/>
       </details>)}
     </>}

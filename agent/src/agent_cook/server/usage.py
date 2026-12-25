@@ -23,13 +23,15 @@ def totals(store, session="", since=""):
         row = groups.setdefault((model, provider, api, transport), dict(
             model=model, provider=provider, api=api, transport=transport, calls=0, continued=0,
             input=None, output=None, total=None, cached=None, reasoning=None,
-            cacheInput=0, cacheCalls=0, totalCalls=0))
+            cacheInput=0, cacheCalls=0, totalCalls=0, partial=None))
         row["calls"] += 1
         row["continued"] += int(usage.get("continued") is True)
         for field in ("input", "output", "total", "cached", "reasoning"):
             n = usage.get(field, data.get("prompt_tokens") if field == "input" else None)
             if type(n) is int and n >= 0:
                 row[field] = (row[field] or 0) + n
+                if field in ("input", "output") and usage.get("total") is None:
+                    row["partial"] = (row["partial"] or 0) + n
                 if field == "total":
                     row["totalCalls"] += 1
                 if field == "cached" and type(usage.get("input")) is int:

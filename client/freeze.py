@@ -21,6 +21,15 @@ with tempfile.TemporaryDirectory() as work:
     executable = destination / ("agent-cook.exe" if sys.platform == "win32" else "agent-cook")
     data = subprocess.check_output([executable, "__desktop"], input=b'{"action":"status"}', timeout=60)
     assert json.loads(data)["protocol"] == 1
+    # Exercise the bundled trust store, network client and RSA key parser.
+    # Provider availability is external to the build. Never print key material.
+    raw = subprocess.check_output([executable, "__desktop"], input=b'{"action":"checkPublicKeys"}', timeout=60)
+    result = json.loads(raw)
+    if "error" in result:
+        print("Public JWKS endpoint unavailable during packaging:", result["error"])
+    else:
+        assert result["rs256"]
+        print("Bundled ChatGPT RS256 public key check passed")
 
 # Exercise the real PyInstaller payload, including dynamic imports and migrations.
 # No POST to a model, workspace download or connector account is required.

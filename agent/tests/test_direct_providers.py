@@ -153,6 +153,8 @@ class VerificationTest(unittest.TestCase):
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
         jwk.update(kid="current", use="sig", alg="RS256")
+        with patch.object(httpx, "get", return_value=httpx.Response(200, json={"keys":[jwk]})):
+            self.assertTrue(dispatch({"action":"checkPublicKeys"})["rs256"])
         nonce = []
         def callback(params, client):
             nonce.append(params["nonce"])

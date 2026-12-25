@@ -255,6 +255,10 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
       const {action,provider}=request
       if(action==="status")return {...base,provider:"openrouter"}
       if(action==="profile")return {...base,provider}
+      if(action==="chatgptLogin"&&!sessionStorage.getItem("attempted")){
+        sessionStorage.setItem("attempted","yes")
+        throw Error("无法下载 ChatGPT 验签公钥（KEY_NETWORK），请检查网络或代理后重试。")
+      }
       if(action==="chatgptLogin")return {...base,provider,account:"one",sources:{chatgpt:"Fixture"},
         accounts:[{id:"one",label:"Fixture",connected:true,signedIn:true}]}
       if(action==="models")return {chats:["alpha/chat"],modelLabels:{"alpha/chat":"GPT Fixture"}}
@@ -275,6 +279,8 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
   await button(page,"ChatGPT").click()
   await expect(button(page,"进入工作台")).toBeDisabled()
   await button(page,"使用 ChatGPT 登录").click()
+  await expect(page.getByText(/KEY_NETWORK/)).toBeVisible()
+  await button(page,"重试").click()
   await button(page,"知道了").click()
   await button(page,"获取可选模型").click()
   await page.getByRole("option",{name:"GPT Fixture"}).click()
@@ -294,12 +300,12 @@ test("usage weights cache reads by measured inputs and indicates missing reports
       cached:800,reasoning:30,calls:2,continued:1,cacheInput:900,cacheCalls:2,totalCalls:2},
     {model:"demo/test",provider:"openrouter",api:"responses",input:100,output:10,total:110,cached:0,
       reasoning:null,calls:1,continued:0,cacheInput:100,cacheCalls:1,totalCalls:1},
-    {model:"prior",provider:"unknown",input:500,output:null,total:null,cached:null,reasoning:null,
+    {model:"prior",provider:"unknown",input:500,output:null,total:null,partial:500,cached:null,reasoning:null,
       calls:1,continued:0,cacheInput:0,cacheCalls:0,totalCalls:0}
   ]}))
   await button(page,"查看用量").click()
   const metrics=page.locator(".usage-panel > .usage-metrics b")
-  await expect(metrics).toHaveText(["1,060","1,500","60","80.0%"])
+  await expect(metrics).toHaveText(["≥ 1,560","1,500","60","80.0%"])
   await expect(page.getByText(/共 4 次调用/)).toBeVisible()
   await expect(button(page,"当前会话")).toBeDisabled()
   await shot(page,"usage")

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import sys
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -161,7 +162,9 @@ async def _open_session(stack: AsyncExitStack, server: McpServer) -> Any:
             command=command, cwd=cwd, args=config.get("args", []),
             env={**config.get("env", {}), "PLUGIN_ROOT": str(server.root)},
         )
-        streams = await stack.enter_async_context(stdio_client(params))
+        # The SDK default captures stderr at import time. A later session may
+        # run after a redirected diagnostic stream has been closed.
+        streams = await stack.enter_async_context(stdio_client(params, errlog=sys.stderr))
     else:
         http = await stack.enter_async_context(AsyncClient(
             headers=config.get("headers"), timeout=_TIMEOUT_SECONDS, follow_redirects=False,

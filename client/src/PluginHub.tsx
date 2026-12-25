@@ -47,6 +47,7 @@ export function PluginHub({extensions,preferences,useExample,utilities}:Props){
   const [catalogError,report]=useState("")
   const [menu,expand]=useState(false)
   const [add,install]=useState("")
+  const [importId,nextImport]=useState(0)
   const [service,openService]=useState("")
   const [fresh,mark]=useState("")
   const [filter,toggle]=useState(false)
@@ -70,7 +71,7 @@ export function PluginHub({extensions,preferences,useExample,utilities}:Props){
   }
   function tab(next:Mode){setMode(next);install("");expand(false);openService("");mark("")}
   function start(method:string){
-    tab(method==="mcp"?"apps":"skills");install(method);toggle(false);search("")
+    tab(method==="mcp"?"apps":"skills");nextImport(n=>n+1);install(method);toggle(false);search("")
   }
   function done(name?:string){
     if(name)mark(name)
@@ -150,7 +151,7 @@ export function PluginHub({extensions,preferences,useExample,utilities}:Props){
         <div className="hub-foot"><small>连接后可以在对话中使用。定期检查只在保存消息偏好后开启。</small>
           <button className="accent" onClick={preferences}>消息偏好<ChevronRight/></button></div>
         <details className="hub-extra"><summary>更多设置</summary><div className="hub-tools">{utilities}</div></details>
-      </>:extensions&&<Extensions {...extensions} key={add||"skills"} chat={false} hub="skills" initialInstall={add}
+      </>:extensions&&<Extensions {...extensions} key={importId} chat={false} hub="skills" initialInstall={add}
         onDone={done} onChange={refresh}/>}
     </>}
     {error&&<p role="alert">{error}</p>}
