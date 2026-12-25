@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_cook.core.types import AgentRunError, RunResult
+from agent_cook.core.types import DEFAULT_RUN_CONCURRENCY, AgentRunError, RunResult
 from agent_cook.events.control import RunControl
 from agent_cook.model.catalog import REASONING_EFFORTS
 from agent_cook.server.automations import Scheduler
@@ -60,14 +60,23 @@ class RunQueue:
         self.controls: dict[str, RunEvents] = {}
         self.active: dict[str, asyncio.Task[RunResult]] = {}
 
-    async def consume(self) -> None:
-        while True:
+    async def consume(self, limit: int = 0) -> None:
+        # Each child claims and registers its job before its first await. Cancellation
+        # can never land between marking a run active in SQLite and owning the task.
+        async def take_next():
+            if limit and len(self.active) >= limit:
+                return
             job = self.store.claim()
-            if job is None:
-                self.ready.clear()
+            if job is not None:
+                self.ready.set()  # Dispatch the next job without waiting for this one.
+                await self.run(job)
+
+        self.ready.set()  # Include submissions still queued at startup.
+        async with asyncio.TaskGroup() as runs:
+            while True:
                 await self.ready.wait()
-                continue
-            await self.run(job)
+                self.ready.clear()
+                runs.create_task(take_next())
 
     async def run(self, job: Job) -> None:
         terminal: RunEvent | None = None
@@ -144,10 +153,11 @@ class RunQueue:
                 self.store.learning.wake.set()
             self.active.pop(job.id, None)
             self.controls.pop(job.id, None)
+            self.ready.set()  # A workflow may have enqueued its next step.
 
 
 def create_app(
-    directory: Path, *, token: str, execute: Execute, chat_default: str, concurrency: int = 1,
+    directory: Path, *, token: str, execute: Execute, chat_default: str, concurrency: int = DEFAULT_RUN_CONCURRENCY,
     image_default: str | None = None, chat_choices: tuple[str, ...] = (),
     image_choices: tuple[str, ...] = (), workspace: bool = False,
     local_workspace: Path | None = None,
@@ -155,8 +165,8 @@ def create_app(
     capabilities: dict | None = None, extension_manager=None, memory_complete=None,
     reclaim: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
-    if not token.strip() or concurrency < 1:
-        raise ValueError("Provide a service token and a positive concurrency limit.")
+    if not token.strip() or type(concurrency) is not int or concurrency < 0:
+        raise ValueError("Provide a service token and a non-negative concurrency limit (0 is unlimited).")
     chat_models = tuple(dict.fromkeys((chat_default, *chat_choices)))
     image_models = tuple(dict.fromkeys(model for model in (image_default, *image_choices) if model and workspace))
     store = RunStore(directory)
@@ -188,7 +198,7 @@ def create_app(
                         await reclaim(run_id)
                     except SandboxError:
                         log.warning("Could not reclaim the Docker sandbox for interrupted run %s.", run_id)
-            workers = [asyncio.create_task(queue.consume()) for _ in range(concurrency)]
+            workers = [asyncio.create_task(queue.consume(concurrency))]
             workers.append(asyncio.create_task(scheduler.serve(tick)))
             workers.append(asyncio.create_task(personal.serve()))
             workers.append(asyncio.create_task(store.publications.serve()))
@@ -350,6 +360,7 @@ def create_app(
     async def events(
         run_id: str,
         last: Annotated[int, Header(alias="Last-Event-ID", ge=0, le=2**63 - 1)] = 0,
+        follow: bool = True,
     ):
         get_run(run_id)
 
@@ -358,12 +369,16 @@ def create_app(
             heartbeat = monotonic()
             while True:
                 # Reading status first keeps the terminal event visible even if a run finishes during polling.
-                terminal = get_run(run_id)["status"] in TERMINAL
+                terminal = not follow or get_run(run_id)["status"] in TERMINAL
                 rows = store.events_after(run_id, seq)
                 if rows:
                     for seq, payload in rows:
                         event = json.loads(payload)
                         yield f"id: {seq}\nevent: {event['type']}\ndata: {payload}\n\n"
+                    # The desktop protocol bridge can request a single bounded batch.
+                    # Leaving a session then never strands a long-lived local connection.
+                    if not follow:
+                        return
                     heartbeat = monotonic()
                     continue
                 if terminal:

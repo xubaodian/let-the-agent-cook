@@ -16,7 +16,7 @@ from subprocess import run
 from tempfile import mkdtemp
 from uuid import uuid4
 
-from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS, AgentRunError, AgentSpec, RunResult
+from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS, DEFAULT_RUN_CONCURRENCY, AgentRunError, AgentSpec, RunResult
 from agent_cook.delivery import publish_results, result_snapshots
 from agent_cook.events.diagnostics import local_model_trace
 from agent_cook.events.journal import RunEvents, write_jsonl
@@ -213,7 +213,8 @@ def _parser(mode: str) -> argparse.ArgumentParser:
         parser.add_argument("--host", help="Listening address")
         parser.add_argument("--port", type=int, help="Listening port")
         parser.add_argument("--data-dir", type=Path, help="Persistent server data")
-        parser.add_argument("--concurrency", type=int, help="Maximum number of concurrent runs")
+        parser.add_argument("--concurrency", type=int,
+                            help="Optional server run limit (0, the default, is unlimited)")
     parser.add_argument("-C", "--cd", type=Path, help="Use this directory for task paths and interactive sessions")
     parser.add_argument("--request", type=Path, help="Read the task, model choices and extensions from a JSON request")
     parser.add_argument("--config", dest="config_path", type=Path, help="Use a JSON file in place of the user configuration")
@@ -318,7 +319,7 @@ def _configure(args: argparse.Namespace, directory: Path, mode: str) -> ModelCat
     if args.max_turns is None:
         args.max_turns = config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS)
     if mode == "serve":
-        for name, default in (("host", "127.0.0.1"), ("port", 8000), ("concurrency", 1)):
+        for name, default in (("host", "127.0.0.1"), ("port", 8000), ("concurrency", DEFAULT_RUN_CONCURRENCY)):
             if getattr(args, name) is None:
                 setattr(args, name, config.server.get(name, default))
         data_dir = Path(config.server.get("data_dir") or ".agent-cook/server").expanduser()

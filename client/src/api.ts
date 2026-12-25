@@ -40,38 +40,85 @@ export function versions(runs:Run[]) {
   }))
 }
 
-// One cursor per mounted run. A disconnected client never resubmits the task.
-export async function stream(id:string, signal:AbortSignal, receive:(batch:Log[])=>void,
-                             retrying:(error:string)=>void, live=true) {
-  let cursor = 0, delay = 500
-  while (!signal.aborted) {
-    try {
-      const r = await request("runs/"+id+"/events",{headers:{"Last-Event-ID":String(cursor)},signal})
-      const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer = ""
+const terminals=new Set(["run.completed","run.cancelled","run.failed","run.interrupted"])
+type Subscription={
+  after:number; live:boolean; receive:(batch:Log[])=>void
+  retrying:(message:string)=>void; refresh:()=>void
+}
+
+// Only an observed root terminal event ends a live subscription. A transport EOF
+// may be a short desktop batch, a dropped connection, or a closed proxy.
+export async function stream(id:string,signal:AbortSignal,options:Subscription){
+  const {live,receive,retrying,refresh}=options
+  const finite=live&&location.protocol==="cook:"
+  let cursor=options.after, delay=500
+  while(!signal.aborted){
+    const attempt=new AbortController()
+    const connection=AbortSignal.any([signal,attempt.signal])
+    // The service sends heartbeats every 15s, including while a model is silent.
+    const expire=()=>attempt.abort()
+    let timer=setTimeout(expire,35000)
+    let reader:ReadableStreamDefaultReader<string>|undefined
+    let wait=delay
+    try{
+      const r=await request("runs/"+id+"/events"+(finite?"?follow=false":""),{
+        headers:{"Last-Event-ID":String(cursor)},signal:connection
+      })
+      reader=r.body!.pipeThrough(new TextDecoderStream(),{signal:connection}).getReader()
+      const previous=cursor
+      let buffer=""
       retrying("")
-      for (;;) {
-        const {done,value} = await reader.read()
-        if (done) return
-        const records = (buffer+value).replaceAll("\r\n","\n").split("\n\n")
-        buffer = records.pop()!
-        const batch:Log[] = []
-        for (const record of records) {
-          const line = record.split("\n").find(l=>l.startsWith("data:"))
-          if (!line) continue
-          const entry:Log = JSON.parse(line.slice(5))
-          if (entry.seq > cursor) { batch.push(entry); cursor=entry.seq }
+      for(;;){
+        const {done,value}=await reader.read()
+        if(connection.aborted)throw connection.reason
+        if(done)break
+        clearTimeout(timer)
+        timer=setTimeout(expire,35000)
+        const records=(buffer+value).replaceAll("\r\n","\n").split("\n\n")
+        buffer=records.pop()!
+        const batch:Log[]=[]
+        let next=cursor
+        for(const record of records){
+          const line=record.split("\n").find(l=>l.startsWith("data:"))
+          if(!line)continue
+          const entry:Log=JSON.parse(line.slice(5))
+          if(entry.seq>next){batch.push(entry);next=entry.seq}
         }
-        if (batch.length) {receive(batch); delay=500}
+        if(batch.length){
+          receive(batch)
+          cursor=next
+          delay=500
+          if(batch.some(e=>!e.parent_run_id&&terminals.has(e.type)))return true
+        }
       }
-    } catch (e) {
-      if (signal.aborted) return
-      if(!live){retrying("历史进度暂时无法加载");return}
-      retrying("正在恢复连接 · 已收到 " + cursor + " 条事件")
-      await new Promise(resolve=>setTimeout(resolve,delay))
+      if(!live)return true
+      if(finite){
+        // A single read can return at most 128 events. Drain a backlog immediately.
+        const count=cursor-previous
+        wait=count>=128?0:count?200:600
+        delay=500
+      }else{
+        refresh()
+        throw Error("Event stream ended early")
+      }
+    }catch{
+      if(signal.aborted)return false
+      if(!live){retrying("历史进度暂时无法加载");return false}
+      retrying("正在恢复连接 · 已收到 "+cursor+" 条事件")
+      wait=delay
       delay=Math.min(delay*2,10000)
+    }finally{
+      clearTimeout(timer)
+      attempt.abort()
+      void reader?.cancel().catch(()=>{})
     }
+    if(wait&&!signal.aborted)await new Promise<void>(resolve=>{
+      const timer=setTimeout(done,wait)
+      function done(){clearTimeout(timer);signal.removeEventListener("abort",done);resolve()}
+      signal.addEventListener("abort",done,{once:true})
+    })
   }
+  return false
 }
 export async function upload(files:File[]) {
   const ids:string[]=[]

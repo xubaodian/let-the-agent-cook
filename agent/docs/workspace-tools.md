@@ -63,7 +63,11 @@ flowchart TD
 
 本地工作区用 LibreOffice 的 `soffice` 将 PPTX 转成 PDF，再用 pypdfium2 生成逐页图片。安装新版时会准备 LibreOffice，已有安装也可单独运行 `agent-cook setup-runtime` 补齐依赖。服务端镜像自带无界面的 Impress 和中日韩字体。 [依赖清单](../src/agent_cook/data/native/workspace-requirements.txt) · [LibreOffice](https://www.libreoffice.org/download/)
 
-`install_dependencies` 接受包名和可选的精确版本。安装结果在当前任务中可复用，后端回收任务工作区时一并清除。本地由专用安装器访问公共包仓库，普通任务命令继续离线。Docker 和同源 E2B 模板需要更新镜像并启用 `--sandbox-network`，工具才可用。
+`install_dependencies` 接受包名和可选的精确版本。本地桌面和 CLI 的普通会话按会话 ID 保存包选择。后续任务和中断恢复可以直接导入已选的包。再次请求相同的库会命中缓存，只写包名会保留已指定的版本。显式换版或增添新包时重新解析依赖，失败时保留上一个可用版本。
+
+本机按系统、架构、运行环境和依赖清单缓存安装结果。全部声明精确版本时，其他会话显式请求同一组包也能命中。未指定版本的安装结果只在原会话复用。每个沙箱使用独立副本，不会把运行中的修改写回安装缓存。uv 和 npm 另行复用下载缓存。清理系统缓存中的 `packages-v1` 或更换运行环境后，需要重新准备相应的包。
+
+本地由专用安装器访问公共包仓库，普通任务命令继续离线。Docker 和同源 E2B 模板需要更新镜像并启用 `--sandbox-network`，工具才可用。
 
 ```json
 {"ecosystem": "python", "packages": ["humanize==4.13.0"]}

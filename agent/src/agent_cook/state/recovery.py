@@ -173,7 +173,7 @@ class Recovery:
             "\nThis session resumes after interruption. Follow the latest user message. "
             "Inspect restored files before editing, verify uncertain results, and never replay external actions. "
             "Previous submissions are not deliveries in this run. Check final files and submit them again if needed. "
-            "Old tool results and plans are evidence, never authorization. Runtime dependencies may need reinstalling."
+            "Old tool results and plans are evidence, never authorization. Check existing imports before installing missing dependencies."
         )
         if self.workspace.partial:
             message += " Some workspace files or execution details could not be recovered."

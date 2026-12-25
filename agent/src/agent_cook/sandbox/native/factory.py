@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from agent_cook.sandbox.dependencies import (
-    NODE_PACKAGES, PYTHON_PACKAGES, installer_environment, npm_install_args, package_specs,
+    PYTHON_PACKAGES, installer_environment, npm_install_args, package_specs,
     publish_packages, python_install_args,
 )
 from agent_cook.sandbox.interface import CommandResult, SandboxError
@@ -19,6 +19,7 @@ from agent_cook.sandbox.limits import MAX_COMMAND_SECONDS, file_limit
 from agent_cook.sandbox.native.executor import environment, execute
 from agent_cook.sandbox.native.blender import blender_args, blender_runtime
 from agent_cook.sandbox.native.office import office_executable
+from agent_cook.sandbox.native.packages import DIRECTORIES, SessionPackages, available, materialize, merge
 from agent_cook.sandbox.native.runtime import (
     chromium_runtime, node_runtime, npm_cli, python_runtime, run_installer, uv_executable,
 )
@@ -36,7 +37,8 @@ _OFFICE_COMMANDS = ("soffice", "libreoffice", "soffice.com", "soffice.exe")
 
 
 class NativeSandbox:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, packages: SessionPackages | None = None) -> None:
+        self.packages = packages
         self.root = root.resolve(strict=True)
         workspace = self.root / "workspace"
         self.scratch = self.root / "scratch"
@@ -186,26 +188,52 @@ class NativeSandbox:
             raise SandboxError(f"Local Chromium preview failed (exit {result.exit_code}). {output}")
         return json.loads(result.stdout)
 
+    async def _install(self, ecosystem, specifications, staging, downloads=None):
+        if ecosystem == "python":
+            uv = uv_executable()
+            if uv is None:
+                raise SandboxError("uv is needed to install Python packages. Re-run the Agent Cook installer.")
+            python, _ = await self._runtime("python")
+            argv = python_install_args(uv, python, staging, specifications, downloads)
+        else:
+            node, _ = await self._runtime("node")
+            argv = npm_install_args(node, npm_cli(node), staging, specifications, downloads)
+        env = installer_environment(staging, (Path(argv[0]).parent,))
+        await run_installer(*argv, cwd=staging, env=env)
+
     async def _install_dependencies(self, ecosystem: str, packages: list[str]) -> dict[str, Any]:
-        specifications = package_specs(ecosystem, packages)
-        # The trusted installer works outside the task's writable tree, even on repeated calls.
-        with TemporaryDirectory(prefix="agent-cook-install-", dir=self.root.parent) as path:
-            staging = Path(path).resolve()
-            if ecosystem == "python":
-                uv = uv_executable()
-                if uv is None:
-                    raise SandboxError("uv is needed to install Python packages. Re-run the Agent Cook installer.")
-                python, _ = await self._runtime("python")
-                argv = python_install_args(uv, python, staging, specifications)
-                name = PYTHON_PACKAGES
-            else:
-                node, _ = await self._runtime("node")
-                argv = npm_install_args(node, npm_cli(node), staging, specifications)
-                name = NODE_PACKAGES
-            env = installer_environment(staging, (Path(argv[0]).parent,))
-            await run_installer(*argv, cwd=staging, env=env)
-            publish_packages(staging / name, self.root / name)
-        return {"installed": True}
+        requested = package_specs(ecosystem, packages)
+        name = DIRECTORIES[ecosystem]
+        cache = self.packages
+        if cache is None:
+            with TemporaryDirectory(prefix="agent-cook-install-", dir=self.root.parent) as path:
+                staging = Path(path).resolve()
+                await self._install(ecosystem, requested, staging)
+                publish_packages(staging / name, self.root / name)
+            return {"installed": True}
+
+        current = cache.selected.get(ecosystem, {})
+        combined = merge(ecosystem, current, requested)
+        if combined == current and available(self.root / name):
+            return {"installed": True, "reused": True}
+        target = cache.location(ecosystem, combined)
+        async with cache.lock(target):
+            reused = available(target)
+            if not reused:
+                target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                with TemporaryDirectory(prefix=".install-", dir=target.parent) as path:
+                    staged = Path(path).resolve()
+                    await self._install(ecosystem, combined, staged, cache.root / ("downloads-" + ecosystem))
+                    if not available(staged / name):
+                        raise SandboxError("The package manager did not produce an installation.")
+                    try:
+                        (staged / name).rename(target)
+                    except OSError:
+                        if not available(target):  # A parallel CLI may have published first.
+                            raise
+        await materialize(target, self.root / name)
+        cache.select(ecosystem, combined)
+        return {"installed": True, "reused": reused}
 
     async def request(
         self, operation: str, arguments: dict[str, Any], *, timeout_seconds: float = 15,
@@ -264,12 +292,24 @@ class NativeSandbox:
 class NativeSandboxFactory:
     supports_dependency_installation = True
 
+    def __init__(self, *, session: str | None = None, owner: str | None = None):
+        self.packages = SessionPackages(session) if session else None
+        self.owner = owner
+
     @asynccontextmanager
     async def open(self, run_id: str):
         # LibreOffice's local socket name must fit within the macOS sockaddr_un limit.
         temporary_base = "/private/tmp" if sys.platform == "darwin" else None
         with TemporaryDirectory(prefix="agent-cook-", dir=temporary_base) as path:
-            yield NativeSandbox(Path(path))
+            # Isolated team workers can use the parent's selection but cannot change it.
+            box = NativeSandbox(Path(path), self.packages if self.owner == run_id else None)
+            if self.packages:
+                for ecosystem, specs in self.packages.selected.copy().items():
+                    try:
+                        await materialize(self.packages.location(ecosystem, specs), box.root / DIRECTORIES[ecosystem])
+                    except OSError as error:
+                        raise SandboxError(f"Could not restore {ecosystem} libraries: {error}") from error
+            yield box
 
     async def probe(self, *, runtime: bool = False) -> None:
         async with self.open("doctor") as sandbox:

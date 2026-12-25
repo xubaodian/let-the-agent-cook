@@ -63,7 +63,7 @@ async function inspect(){
     try{
       const data=await bridge(candidate,{action:"status"})
       // Fall back to the bundled engine if a managed CLI lacks desktop capabilities.
-      if((candidate.id&&(!data.taskRecovery||data.blender===undefined||!data.providerImages||!data.usageStats||!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
+      if((candidate.id&&(!data.eventBatches||!data.taskRecovery||data.blender===undefined||!data.providerImages||!data.usageStats||!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}
@@ -79,7 +79,7 @@ async function idle(){
 async function start(){
   if(endpoint)return
   const token=randomBytes(32).toString("hex")
-  const args=["serve","--local","--port","0","--data-dir",path.join(app.getPath("userData"),"service")]
+  const args=["serve","--local","--port","0","--concurrency","0","--data-dir",path.join(app.getPath("userData"),"service")]
   const oauth=app.isPackaged?path.join(process.resourcesPath,"engine","oauth"):path.resolve(__dirname,"../engine/oauth")
   const job=spawnEngine(engine,args,{AGENT_COOK_SERVER_TOKEN:token,AGENT_COOK_DESKTOP_READY:"port-v1",
     AGENT_COOK_OAUTH_TOOLS:oauth,AGENT_COOK_OAUTH_NODE:process.execPath})

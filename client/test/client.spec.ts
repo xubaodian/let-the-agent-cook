@@ -247,7 +247,7 @@ test("streaming preserves rounds across batches, retries and nested tool IDs",as
   expect(timeline(append(history,[event("run.submission_required",{})])).submitted).toBe(false)
 })
 
-test("continue an interrupted session once with its recovery point and show recovered progress",async({page})=>{
+test("continue an interrupted session from the normal composer without a resume button",async({page})=>{
   const sent:Record<string,unknown>[]=[]
   const recovery={source:"failed",rounds:28,files:3,partial:false}
   await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
@@ -270,15 +270,125 @@ test("continue an interrupted session once with its recovery point and show reco
   })
   await page.goto("/")
   await page.getByText("离线场景",{exact:true}).click()
-  const resume=page.getByRole("button",{name:"继续执行"})
-  await expect(resume).toBeVisible()
-  await expect(page.locator(".recovery")).toContainText("28 轮")
-  await expect(page.locator(".recovery")).toContainText("3 个工作文件")
+  await expect(page.getByText("连接中断",{exact:true})).toBeVisible()
+  await expect(page.getByRole("button",{name:/继续执行|继续协作|带上补充继续/})).toHaveCount(0)
   expect(sent).toHaveLength(0)
-  await page.screenshot({path:"test-results/views/recovery.png"})
-  await resume.click()
+  const composer=page.locator(".input textarea")
+  await expect(composer).toHaveAttribute("placeholder",/继续/)
+  await composer.fill("继续")
+  await composer.press("Enter")
   await expect(page.getByRole("status").filter({hasText:"已恢复上次任务"})).toContainText("已完成 28 轮")
-  await expect(resume).toHaveCount(0)
   expect(sent).toHaveLength(1)
   expect(sent[0]).toMatchObject({session_id:"s",task:"继续",resume_from:"failed",model:"test"})
+})
+
+test("switching live sessions keeps the right trace, resumes by raw cursor and recovers after an early EOF",async({page})=>{
+  const errors:string[]=[], reads:{[id:string]:number[]}={a:[],b:[]}
+  page.on("pageerror",e=>errors.push(e.message))
+  await page.addInitScript(()=>sessionStorage.setItem("cook.token","fixture"))
+  let failed=false, done=false, hold=false
+  let release!:()=>void
+  const delayed=new Promise<void>(resolve=>{release=resolve})
+  await page.route("**/v1/**",async route=>{
+    const req=route.request(), path=new URL(req.url()).pathname.slice(4)
+    const id=path.split("/")[1]
+    if(path.startsWith("sessions/")){
+      if(hold&&id==="a")await delayed
+      if(failed&&id==="b")return route.fulfill({status:503,json:{}})
+      return route.fulfill({json:[{run_id:id,model:"gpt-test",task:"任务 "+id,
+        status:done&&id==="a"?"succeeded":"running",text:done?"最终答复":"",artifacts:[]}]})
+    }
+    if(path.endsWith("/events")){
+      const cursor=Number(req.headers()["last-event-id"])
+      reads[id].push(cursor)
+      const first=[
+        {seq:1,type:"run.started",data:{}},
+        {seq:2,type:"model.started",data:{turn:1}},
+        {seq:3,type:"message.delta",data:{text:"进度-"+id,turn:1}},
+        {seq:4,type:"run.completed",parent_run_id:id,data:{}},
+        {seq:5,type:id==="b"?"run.paused":"run.resumed",data:{}},
+      ]
+      const events=cursor===0?first:id==="a"&&done?[
+        first[2],{seq:6,type:"message.delta",data:{text:"已补齐",turn:1}},
+        {seq:7,type:"run.completed",data:{}}
+      ]:[]
+      return route.fulfill({contentType:"text/event-stream",body:events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")})
+    }
+    const data:Record<string,unknown>={
+      models:{chat:{default:"gpt-test",available:["gpt-test"]},image:{available:[]}},capabilities:{workspace:true},
+      sessions:["a","b"].map(id=>({id,name:"会话 "+id,project_id:null}))
+    }
+    return route.fulfill({json:data[path]??[]})
+  })
+  await page.goto("/")
+  const select=(id:string)=>page.getByRole("button",{name:"会话 "+id,exact:true}).click()
+  const article=page.locator("article")
+  await select("a")
+  await expect(article).toContainText("进度-a")
+  // A clean EOF without a root terminal must reconnect while we stay on the same page.
+  await expect.poll(()=>reads.a).toContain(5)
+  await select("b")
+  await expect(article).toContainText("进度-b")
+  await expect(page.locator(".composer")).toContainText("已暂停")
+  hold=true
+  await select("a")
+  await expect(article).toContainText("进度-a")
+  await expect(article).not.toContainText("进度-b")
+  await expect(page.locator(".composer")).not.toContainText("已暂停")
+  for(let n=0;n<6;n++){
+    await select("b")
+    await expect(article).toContainText("进度-b")
+    await select("a")
+    await expect(article).toContainText("进度-a")
+  }
+  failed=true
+  await select("b")
+  await expect(page.getByRole("button",{name:"重新加载"})).toBeVisible()
+  await expect(article).toContainText("进度-b")
+  hold=false
+  release()
+  failed=false
+  await page.getByRole("button",{name:"重新加载"}).click()
+  await expect(page.getByRole("button",{name:"重新加载"})).toHaveCount(0)
+  await expect(article).toContainText("进度-b")
+  done=true
+  await select("a")
+  await expect(article).toContainText("最终答复")
+  await expect(page.locator(".composer")).not.toContainText("任务进行中")
+  for(const cursors of Object.values(reads)){
+    expect(cursors.filter(n=>n===0)).toHaveLength(1)
+    expect(cursors.slice(1).every(n=>n===5||n===7)).toBeTruthy()
+  }
+  expect(errors).toEqual([])
+})
+
+test("a cold session has a loading indicator and failed reads can be retried",async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
+  let release!:()=>void
+  const stalled=new Promise<void>(resolve=>{release=resolve})
+  let tries=0
+  await page.route("**/v1/**",async route=>{
+    const path=new URL(route.request().url()).pathname.slice(4)
+    if(path==="sessions/c"&&tries++===0){
+      await stalled
+      return route.fulfill({status:503,json:{}})
+    }
+    const data:Record<string,unknown>={
+      models:{chat:{default:"test",available:["test"]},image:{available:[]}},capabilities:{workspace:true},
+      sessions:[{id:"c",name:"未加载",project_id:null}],
+      "sessions/c":[{run_id:"c",model:"test",task:"正在排队",status:"queued",artifacts:[]}]
+    }
+    if(path.endsWith("/events"))return route.fulfill({contentType:"text/event-stream",body:": heartbeat\n\n"})
+    return route.fulfill({json:data[path]??[]})
+  })
+  await page.goto("/")
+  await page.getByText("未加载",{exact:true}).click()
+  await expect(page.getByText("正在加载会话…")).toBeVisible()
+  await page.locator(".input textarea").fill("先不要发送")
+  await expect(page.getByLabel("发送",{exact:true})).toBeDisabled()
+  release()
+  await page.getByRole("button",{name:"重新加载"}).click()
+  await expect(page.locator("article")).toContainText("排队中")
+  await expect(page.getByRole("button",{name:"暂停",exact:true})).toHaveCount(0)
+  await expect(page.getByRole("button",{name:"停止",exact:true})).toBeVisible()
 })

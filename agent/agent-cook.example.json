@@ -28,7 +28,7 @@
     "host": "127.0.0.1",
     "port": 8000,
     "data_dir": null,
-    "concurrency": 1
+    "concurrency": 0
   },
   "run": {
     "max_turns": 300

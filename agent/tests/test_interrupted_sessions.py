@@ -108,6 +108,25 @@ class InterruptedSessions(unittest.IsolatedAsyncioTestCase):
     async def upload(self, content):
         return (await self.client.post("files", params={"name": "in.txt"}, content=content)).json()["file_id"]
 
+    async def test_normal_followup_sees_the_same_messages_and_tool_results_across_restart(self):
+        self.steps = [ModelTurn(Message("assistant", "initial answer"), "stop"),
+                      batch(call("order", "mcp__shop__order", count=3)), AgentRunError("offline")]
+        async with self.service():
+            self.assertEqual((await self.send("first request"))["status"], "succeeded")
+            self.assertEqual((await self.send("second request"))["status"], "failed")
+            expected = [m for m in self.seen[-1] if m.role != "system"]
+            self.assertEqual([m.role for m in expected], ["user", "assistant", "user", "assistant", "tool"])
+            self.assertEqual(expected[-1].content, "external receipt")
+        self.steps = [DONE, DONE]
+        async with self.service():
+            self.assertEqual((await self.send("继续"))["status"], "succeeded")
+            continued = [*expected, Message("user", "继续")]
+            self.assertEqual([m for m in self.seen[-1] if m.role != "system"], continued)
+            self.assertEqual((await self.send("follow up"))["status"], "succeeded")
+            self.assertEqual([m for m in self.seen[-1] if m.role != "system"],
+                             [*continued, DONE.message, Message("user", "follow up")])
+            self.assertEqual(self.actions, [{"count": 3}])
+
     async def test_desktop_recovers_over_previous_success_and_retains_latest_files_after_repeated_failure(self):
         self.steps = [DONE, batch(call("w", "write_file", path="src/main.js", content="progress"),
                                   call("buy", "mcp__shop__order", x=1, y=2),

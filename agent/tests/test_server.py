@@ -33,6 +33,22 @@ class RunStoreTest(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("fastapi") and find_spec("uvicorn"), "Install the server extra.")
 class ServerConfigTest(unittest.TestCase):
+    def test_desktop_run_limit_respects_config_and_explicit_flag(self):
+        from agent_cook.cli import _configure, _parser
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "agent-cook.json"
+            for server, flags, expected in [
+                ({}, [], 0), ({"concurrency": 0}, [], 0), ({"concurrency": 1}, ["--concurrency", "0"], 0),
+                ({"concurrency": 3}, ["--concurrency", "4"], 4),
+            ]:
+                with self.subTest(server=server, flags=flags):
+                    config.write_text(json.dumps({"server": server}), encoding="utf-8")
+                    args = _parser("serve").parse_args(["--local", "--port", "0", "--config", str(config), *flags])
+                    _configure(args, root, "serve")
+                    self.assertEqual(args.concurrency, expected)
+
     def test_service_uses_one_config_for_auth_models_and_its_executor(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -70,6 +86,96 @@ class ServerConfigTest(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("fastapi") and find_spec("httpx"), "Install the server and MCP extras.")
 class ServerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_sessions_reach_the_model_together_and_resume_progress(self):
+        from httpx import ASGITransport, AsyncClient
+        from agent_cook.core.run import run_agent
+        from agent_cook.core.types import AgentSpec
+        from agent_cook.model.client import ModelTurn
+        from agent_cook.server.app import create_app
+        from agent_cook.state.session import Message
+
+        started = {task: asyncio.Event() for task in "ABCDEFGHIJKL"}
+        release = {task: asyncio.Event() for task in started}
+
+        class Model:
+            async def next_turn(self, messages, on_text, **kwargs):
+                task = messages[-1].content
+                on_text("progress-" + task)
+                started[task].set()
+                await release[task].wait()
+                return ModelTurn(Message("assistant", "answer-" + task), "stop")
+
+        async def execute(job, inputs, events, artifacts):
+            return await run_agent(AgentSpec(model=job.model), job.task, model=Model(),
+                                   events=events, session=events.control.history)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = create_app(root, local_workspace=root / "local", token="fixture-token",
+                             execute=execute, chat_default="gpt-test")
+            async with app.router.lifespan_context(app), AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://fixture/v1/", headers=AUTH,
+            ) as client:
+                urls = {}
+                for task in started:
+                    key = (await client.post("sessions", json={"name": task})).json()["id"]
+                    body = {"task": task, "session_id": key}
+                    response = await client.post("runs", json=body)
+                    self.assertEqual(response.status_code, 202)
+                    urls[task] = "runs/" + response.json()["run_id"]
+                    self.assertEqual((await client.post("runs", json=body)).status_code, 409)
+
+                await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started.values())), 8)
+                # A desktop progress read must return even while the model is blocked.
+                cursors = {}
+                for task, url in urls.items():
+                    page = await asyncio.wait_for(client.get(url + "/events?follow=false"), 2)
+                    events = event_data(page)
+                    self.assertEqual([e["data"]["text"] for e in events if e["type"] == "message.delta"],
+                                     ["progress-" + task])
+                    cursors[task] = str(events[-1]["seq"])
+                    empty = await asyncio.wait_for(client.get(url + "/events?follow=false",
+                                                   headers={"Last-Event-ID": cursors[task]}), 2)
+                    self.assertEqual(event_data(empty), [])
+
+                await client.post(urls["A"] + "/cancel")
+                self.assertEqual((await client.get(urls["B"])).json()["status"], "running")
+                for task, gate in release.items():
+                    if task != "A":
+                        gate.set()
+                for task, url in urls.items():
+                    cursor = cursors[task]
+                    replay = await asyncio.wait_for(client.get(url + "/events", headers={"Last-Event-ID": cursor}), 4)
+                    tail = event_data(replay)
+                    self.assertTrue(all(e["seq"] > int(cursor) for e in tail))
+                    self.assertEqual(tail[-1]["type"], "run.cancelled" if task == "A" else "run.completed")
+                    if task != "A":
+                        self.assertEqual((await client.get(url)).json()["text"], "answer-" + task)
+
+    async def test_explicit_server_limit_keeps_fifo_and_wakes_on_cancel(self):
+        from httpx import ASGITransport, AsyncClient
+        from agent_cook.server.app import create_app
+
+        started = asyncio.Queue()
+
+        async def execute(job, *args):
+            started.put_nowait(job.task)
+            await asyncio.Future()
+
+        with TemporaryDirectory() as directory:
+            app = create_app(Path(directory), token="fixture-token", execute=execute,
+                             chat_default="fixture", concurrency=1)
+            async with app.router.lifespan_context(app), AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://fixture/v1/", headers=AUTH,
+            ) as client:
+                runs = [(await client.post("runs", json={"task": task})).json()["run_id"] for task in "AB"]
+                self.assertEqual(await asyncio.wait_for(started.get(), 3), "A")
+                self.assertEqual((await client.get("runs/" + runs[1])).json()["status"], "queued")
+                page = await asyncio.wait_for(client.get("runs/" + runs[1] + "/events?follow=false"), 2)
+                self.assertEqual(event_data(page), [])
+                await client.post("runs/" + runs[0] + "/cancel")
+                self.assertEqual(await asyncio.wait_for(started.get(), 3), "B")
+
     async def test_disable_image_overrides_the_default_for_one_request(self):
         from httpx import ASGITransport, AsyncClient
         from agent_cook.server.app import create_app

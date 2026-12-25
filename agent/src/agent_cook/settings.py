@@ -45,7 +45,7 @@ _CONFIG = Draft202012Validator(_section(
     server=_section(
         token=_TEXT, host={"type": "string", "minLength": 1},
         port={"type": "integer", "minimum": 1, "maximum": 65535},
-        data_dir=_TEXT, concurrency=_POSITIVE_INTEGER,
+        data_dir=_TEXT, concurrency={"type": "integer", "minimum": 0},
     ),
     workspace_dir=_TEXT,
     run=_section(
