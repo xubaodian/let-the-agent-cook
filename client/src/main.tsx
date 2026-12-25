@@ -43,6 +43,8 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
   function choose(id:string){setModel(id);setOverride(undefined)}
   const effort=reasoning&&effortOptions(model,reasoning.supported,override??reasoning.defaults[model])
   const [image,pickImage]=useState("")
+  const allowImages=reasoning?.provider!=="chatgpt"
+  const canDisableImage=!!features?.image_opt_out||!models?.image.default
   const [projects,listProjects]=useState<Project[]>([])
   const [threads,listThreads]=useState<Thread[]>([])
   const [project,group]=useState("")
@@ -153,7 +155,8 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
           setExtensionDraft(undefined)
         }
-        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,image_model:image||null,
+        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,...(allowImages?{image_model:image||null}:{}),
+          ...(allowImages&&!image&&models?.image.default&&canDisableImage?{disable_image:true}:{}),
           ...(effort?{reasoning_effort:effort.value}:{})}
         const id=crypto.randomUUID()
         const started=await api<Run>("runs",turn,"POST",id).catch(e=>{
@@ -201,9 +204,9 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
     {effort&&<div className="select-field turn-effort">{!compact&&"推理档位"}
       <TurnEffort model={reasoning?.labels?.[model]||model} selection={effort} choose={setOverride} disabled={!!running||sending}/>
       {!compact&&<small>{effort.hint}</small>}</div>}
-    {!!models.image.available.length&&<div className="select-field">{!compact&&"图像模型"}
+    {allowImages&&!!models.image.available.length&&<div className="select-field">{!compact&&"图像模型"}
       <SearchSelect label="图像模型" value={image} choose={pickImage} disabled={!!running||sending} icon={<ImageIcon/>}
-        options={[...(!models.image.default?[{value:"",label:"不使用图像模型"}]:[]),...modelOptions(models.image.available)]}/></div>}
+        options={[...(canDisableImage?[{value:"",label:"不使用图像模型"}]:[]),...modelOptions(models.image.available)]}/></div>}
   </div>
   const notice=error&&<div role="alert">{error}<button type="button" aria-label="关闭提示" onClick={()=>warn("")}><X/></button></div>
   if(!models&&remoteDesktop)return <div className="welcome">{error?<div>{notice}<button onClick={connect}>重试连接</button></div>:"正在连接远程助理…"}</div>

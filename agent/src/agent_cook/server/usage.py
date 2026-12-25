@@ -43,7 +43,7 @@ def totals(store, session="", since=""):
             SELECT coalesce(json_extract(event,'$.data.model'), json_extract(request,'$.model')),
                    json_extract(event,'$.data')
             FROM events JOIN runs ON runs.id = events.run_id
-            WHERE json_extract(event,'$.type') IN ('model.finished','context.usage')
+            WHERE json_extract(event,'$.type') IN ('model.finished','context.usage','image.usage')
               AND (? = '' OR json_extract(request,'$.session_id') = ?)
               AND json_extract(event,'$.timestamp') >= ?
         """, (session, session, since)):

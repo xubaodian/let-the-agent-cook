@@ -39,7 +39,7 @@ flowchart TD
 | `run_command` | 用 `argv`、`cwd` 和 `timeout_seconds` 运行 Python、Node.js 或后端提供的系统程序。返回退出码、stdout、stderr、超时与截断状态。 |
 | `install_dependencies` | 通过 PyPI 或 npm 安装当前任务要用的额外库，下一次 `run_command` 即可导入。 |
 | `playwright` | 预览工作区 HTML，支持点击、填值、按键、文本断言和 PNG 截图。服务端后端还支持临时测试服务器和允许列表内的公网 HTTPS 页面。 |
-| `generate_image` | 用配置的 OpenRouter 生图模型生成封面、网站主图或说明插画等素材，返回工作区路径、格式、字节数和模型 ID。 |
+| `generate_image` | 用当前服务配置的生图模型生成封面、网站主图或说明插画等素材，返回工作区路径、格式、字节数和模型 ID。 |
 | `publish_artifact` | 挂载 deploy 时可将 HTML、游戏或 PPTX 打成待审核发布包。仅宿主确认后可公开。[发布说明](publishing.md) |
 | `submit_results` | 批量导出指定文件，返回 `ArtifactRef` 并记录产物和 UI 附件。随后 Agent 可以继续总结结果。 |
 
@@ -112,7 +112,11 @@ uv run --project . agent-cook --skills-dir /path/to/skills \
 
 ## 生图
 
-使用沙箱时，可用 `--image-model` 或任务 JSON 的 `image_model` 选择生图模型并启用 `generate_image`。也可通过 `OPENROUTER_IMAGE_MODEL` 或模型列表中的 `image.default` 配置默认生图模型。选择支持 OpenRouter Image API 的模型。对话和生图复用 `OPENROUTER_API_KEY`，由主进程分别调用对应接口。[模型配置](install.md#模型配置) · [OpenRouter Image API](https://openrouter.ai/blog/tutorials/image-generation/)
+使用沙箱时，可用 `--image-model` 或任务 JSON 的 `image_model` 选择生图模型并启用 `generate_image`。模型和密钥跟随所选服务，不会自动切换计费渠道。
+
+- OpenAI API 使用项目密钥和原始模型 ID，例如 `gpt-image-2.5-flare`。对话走 Responses，工具直接调用 [Images API](https://developers.openai.com/api/docs/guides/image-generation)。GPT Image 2 系列按宽高比和长边档位换算到支持的尺寸，比例范围为 1:3 到 3:1。较低的档位会调到支持的最小像素数。GPT Image 1 系列按横、竖、方形选择固定尺寸。
+- OpenRouter 复用 `OPENROUTER_API_KEY`，支持 `OPENROUTER_IMAGE_MODEL` 和原有的模型 ID。详见 [OpenRouter Image API](https://openrouter.ai/blog/tutorials/image-generation/)。
+- ChatGPT 套餐模式关闭此工具。旧配置不会自动启用其他付费渠道。
 
 做 PPT 或网站时，Agent 可以在需要新配图的位置调用生图工具，例如活动页主视觉、宣讲封面或概念插画。优先复用用户给的素材，按实际布局挑选比例。保留可编辑文字和由原始数据生成的图表。PPT 将图片嵌入文件，网站将图片作为本地资源随页面交付。
 

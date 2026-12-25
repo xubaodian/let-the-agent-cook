@@ -21,7 +21,7 @@
 | `GET /healthz` | 检查进程和认证 |
 | `GET /v1/models` | 查询可选的对话和生图模型 |
 | `POST /v1/files?name=sales.csv` | 请求体是文件原始字节。返回 `file_id` |
-| `POST /v1/runs` | JSON 包含 `task`、可选 `file_ids`、`model` 和 `image_model`。返回 `202` 以及 `run_id` |
+| `POST /v1/runs` | JSON 包含 `task`、可选 `file_ids`、`model` 和 `image_model`。传 `disable_image: true` 可跳过默认生图模型，不能同时指定模型。返回 `202` 以及 `run_id` |
 | `GET /v1/runs/{id}` | 查询任务状态、答复和产物 |
 | `GET /v1/runs/{id}/events` | 获取 SSE 事件流。设置 `Last-Event-ID` 从指定序号之后续接 |
 | `POST /v1/runs/{id}/cancel` | 请求取消排队中或执行中的任务 |

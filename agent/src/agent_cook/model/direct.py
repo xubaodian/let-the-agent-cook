@@ -9,7 +9,7 @@ from httpx_sse import SSEError, aconnect_sse
 
 from agent_cook.core.types import AgentRunError
 from agent_cook.model.continuation import Socket, fingerprint, previous
-from agent_cook.model.catalog import REASONING_EFFORTS
+from agent_cook.model.catalog import REASONING_EFFORTS, is_gpt_image
 from agent_cook.model.chatgpt_auth import ChatGPTError, ChatGPTSession, RESOURCE
 from agent_cook.model.openrouter_responses import _decode_response, _encode_message, _OUTPUT_ITEMS
 from agent_cook.retry import retry_transient
@@ -58,7 +58,7 @@ def _json(response):
         return {}
 
 
-def discover_direct(provider, credential):
+def discover_direct(provider, credential, *, images_only=False):
     plan = provider == "chatgpt"
     name = "ChatGPT" if plan else "OpenAI"
     key = credential.access() if plan else credential
@@ -72,12 +72,16 @@ def discover_direct(provider, credential):
     rows = data.get("models" if plan else "data") if isinstance(data, dict) else None
     if not isinstance(rows, list):
         raise ValueError(f"{name} 模型列表格式异常，请重试。")
-    chats, labels, efforts = [], {}, {}
+    chats, labels, efforts, images = [], {}, {}, set()
     for row in rows:
         if not isinstance(row, dict) or (plan and row.get("visibility") != "list"):
             continue
         model = row.get("slug" if plan else "id")
         if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,300}", model) or model in chats:
+            continue
+        if is_gpt_image(model):
+            if not plan:
+                images.add(model)
             continue
         if not plan and (not re.match(r"^(gpt-|o[1-9]|ft:)", model) or re.search(
                 r"image|audio|realtime|transcribe|tts|embedding|moderation|search-preview|gpt-live", model)):
@@ -91,9 +95,12 @@ def discover_direct(provider, credential):
         if isinstance(levels, list):
             values = [level.get("effort") if isinstance(level, dict) else level for level in levels]
             efforts[model] = [level for level in REASONING_EFFORTS if level in values]
+    if images_only:
+        return {"images": sorted(images, reverse=True)}
     if not chats:
         raise ValueError(f"{name} 未返回可用对话模型，请检查账号权限。")
-    return {"chats": chats if plan else sorted(chats, reverse=True), "modelLabels": labels, "supportedEfforts": efforts}
+    return {"chats": chats if plan else sorted(chats, reverse=True), "modelLabels": labels,
+            "supportedEfforts": efforts, "images": sorted(images, reverse=True)}
 
 
 def _input(messages, replay_key):

@@ -133,6 +133,10 @@ class Usage(unittest.TestCase):
         self.assertIsNone(legacy["total"])
         self.assertEqual(legacy["partial"],87)
         self.assertIsNone(legacy["cached"])
+        journal.child().emit("image.usage",model="gpt-image-2",usage=dict(
+            token_usage({"input_tokens":11,"output_tokens":60}),api="images",provider="openai"))
+        images = [r for r in totals(store,"s") if r["api"]=="images"]
+        self.assertEqual([(r["model"],r["calls"],r["total"]) for r in images],[("gpt-image-2",1,71)])
         self.assertEqual(totals(store,"other"),[])
         self.assertEqual(totals(store,since="2099-01-01T00:00:00Z"),[])
         with self.assertRaises(HTTPException):

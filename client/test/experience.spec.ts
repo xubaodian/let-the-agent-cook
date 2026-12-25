@@ -1,13 +1,13 @@
 import {expect,test,type Page} from "@playwright/test"
 
-const catalog={
+const catalog:import("../src/api").Models={
   chat:{default:"alpha/chat",available:["alpha/chat","beta/chat"]},
   image:{default:null,available:["art/image","studio/image"]}
 }
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true})
 const shot=(page:Page,name:string)=>page.screenshot({path:"test-results/views/"+name+".png"})
 
-async function workspace(page:Page,desktop=false){
+async function workspace(page:Page,desktop=false,models=catalog){
   if(!desktop)await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
   const writes:{path:string;body:any}[]=[]
   const selection={skills:[] as string[],plugins:[] as string[],mcp_tools:[] as string[]}
@@ -36,7 +36,7 @@ async function workspace(page:Page,desktop=false){
       if(path==="projects")return route.fulfill({json:{id:"p"}})
     }
     const responses:Record<string,unknown>={
-      models:catalog,capabilities:{memory:true,projects:true,workflows:true,extensions:true,workspace:true,sandbox:"native"},
+      models,capabilities:{image_opt_out:true,memory:true,projects:true,workflows:true,extensions:true,workspace:true,sandbox:"native"},
       projects:[{id:"p",name:"销售分析",archived:0,instructions:""}],
       "projects/p/home":{tasks:[],goals:[],inputs:[],deliveries:[],config:{model:"",paths:[],file_ids:[]},schedules:[]},
       extensions:data,"skills/versions":{},memory
@@ -259,7 +259,8 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
         sessionStorage.setItem("attempted","yes")
         throw Error("无法下载 ChatGPT 验签公钥（KEY_NETWORK），请检查网络或代理后重试。")
       }
-      if(action==="chatgptLogin")return {...base,provider,account:"one",sources:{chatgpt:"Fixture"},
+      if(action==="chatgptLogin")return {...base,provider,account:"one",sources:{chatgpt:"Fixture",openrouter:"saved"},
+        image:"openai/gpt-image-2.5-flare",images:["openai/gpt-image-2.5-flare"],
         accounts:[{id:"one",label:"Fixture",connected:true,signedIn:true}]}
       if(action==="models")return {chats:["alpha/chat"],modelLabels:{"alpha/chat":"GPT Fixture"}}
       if(action==="save"){
@@ -270,7 +271,7 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
       return {}
     }}
   })
-  await workspace(page,true)
+  const writes=await workspace(page,true,{...catalog,image:{default:"openai/gpt-image-2.5-flare",available:["openai/gpt-image-2.5-flare"]}})
   await page.getByLabel("OpenRouter API Key").fill("router-draft")
   await button(page,"OpenAI API").click()
   const project=page.getByLabel("OpenAI API Key")
@@ -284,13 +285,60 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
   await button(page,"知道了").click()
   await button(page,"获取可选模型").click()
   await page.getByRole("option",{name:"GPT Fixture"}).click()
+  await expect(page.locator("#image-id")).toHaveCount(0)
+  await expect(button(page,"获取可选图像模型")).toHaveCount(0)
+  await shot(page,"plan-no-images")
   await page.getByLabel("进入后开启新手引导").uncheck()
   await button(page,"进入工作台").click()
   await button(page,"ChatGPT 套餐 · 管理用量").first().click()
   const saved=await page.evaluate(()=>sessionStorage.getItem("saved-provider")!)
   expect(JSON.parse(saved)).toMatchObject({account:"one",provider:"chatgpt",chat:"alpha/chat"})
   expect(saved).not.toContain("draft")
+  expect(JSON.parse(saved)).not.toHaveProperty("image")
+  expect(JSON.parse(saved).modelChanges).not.toHaveProperty("image")
+  await expect(button(page,"图像模型")).toHaveCount(0)
+  await page.locator(".input textarea").fill("总结今天的会议")
+  await button(page,"发送").click()
+  await expect.poll(()=>writes.filter(w=>w.path==="runs").length).toBe(1)
+  expect(writes.find(w=>w.path==="runs")!.body).not.toHaveProperty("image_model")
   expect(await page.evaluate(()=>sessionStorage.getItem("usage"))).toBe("opened")
+})
+
+test("OpenAI project images use the draft project key and can be disabled at send time",async({page})=>{
+  await page.addInitScript(()=>{
+    const base={provider:"openai",runtime:"开发环境",office:true,chat:"gpt-test",chats:["gpt-test"],
+      image:"",images:[],chatEfforts:{},turns:300,sources:{}}
+    window.cook={onLost:()=>()=>{},call:async input=>{
+      const r=input as Record<string,string>
+      if(r.action==="status")return base
+      if(r.action==="models"&&r.kind==="image"){
+        if(r.provider!=="openai"||r.openai!=="draft-project"||"openrouter" in r)throw Error("wrong credential")
+        return {images:["gpt-image-2.5-flare","gpt-image-2.5-sunburst"]}
+      }
+      if(r.action==="models")return {chats:["gpt-test"]}
+      if(r.action==="save"){
+        sessionStorage.setItem("chosen-image",r.image)
+        return {...base,image:r.image,images:[r.image],sources:{openai:"saved"}}
+      }
+      return {}
+    }}
+  })
+  const model="gpt-image-2.5-flare"
+  const writes=await workspace(page,true,{chat:{default:"gpt-test",available:["gpt-test"]},image:{default:model,available:[model]}})
+  await page.getByLabel("OpenAI API Key").fill("draft-project")
+  await button(page,"获取可选图像模型").click()
+  await expect(page.getByRole("option",{name:model})).toBeVisible()
+  await shot(page,"openai-images")
+  await page.getByRole("option",{name:model}).click()
+  await page.getByLabel("进入后开启新手引导").uncheck()
+  await button(page,"进入工作台").click()
+  await expect(button(page,"图像模型")).toContainText(model)
+  expect(await page.evaluate(()=>sessionStorage.getItem("chosen-image"))).toBe(model)
+  await button(page,"图像模型").click()
+  await page.getByRole("option",{name:"不使用图像模型"}).click()
+  await page.locator(".input textarea").fill("只写文案")
+  await button(page,"发送").click()
+  await expect.poll(()=>writes.find(w=>w.path==="runs")?.body).toMatchObject({disable_image:true,image_model:null})
 })
 
 test("usage weights cache reads by measured inputs and indicates missing reports",async({page})=>{
@@ -300,6 +348,8 @@ test("usage weights cache reads by measured inputs and indicates missing reports
       cached:800,reasoning:30,calls:2,continued:1,cacheInput:900,cacheCalls:2,totalCalls:2},
     {model:"demo/test",provider:"openrouter",api:"responses",input:100,output:10,total:110,cached:0,
       reasoning:null,calls:1,continued:0,cacheInput:100,cacheCalls:1,totalCalls:1},
+    {model:"gpt-image-2.5-flare",provider:"openai",api:"images",input:20,output:800,total:820,
+      cached:null,reasoning:null,calls:1,continued:0,cacheInput:0,cacheCalls:0,totalCalls:1},
     {model:"prior",provider:"unknown",input:500,output:null,total:null,partial:500,cached:null,reasoning:null,
       calls:1,continued:0,cacheInput:0,cacheCalls:0,totalCalls:0}
   ]}))
@@ -307,6 +357,7 @@ test("usage weights cache reads by measured inputs and indicates missing reports
   const metrics=page.locator(".usage-panel > .usage-metrics b")
   await expect(metrics).toHaveText(["≥ 1,560","1,500","60","80.0%"])
   await expect(page.getByText(/共 4 次调用/)).toBeVisible()
+  await expect(page.locator(".image-usage")).toContainText("OpenAI API · gpt-image-2.5-flare · 1 张 · 820 Token")
   await expect(button(page,"当前会话")).toBeDisabled()
   await shot(page,"usage")
   await button(page,"全部").click()

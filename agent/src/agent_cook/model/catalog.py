@@ -1,5 +1,6 @@
 import json
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, ValidationError
@@ -34,6 +35,18 @@ _CATALOG = Draft202012Validator({
 })
 
 
+def is_gpt_image(model: str) -> bool:
+    """OpenAI project IDs only. In particular, never convert an OpenRouter slug."""
+    return bool(re.fullmatch(r"gpt-image-[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9]+)*", model))
+
+
+def validate_image_model(provider: str, model: str | None) -> None:
+    if model and provider == "chatgpt":
+        raise ValueError("ChatGPT 套餐暂不支持在此生图。请切换到 OpenAI API 或 OpenRouter。")
+    if model and provider == "openai" and not is_gpt_image(model):
+        raise ValueError("请从当前 OpenAI 项目选择 GPT Image 模型，不能使用 OpenRouter 模型 ID。")
+
+
 @dataclass(frozen=True, slots=True)
 class ModelChoices:
     available: tuple[str, ...] = ()
@@ -46,6 +59,16 @@ class ModelCatalog:
     image: ModelChoices = ModelChoices()
     chat_apis: dict[str, str] = field(default_factory=dict)
     chat_efforts: dict[str, str] = field(default_factory=dict)
+
+    def for_provider(self, provider: str) -> "ModelCatalog":
+        # Older direct profiles could reference separately billed OpenRouter models.
+        # Ignore them on load without changing the user's OpenRouter configuration.
+        if provider == "chatgpt":
+            return replace(self, image=ModelChoices())
+        if provider == "openai":
+            choices = tuple(m for m in self.image.available if is_gpt_image(m))
+            return replace(self, image=ModelChoices(choices, self.image.default if self.image.default in choices else None))
+        return self
 
     @classmethod
     def load(cls, path: Path) -> "ModelCatalog":

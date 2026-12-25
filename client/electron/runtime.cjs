@@ -62,7 +62,8 @@ async function inspect(){
   for(const candidate of candidates()){
     try{
       const data=await bridge(candidate,{action:"status"})
-      if((candidate.id&&(!data.usageStats||!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
+      // An older CLI would route an OpenAI project's image selection through OpenRouter.
+      if((candidate.id&&(!data.providerImages||!data.usageStats||!data.personal_local||!data.publish_oauth||!data.chat_publication||!data.chatEfforts||!data.provider||!data.shared_connectors))||data.protocol!==1||data.ready!=="port-v1")continue
       engine=candidate
       return {...data,runtime:engine.name,version:app.getVersion()}
     }catch(e){error=e}

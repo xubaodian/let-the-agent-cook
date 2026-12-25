@@ -44,6 +44,7 @@ class Submission(BaseModel):
     file_ids: list[str] = Field(default_factory=list, max_length=256)
     model: str | None = None
     image_model: str | None = None
+    disable_image: bool = False
     extensions: extension_api.Choice | None = None
     planning: bool = False
     reasoning_effort: str | None = None
@@ -274,6 +275,8 @@ def create_app(
             raise HTTPException(422, "Select a chat model from /v1/models.")
         if body.reasoning_effort not in (None, "default", *REASONING_EFFORTS):
             raise HTTPException(422, "请选择有效的推理档位。")
+        if body.disable_image and body.image_model is not None:
+            raise HTTPException(422, "Cannot select and disable image generation at the same time.")
         if body.image_model is not None and body.image_model not in image_models:
             raise HTTPException(422, "Select an image model from /v1/models.")
         chosen = None
@@ -292,7 +295,8 @@ def create_app(
                     chosen = values
         job = Job(
             uuid4().hex, body.task, tuple(body.file_ids), body.model or chat_default,
-            body.image_model or (image_default if workspace else None), body.session_id, chosen, body.planning,
+            None if body.disable_image else body.image_model or (image_default if workspace else None),
+            body.session_id, chosen, body.planning,
             reasoning_effort=body.reasoning_effort,
         )
         try:

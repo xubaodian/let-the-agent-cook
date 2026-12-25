@@ -30,4 +30,6 @@ with AgentCook(os.environ["AGENT_COOK_URL"], os.environ["AGENT_COOK_SERVER_TOKEN
 
 `read` 只读，默认返回 8 条，最多 20 条。可用来源以 `connectors()` 的结果为准。Gmail 支持查询表达式，日历读取未来 7 天，GitHub 查询未读通知或所选仓库的开放 Issue 和 PR。Drive 只读取文件元数据，Tasks 读取默认清单中的待办。Cloudflare 返回发布连接状态。公开发布与收录作品仍需在客户端确认。
 
-可传入 `cook.usage(session_id=session, since="2026-12-01T00:00:00+08:00")`。结果按模型、渠道和接口分组。缓存命中率为所有分组的 `cached` 之和除以 `cacheInput` 之和，分母为零时没有可用比率。未提供的计数为 `None`。当部分调用缺少总量时，`partial` 记录它们已知的输入或输出，可与完整调用的 `total` 相加得到下限。通过 `totalCalls`、`cacheCalls` 与 `calls` 比较上报覆盖率。
+可传入 `cook.usage(session_id=session, since="2026-12-01T00:00:00+08:00")`。结果按模型、渠道和接口分组。生图记录的 `api` 为 `images`，`calls` 表示生成张数。统计对话时应排除这组数据。缓存命中率为所有分组的 `cached` 之和除以 `cacheInput` 之和，分母为零时没有可用比率。未提供的计数为 `None`。当部分调用缺少总量时，`partial` 记录它们已知的输入或输出，可与完整调用的 `total` 相加得到下限。通过 `totalCalls`、`cacheCalls` 与 `calls` 比较上报覆盖率。
+
+当前源码版可以在 `submit` 中传 `image_model`，值取自 `cook.models()["image"]["available"]`。若希望单次任务禁用生图，改传 `disable_image=True`。两项参数互斥，均省略时使用服务默认配置。

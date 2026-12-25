@@ -16,9 +16,16 @@
 | OpenAI API | 在 [API Keys](https://platform.openai.com/api-keys) 创建项目密钥，输入后测试连接，选择或填写模型 ID。 | 使用 API 项目所属组织的额度，按量计费。 |
 | OpenRouter | 选择「浏览器授权」或填写 OpenRouter API Key。 | 保留现有配置，按 OpenRouter 规则计费。 |
 
-当前服务也用于子任务、定时任务、记忆整理和提醒筛选。用量耗尽后不会自动切换到其他服务。生图仍由 OpenRouter 单独计费。在 ChatGPT 或 OpenAI 模式下默认不启用生图，先连接 OpenRouter，再按需选择图像模型。
+当前服务也用于子任务、定时任务、记忆整理和提醒筛选。用量耗尽后不会自动切换到其他服务。
 
 ChatGPT 需账号有资格且授权套餐使用。登录身份和授权使用套餐是两项独立权限。支持添加账号、重新授权和退出。登录信息保存在当前用户配置目录的受限文件 `chatgpt-sessions.json` 中，请勿上传或分享。若退出时未确认远程撤销，请在 ChatGPT 的「设置 → 安全与登录」断开连接。详见 [OpenAI 账号用量说明](https://help.openai.com/zh-hans-cn/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)。
+
+### 图片生成
+
+- ChatGPT 套餐模式不显示图像模型，也不会调用内置生图工具。旧配置中的图片选项在此模式下不生效。
+- 在「模型设置 → OpenAI API」输入项目密钥，点击「获取可选图像模型」。选择项目可用的 GPT Image 模型并保存，图片费用计入同一个 OpenAI API 项目。旧版保存的 OpenRouter 模型不会自动转换为 OpenAI 付费模型。
+- 在「OpenRouter」中，图像列表、密钥和费用均由 OpenRouter 管理。
+- 可点击「清除默认」保留备选模型，或在发送前选「不使用图像模型」。新会话恢复默认设置。
 
 ## 第一次使用
 
@@ -50,7 +57,7 @@ codesign --verify --deep --strict --verbose=2 "/Applications/Agent Cook Desktop.
 
 ### 用量和续接
 
-右上角「用量」可查看今天、近 7 天、当前会话或全部记录。点击回答下方的 Token 摘要查看单次任务统计。缓存读取已计入输入，推理已计入输出。命中率使用返回缓存数据的调用，按输入 Token 加权。旧记录可能只有输入量。用量只反映当前服务记录的文本模型调用，包含子任务、压缩及后台记忆整理。费用与套餐剩余额度以服务商为准。
+右上角「用量」可查看今天、近 7 天、当前会话或全部记录。点击回答下方的 Token 摘要查看单次任务统计。缓存读取已计入输入，推理已计入输出。命中率使用返回缓存数据的调用，按输入 Token 加权。旧记录可能只有输入量。对话用量包含子任务、压缩及后台记忆整理。图片生成另列张数和服务商返回的 Token，不计入对话缓存命中率。费用与套餐剩余额度以服务商为准。
 
 ChatGPT 和 OpenAI API 默认尝试通过同一 WebSocket 连接传入 previous_response_id。握手失败时使用同一渠道的 HTTP Responses。OpenAI API 可在模型设置中允许服务端保存响应，在同一会话继续上次任务。密钥、模型、提示或历史改变后重新发送上下文。ChatGPT 套餐和 OpenRouter 的 HTTP 接口均发送完整上下文。增量传输仍会计入历史输入。
 

@@ -73,8 +73,9 @@ class RunStore:
                     run_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL,
                     PRIMARY KEY (run_id, seq)
                 );
-                CREATE INDEX IF NOT EXISTS usage_events ON events(run_id)
-                    WHERE json_extract(event,'$.type') IN ('model.finished','context.usage');
+                CREATE INDEX IF NOT EXISTS usage_events_v2 ON events(run_id)
+                    WHERE json_extract(event,'$.type') IN ('model.finished','context.usage','image.usage');
+                DROP INDEX IF EXISTS usage_events;
             """)
 
             from agent_cook.server.projects import initialize
