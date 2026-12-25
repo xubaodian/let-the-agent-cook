@@ -21,6 +21,8 @@ def check(root, binary="agent-cook"):
     result = subprocess.run([engine, "__desktop"], input=b'{"action":"status"}',
                             cwd=root, stdout=subprocess.PIPE, check=True, timeout=60)
     status = json.loads(result.stdout)
+    if not status.get("taskRecovery"):
+        raise RuntimeError("Installed engine lacks interrupted task recovery")
     oauth = engine.parent / "oauth"
     gh = oauth / ("gh.exe" if sys.platform == "win32" else "gh")
     wrangler = oauth / "node_modules/wrangler/wrangler-dist/cli.js"

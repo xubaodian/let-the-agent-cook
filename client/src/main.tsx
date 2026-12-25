@@ -141,8 +141,9 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
       return warn("每次最多 256 个文件。普通附件每个最多 16 MiB，场景资源每个最多 25 MiB，合计最多 32 MiB。")
     warn("");attach(next)
   }
-  async function send(){
-    const message=draft.trim()
+  async function send(resume?:Run){
+    if(resume&&(!resume.recovery||running||!session))return
+    const message=draft.trim()||(resume?"继续":"")
     if(!message||sending)return
     warn("");lock(true);pinned.current=true
     try{
@@ -160,7 +161,8 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
           setExtensionDraft(undefined)
         }
-        const turn={...(planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,...(allowImages?{image_model:image||null}:{}),
+        const turn={...(planning||resume?.planning?{planning:true}:{}),session_id:key,task:message,file_ids,model,
+          ...(resume?.recovery?{resume_from:resume.recovery.source}:{}),...(allowImages?{image_model:image||null}:{}),
           ...(allowImages&&!image&&models?.image.default&&canDisableImage?{disable_image:true}:{}),
           ...(effort?{reasoning_effort:effort.value}:{})}
         const id=crypto.randomUUID()
@@ -286,7 +288,9 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
             <button className="intro-guide" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/>打开新手引导<ChevronRight/></button>
           </div>}
           {runs.map(r=><Turn key={r.run_id} run={r} autoReview={!!newTurn&&r.run_id===newTurn} assets={assets.filter(a=>a.run===r.run_id)}
-            open={open} signalState={signal} finish={()=>reload(session).catch(report)}/>)}
+            resume={!running&&!selected?.archived&&!folder?.archived?()=>send(r):undefined}
+          sending={sending} hasDraft={!!draft.trim()||!!files.length}
+          open={open} signalState={signal} finish={()=>reload(session).catch(report)}/>)}
         </div>
       </div>
       <div className="composer column">
@@ -308,7 +312,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
             {features?.planning&&!running&&<button className="plan-toggle" aria-label="协作" aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}><UsersRound/><span>协作</span></button>}
             {pickers(true)}
-            <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={send}><ArrowUp/></button>
+            <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={()=>send()}><ArrowUp/></button>
           </div>
         </div>
         <small>{features?.sandbox||"对话"} · {location.host}　 Shift + Enter 换行</small>

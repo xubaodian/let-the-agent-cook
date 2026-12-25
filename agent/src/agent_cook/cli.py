@@ -83,6 +83,7 @@ async def _run(
     *,
     observer: Callable[[RunEvent], None] | None = None,
     model_trace: bool = True,
+    recovery=None,
     **options,
 ) -> RunResult:
     trace_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -101,9 +102,15 @@ async def _run(
             if observer is not None:
                 observer(event)
 
+        events = RunEvents(record, run_id=run_id, diagnostics=diagnostics)
+        events.recovery = recovery
+        if recovery and recovery.resumed:
+            print(f"已恢复上次任务 · 已完成 {recovery.rounds} 轮 · {len(recovery.workspace.stored)} 个工作文件",
+                  file=sys.stderr)
+            spec = replace(spec, instructions=spec.instructions + "\n" + recovery.instructions())
         return await run_task(
             spec, task, api_key, factory, inputs,
-            events=RunEvents(record, run_id=run_id, diagnostics=diagnostics),
+            events=events,
             artifact_dir=trace_path.parent / f"{run_id}-artifacts",
             **options,
         )
@@ -340,7 +347,7 @@ def _execute(args, prepared, task, api_key, inputs, *, local_session=None, obser
     if inputs and prepared[1] is None:
         raise ValueError("Input files require the local workspace.")
     spec, factory, options = prepared
-    run_id = uuid4().hex
+    run_id = extra["recovery"].run if extra.get("recovery") else uuid4().hex
     session_date = local_session.created_on if local_session else date.today().isoformat()
     session_id = local_session.id if local_session else run_id
     trace = args.trace or args.workspace / session_date / session_id / f"{run_id}.jsonl"
@@ -398,7 +405,7 @@ def _show_key(config: AgentConfig, provider: str) -> None:
 
 def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalog, resume: bool) -> int:
     store = LocalSessions.resume_store(args.workspace, directory, args.session_id if resume else None)
-    saved = store.load(args.session_id) if resume else LocalSession()
+    saved = store.resume(args.session_id) if resume else LocalSession()
     selected = args.sandbox or ("native" if saved.sandbox in ("docker", "e2b") else saved.sandbox)
     _set_sandbox(args, selected)
     args.session_model = saved.model
@@ -560,9 +567,6 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
             task, mentions = file_mentions(line, directory)
             paths = list(dict.fromkeys((*pending, *mentions)))
             added = collect_inputs(paths)
-            inputs = {**saved.inputs, **added}
-            staged = {**saved.inputs, **saved.results, **added}
-            _stage(staged)
             _set_sandbox(args, selected)
             if paths and args.sandbox is None:
                 raise ValueError("Selected files and folders require the local workspace.")
@@ -572,11 +576,15 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
             prepared = _prepare(args, request, catalog)
             spec, _, options = prepared
             history = saved.continue_history(spec.model)
+            journal, supplied = store.begin(saved, spec.model, selected, options["image_model"], history, added)
+            inputs = {**saved.inputs, **supplied}
+            staged = journal.workspace.inputs
+            _stage(staged)
             result, trace, delivered = _execute(
                 args, prepared, request.task, _api_key(args.config), staged,
-                local_session=saved, observer=show_progress, session=history,
+                local_session=saved, observer=show_progress, session=history, recovery=journal,
             )
-            snapshots = saved.results
+            snapshots = {name: data for name, data in saved.results.items() if name not in supplied}
             if delivered is not None:
                 try:
                     snapshots = result_snapshots(trace, result)
@@ -588,7 +596,7 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
                 saved, history=history, model=spec.model, sandbox=selected,
                 image_model=options["image_model"], inputs=inputs, results=snapshots,
                 result_dir=str(delivered) if delivered else saved.result_dir,
-            ))
+            ), journal=journal)
             args.session_model = spec.model
             args.session_image_model = options["image_model"]
             args.trace = None
@@ -825,14 +833,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         observer = partial(write_jsonl, sys.stdout) if args.json else None
         history = Session()
-        result, trace, delivered = _execute(args, prepared, request.task, api_key, inputs, observer=observer, session=history)
+        store = LocalSessions.for_directory(args.workspace, directory)
+        pending = LocalSession()
+        journal, _ = store.begin(pending, prepared[0].model, args.sandbox, prepared[2]["image_model"],
+                                 history, inputs, run_id=pending.id)
+        result, trace, delivered = _execute(args, prepared, request.task, api_key, inputs, observer=observer,
+                                            session=history, recovery=journal)
         try:
             snapshots = result_snapshots(trace, result) if delivered else {}
             _stage({**inputs, **snapshots})
-            LocalSessions.for_directory(args.workspace, directory).save(LocalSession(
+            store.save(LocalSession(
                 id=result.run_id, history=history, model=prepared[0].model, image_model=prepared[2]["image_model"],
                 sandbox=args.sandbox, inputs=inputs, results=snapshots, result_dir=str(delivered) if delivered else None,
-            ))
+            ), journal=journal)
         except (ValueError, OSError, sqlite3.Error):
             print("Unable to index this run for local resume. Original results are unchanged.", file=sys.stderr)
     except (KeyboardInterrupt, asyncio.CancelledError):

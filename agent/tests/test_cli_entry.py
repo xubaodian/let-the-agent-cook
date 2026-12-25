@@ -213,3 +213,29 @@ class CliEntryTest(unittest.TestCase):
         self.assertTrue(any(message["content"] == "Delivered revision one." for message in follow_up))
         read_back = create.call_args_list[5].kwargs["messages"][-1]["content"]
         self.assertIn("first revision", read_back)
+
+    def test_resume_last_recovers_an_unfinished_first_task_and_its_files(self):
+        create = AsyncMock(side_effect=[
+            tool(1, "write_file", path="draft.txt", content="unfinished"),
+            RuntimeError("offline"),
+            tool(2, "read_file", path="draft.txt"),
+            tool(3, "submit_results", paths=["draft.txt"]),
+            response("Recovered."),
+        ])
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(os.environ, ENV),
+            patch.dict(sys.modules, {"openai": sdk(create)}),
+            redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as diagnostics,
+        ):
+            source = Path(directory) / "input.csv"
+            source.write_text("data")
+            self.assertEqual(main(["exec", "-C", directory, "--input", str(source), "Build report"]), 1)
+            source.unlink()
+            with patch("sys.stdin", io.StringIO("Continue\n/exit\n")):
+                self.assertEqual(main(["resume", "--last", "-C", directory]), 0, diagnostics.getvalue())
+            resumed = LocalSessions.for_directory(self.workspace, Path(directory)).load(None)
+            self.assertEqual(resumed.results, {"draft.txt": b"unfinished"})
+            self.assertEqual(resumed.inputs, {"input.csv": b"data"})
+            self.assertIn("已恢复上次任务", diagnostics.getvalue())
+            self.assertIn("Build report", [m.content for m in resumed.history.messages])

@@ -23,7 +23,8 @@ from agent_cook.server.automations import Scheduler
 from agent_cook.server import extensions as extension_api
 from agent_cook.server.personal import Personal
 from agent_cook.server.connectors import Connectors
-from agent_cook.server.sessions import mount_sessions, restore, save_history
+from agent_cook.server.sessions import mount_sessions, save_history
+from agent_cook.server.recovery import prepare
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
 from agent_cook.sandbox.interface import SandboxError, SandboxFactory
@@ -48,6 +49,7 @@ class Submission(BaseModel):
     extensions: extension_api.Choice | None = None
     planning: bool = False
     reasoning_effort: str | None = None
+    resume_from: str | None = Field(None, min_length=1, max_length=128)
 
 
 class RunQueue:
@@ -83,7 +85,11 @@ class RunQueue:
 
         async def execute() -> RunResult:
             nonlocal terminal
-            files = await asyncio.to_thread(restore, self.store, job, events.control)
+            files, effective, events.recovery, restored = await asyncio.to_thread(
+                prepare, self.store, job, events.control,
+            )
+            if restored:
+                events.emit("context.restored", **restored)
             if getattr(self.store, "publications", None):
                 self.store.publications.attach(job, events.control)
             if (job.session_id and not events.control.restricted and events.control.budget is None
@@ -105,7 +111,7 @@ class RunQueue:
                 events.control.publication.finish(result)
             if self.store.local:
                 try:
-                    self.store.local.save(job, events.control, result)
+                    self.store.local.save(effective, events.control, result)
                 except Exception:
                     terminal = None
                     raise
@@ -297,11 +303,16 @@ def create_app(
             uuid4().hex, body.task, tuple(body.file_ids), body.model or chat_default,
             None if body.disable_image else body.image_model or (image_default if workspace else None),
             body.session_id, chosen, body.planning,
-            reasoning_effort=body.reasoning_effort,
+            reasoning_effort=body.reasoning_effort, resume_from=body.resume_from,
         )
         try:
             if store.local and job.session_id:
                 await asyncio.to_thread(store.local.sync, job.session_id)
+            if job.resume_from:
+                with store.connection() as db:
+                    if not db.execute("""SELECT 1 FROM runs WHERE id=? AND json_extract(request,'$.session_id')=?
+                        AND status IN ('failed','cancelled','interrupted')""", (job.resume_from,job.session_id)).fetchone():
+                        raise HTTPException(409, "该恢复点不可用，请刷新当前会话。")
             store.input_files(job.file_ids, load=False)
             run_id = store.enqueue(job, key)
         except ConflictingRun as error:

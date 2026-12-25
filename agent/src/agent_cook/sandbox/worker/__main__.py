@@ -15,6 +15,7 @@ from agent_cook.sandbox.worker.workspace import (
     list_files,
     read_file,
     search_files,
+    snapshot_manifest,
     upload,
     write_file,
 )
@@ -24,6 +25,7 @@ _OPERATIONS = {
     "download": download,
     "install_dependencies": install_dependencies,
     "list_files": list_files,
+    "snapshot_manifest": snapshot_manifest,
     "playwright": playwright_preview,
     "playwright_public": playwright_public,
     "read_file": read_file,

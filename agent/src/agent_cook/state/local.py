@@ -1,7 +1,7 @@
 import json
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from hashlib import sha256
@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from time import time_ns
 from uuid import uuid4
 
+from agent_cook.state import recovery
 from agent_cook.state.session import Checkpoint, Message, Session
 from agent_cook.tools.spec import ToolCall
 
@@ -46,11 +47,19 @@ class LocalSessions:
                     id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
                     saved_at INTEGER NOT NULL, record TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS local_drafts (
+                    id TEXT PRIMARY KEY, saved_at INTEGER NOT NULL, created_on TEXT, sandbox TEXT, image_model TEXT
+                );
+                CREATE TABLE IF NOT EXISTS draft_inputs (
+                    id TEXT, path TEXT, content BLOB NOT NULL, PRIMARY KEY(id,path)
+                );
                 CREATE TABLE IF NOT EXISTS session_files (
                     session_id TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL,
                     content BLOB NOT NULL, PRIMARY KEY (session_id, kind, path)
                 );
             """)
+
+            recovery.initialize(db)
 
     @classmethod
     def for_directory(cls, workspace: Path, directory: Path) -> "LocalSessions":
@@ -93,7 +102,10 @@ class LocalSessions:
         for path in cls.databases(workspace):
             try:
                 with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-                    if db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone():
+                    if db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone() or (
+                        db.execute("SELECT 1 FROM sqlite_master WHERE name='local_drafts'").fetchone()
+                        and db.execute("SELECT 1 FROM local_drafts WHERE id=?", (session_id,)).fetchone()
+                    ):
                         return cls(path)
             except sqlite3.Error:
                 continue
@@ -128,7 +140,55 @@ class LocalSessions:
         )
         return LocalSession(id=session_id, revision=revision, history=history, **record, **snapshots)
 
-    def save(self, session: LocalSession) -> LocalSession:
+    def resume(self, key: str | None) -> LocalSession:
+        """Include pending CLI tasks in --last, without exporting them as completed desktop turns."""
+        with closing(sqlite3.connect(self._database)) as db:
+            if key is None:
+                row = db.execute("""SELECT id,saved_at FROM sessions UNION ALL
+                    SELECT id,saved_at FROM local_drafts ORDER BY saved_at DESC LIMIT 1""").fetchone()
+                if not row:
+                    raise ValueError("No matching session in this working directory.")
+                key = row[0]
+            draft = db.execute("""SELECT r.model,d.created_on,d.sandbox,d.image_model FROM local_drafts d
+                JOIN recovery r ON r.session_id=d.id WHERE d.id=? AND r.revision=0""", (key,)).fetchone()
+        if draft:
+            return LocalSession(id=key, model=draft[0], created_on=draft[1], sandbox=draft[2], image_model=draft[3])
+        return self.load(key)
+
+    def begin(self, saved, model, sandbox, image_model, history, added, *, run_id=None):
+        key = saved.id
+        run_id = run_id or uuid4().hex
+
+        @contextmanager
+        def connection(*, write=False):
+            with closing(sqlite3.connect(self._database)) as db, db:
+                db.row_factory = sqlite3.Row
+                if write:
+                    db.execute("BEGIN IMMEDIATE")
+                    current = db.execute("SELECT revision FROM sessions WHERE id=?", (key,)).fetchone()
+                    owner = db.execute("SELECT run_id FROM recovery WHERE session_id=?", (key,)).fetchone()
+                    if ((current[0] if current else 0) != saved.revision or
+                            (owner[0] if owner else None) != (run_id if journal.started else previous)):
+                        raise ValueError("Session changed. Resume the latest version.")
+                    if not journal.started:
+                        db.execute("INSERT OR REPLACE INTO local_drafts VALUES(?,?,?,?,?)",
+                                   (key, time_ns(), saved.created_on, sandbox, image_model))
+                        db.executemany("INSERT OR REPLACE INTO draft_inputs VALUES(?,?,?)",
+                                       [(key, name, data) for name, data in added.items()])
+                yield db
+
+        journal = recovery.Recovery(connection, key, run_id, model, revision=saved.revision)
+        with connection() as db:
+            row = db.execute("SELECT * FROM recovery WHERE session_id=?", (key,)).fetchone()
+            previous = row["run_id"] if row else None
+            if row:
+                journal.load(db, row, history, added)
+            prior = dict(db.execute("SELECT path,content FROM draft_inputs WHERE id=?", (key,)))
+        supplied = {**prior, **added}
+        journal.workspace.inputs = {**saved.inputs, **saved.results, **supplied}
+        return journal, supplied
+
+    def save(self, session: LocalSession, *, journal=None) -> LocalSession:
         revision = session.revision + 1
         record = json.dumps({
             "messages": [asdict(message) for message in session.history.messages],
@@ -138,6 +198,14 @@ class LocalSessions:
             "result_dir": session.result_dir, "created_on": session.created_on,
         }, ensure_ascii=False)
         with closing(sqlite3.connect(self._database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            pending = db.execute("SELECT run_id FROM recovery WHERE session_id=?", (session.id,)).fetchone()
+            if pending:
+                if not journal or pending[0] != journal.run:
+                    raise ValueError("A CLI task is pending. Resume it in the terminal first.")
+                recovery.clear(db, session.id)
+                db.execute("DELETE FROM local_drafts WHERE id=?", (session.id,))
+                db.execute("DELETE FROM draft_inputs WHERE id=?", (session.id,))
             if session.revision == 0:
                 db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (session.id, revision, time_ns(), record))
             else:

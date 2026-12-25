@@ -26,6 +26,7 @@ async def run_loop(
     tool_context: ToolContext,
     events: RunEvents,
 ) -> RunResult:
+    recovery = events.recovery
     definitions = tools.definitions(spec.tool_names)
     require_submission = spec.require_submission
     if require_submission is None:
@@ -52,6 +53,9 @@ async def run_loop(
             for note in control.pending:
                 session.messages.append(Message("user", note))
                 events.emit("run.steered", text=note)
+            if recovery and control.pending:
+                recovery.notes += len(control.pending)
+                recovery.save(session)
             control.pending.clear()
         turn_number += 1
         try:
@@ -61,6 +65,8 @@ async def run_loop(
             )
         except ContextLimitError as error:
             raise AgentRunError(str(error)) from error
+        if recovery:
+            recovery.save(session)
         events.emit("model.started", turn=turn_number)
         options = {"web_enabled": True} if spec.web_enabled else {}
         buffer = TextBuffer(events, turn_number)
@@ -94,6 +100,9 @@ async def run_loop(
             if control and control.workflow_file is not None and text.lstrip().startswith("[BLOCKED]"):
                 raise AgentRunError("工作流已停止。" + (text.lstrip()[9:].strip()[:1000] or "请检查本步所需资料。"))
             session.messages.append(message)
+            if recovery:
+                recovery.rounds += 1
+                recovery.save(session)
             feedback = None
             if needs_submission:
                 feedback = "Call submit_results to submit the final files before answering."
@@ -140,6 +149,9 @@ async def run_loop(
             raise AgentRunError("The model turn budget ran out before the requested tools could run.")
 
         session.messages.append(message)
+        if recovery:
+            recovery.rounds += 1
+            recovery.save(session)
         seen_calls.update(call_ids)
         for call in message.tool_calls:
             if control:
@@ -152,12 +164,16 @@ async def run_loop(
                 )
             if events.team and call.name not in ("team", "ls", "read_file", "search_files", SUBMIT_RESULTS):
                 events.team.invalidate()
+            if recovery:
+                recovery.before_tool(call, tool_context.hook)
             result = await tools.invoke(call, tool_context)
             session.messages.append(
                 Message(role="tool", content=result.model_content, tool_call_id=call.id)
             )
             if result.is_error:
                 session.failed_tool_calls.add(call.id)
+            if recovery:
+                await recovery.flush(session, tool_context.current_sandbox() if tool_context.current_sandbox else None)
             events.emit("tool.finished", tool_call_id=call.id, name=call.name, is_error=result.is_error)
             if events.diagnostics is not None:
                 events.diagnostics.emit(

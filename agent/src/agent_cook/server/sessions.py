@@ -91,6 +91,7 @@ def restore(store, job, control):
                 shared = project_files(store, cfg)
                 if shared.keys() & files.keys():
                     raise ValueError("Attachment duplicates a shared file.")
+                control.protected_files.update(shared)
                 files = {**shared, **files}
                 from agent_cook.server.local import checked
                 checked(files)
@@ -138,12 +139,15 @@ def restore(store, job, control):
                     if len(parts)==3 and parts[0]==cursor+"-artifacts":
                         sources["goal-results/"+cursor+"/"+parts[2]] = (None,item["path"])
             if sources:
+                control.protected_files.update(sources)
                 control.instructions += "\nPrior submitted files available under goal-results/. Verify before use."
         for run in db.execute(
-            "SELECT id,request,artifacts FROM runs WHERE json_extract(request,'$.session_id')=? "
+            "SELECT id,request,artifacts,(SELECT file_ids FROM restored_runs WHERE run_id=runs.id) AS recovered "
+            "FROM runs WHERE json_extract(request,'$.session_id')=? "
             "AND status='succeeded' ORDER BY position", (job.session_id,),
         ):
-            for key in json.loads(run["request"])["file_ids"]:
+            ids = json.loads(run["recovered"]) if run["recovered"] else json.loads(run["request"])["file_ids"]
+            for key in ids:
                 name = db.execute("SELECT name FROM files WHERE id=?", (key,)).fetchone()[0]
                 sources[name] = (key, None)
             for item in json.loads(run["artifacts"]):
@@ -276,6 +280,9 @@ def mount_sessions(app, store, queue):
             ).fetchall()
         runs = [{**{k: r[k] for k in r.keys() if k != "request"}, **json.loads(r["request"]), "artifacts": json.loads(r["artifacts"])}
                 for r in rows]
+        from agent_cook.server.recovery import decorate
+        with store.connection() as db:
+            decorate(db, key, runs)
         return store.publications.decorate(key, runs) if getattr(store, "publications", None) else runs
 
     def active(key):

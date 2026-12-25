@@ -246,3 +246,39 @@ test("streaming preserves rounds across batches, retries and nested tool IDs",as
   expect(timeline(history)).toMatchObject({current:3,submitted:true,count:3})
   expect(timeline(append(history,[event("run.submission_required",{})])).submitted).toBe(false)
 })
+
+test("continue an interrupted session once with its recovery point and show recovered progress",async({page})=>{
+  const sent:Record<string,unknown>[]=[]
+  const recovery={source:"failed",rounds:28,files:3,partial:false}
+  await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
+  await page.route("**/v1/**",route=>{
+    const req=route.request(), path=new URL(req.url()).pathname.slice(4)
+    if(path==="runs"&&req.method()==="POST"){
+      sent.push(req.postDataJSON())
+      return route.fulfill({json:{run_id:"next"}})
+    }
+    if(path.endsWith("/events"))return route.fulfill({contentType:"text/event-stream",body:""})
+    const responses:Record<string,unknown>={
+      models:{chat:{default:"test",available:["test"]},image:{available:[]}},capabilities:{workspace:true},
+      sessions:[{id:"s",name:"离线场景",project_id:null}],
+      "sessions/s":[{run_id:"failed",model:"test",task:"制作场景",status:"failed",artifacts:[],
+        error:"连接中断",...(!sent.length&&{recovery})},
+        ...(sent.length?[{run_id:"next",task:"继续",model:"test",status:"succeeded",artifacts:[],
+          text:"完成",restored:recovery}]:[])]
+    }
+    return route.fulfill({json:responses[path]??[]})
+  })
+  await page.goto("/")
+  await page.getByText("离线场景",{exact:true}).click()
+  const resume=page.getByRole("button",{name:"继续执行"})
+  await expect(resume).toBeVisible()
+  await expect(page.locator(".recovery")).toContainText("28 轮")
+  await expect(page.locator(".recovery")).toContainText("3 个工作文件")
+  expect(sent).toHaveLength(0)
+  await page.screenshot({path:"test-results/views/recovery.png"})
+  await resume.click()
+  await expect(page.getByRole("status").filter({hasText:"已恢复上次任务"})).toContainText("已完成 28 轮")
+  await expect(resume).toHaveCount(0)
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({session_id:"s",task:"继续",resume_from:"failed",model:"test"})
+})

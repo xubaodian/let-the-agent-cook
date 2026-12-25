@@ -44,6 +44,8 @@ Skill 默认注入名称、描述和入口，由模型按需读取正文。Plugi
 
 ## 状态、回放与交付
 
+普通会话在运行中通过[恢复日志](../src/agent_cook/state/recovery.py)逐条保存消息、压缩摘要和工作文件变更。日志独立于已完成的会话，模型请求和工具参数不会随恢复提示发送到客户端。每次恢复首先加载当前允许的项目资料与扩展，再叠加本次任务的[文件快照](../src/agent_cook/sandbox/snapshots.py)。同一会话内已发出的外部工具请求通过工具名及规范化参数识别。前一次未取得回执时保留不确定性，避免自动重发。
+
 CLI 用 SQLite 保存会话历史、checkpoint、输入副本及交付快照。压缩改变后续请求携带的上下文，原消息仍可随会话保存。运行期间的事件记录模型和工具进度、checkpoint、产物引用及 UI 附件。CLI 写入 JSONL，HTTP 服务将事件持久化后通过 SSE 提供查阅和续接。 [会话存储](../src/agent_cook/state/local.py) · [事件协议](../src/agent_cook/protocol/events.py) · [UI 附件](../src/agent_cook/protocol/ui.py) · [HTTP 事件接口](server.md#api)
 
 `submit_results` 导出被选中的文件。同一路径以最近一次成功提交为准，结束前校验工作区内的文件内容是否与提交版本一致。CLI 在任务成功后把最终文件按相对路径归集到 `<run_id>-results/`，并可通过 `/open` 打开。 [提交与校验](../src/agent_cook/tools/artifacts.py) · [交付目录](../src/agent_cook/delivery.py)
