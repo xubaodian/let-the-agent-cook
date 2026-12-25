@@ -34,9 +34,14 @@ def blender_runtime() -> tuple[Path, tuple[Path, ...]]:
         raise SandboxError(f"未找到 Blender。请从 {DOWNLOAD} 安装到系统应用目录后重新检查。")
     if sys.platform == "darwin":
         return program, (program.parents[2],)
-    if sys.platform.startswith("linux") and program.parent == Path("/opt/blender"):
-        return program, (program.parent,)
-    # /usr is part of the Linux runtime. Windows Program Files is readable by AppContainer.
+    if sys.platform.startswith("linux"):
+        # Debian and Ubuntu link liblapack and libblas through /etc/alternatives.
+        # Bubblewrap mounts only these system directories read-only if present.
+        roots = (Path("/etc/alternatives"), Path("/etc/fonts"))
+        if program.parent == Path("/opt/blender"):
+            roots += (program.parent,)
+        return program, roots
+    # Windows Program Files is readable by AppContainer.
     return program, ()
 
 
@@ -69,8 +74,8 @@ async def check_blender(factory) -> dict:
         if result.timed_out:
             raise SandboxError("Blender 自检超时。请先打开一次 Blender，再重新检查。")
         if result.exit_code:
-            detail = (result.stderr or result.stdout).strip()[-300:]
-            raise SandboxError(f"Blender 隔离导出失败，请检查本机隔离与 glTF 2.0 导出组件。{detail}")
+            detail = "\n".join(s.strip()[-350:] for s in (result.stdout, result.stderr) if s.strip())
+            raise SandboxError(f"Blender 隔离导出失败（退出码 {result.exit_code}），请检查本机隔离与 glTF 2.0 导出组件。{detail}")
         if not (await box.get_file("probe.glb")).startswith(b"glTF"):
             raise SandboxError("Blender 未导出有效 GLB，请检查 glTF 2.0 导出组件。")
         version = re.search(r"^COOK_BLENDER ([^\r\n]{1,50})", result.stdout, re.M)

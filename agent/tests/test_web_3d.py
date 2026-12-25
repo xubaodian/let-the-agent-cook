@@ -48,6 +48,10 @@ class Web3D(unittest.IsolatedAsyncioTestCase):
         with patch("sys.platform", "darwin"), patch("agent_cook.sandbox.native.blender.find_blender", return_value=mac):
             self.assertEqual(blender_runtime(), (mac, (Path("/Applications/Blender.app"),)))
 
+        linux = Path("/usr/bin/blender")
+        with patch("sys.platform", "linux"), patch("agent_cook.sandbox.native.blender.find_blender", return_value=linux):
+            self.assertEqual(blender_runtime(), (linux, (Path("/etc/alternatives"), Path("/etc/fonts"))))
+
         async def fake(argv, **opts):
             self.assertEqual(argv[1:6], ["--background", "--factory-startup", "--disable-autoexec",
                                          "--python-exit-code", "1"])
