@@ -1,4 +1,5 @@
 import {effortLabels} from "./Reasoning"
+import {RunUsage} from "./Usage"
 import {Plan} from "./Plan"
 import {memo, useEffect, useMemo, useRef, useState} from "react"
 import {Check, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
@@ -81,6 +82,7 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
         </div>
       </section>)}
     {text&&<Message text={text}/>}
+    <RunUsage logs={logs}/>
     {run.error&&<p role="alert">{run.error}</p>}
     {run.status==="succeeded"&&<PublicationCard run={run} value={receipt||run.receipt} auto={autoReview} done={record}/>}
     {run.status==="cancelled"&&<small>已停止</small>}

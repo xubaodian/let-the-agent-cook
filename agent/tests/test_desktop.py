@@ -24,6 +24,21 @@ class SetupTest(unittest.TestCase):
         self.setup = dict(action="save", openrouter="fixture-provider", exa="fixture-search",
                           chat="demo/chat", image="demo/img", turns=123)
 
+    def test_login_diagnostics_reach_the_renderer_without_raw_exceptions(self):
+        from io import BytesIO
+        from types import SimpleNamespace
+        from agent_cook.desktop import main
+        from agent_cook.model.chatgpt_auth import ChatGPTError
+        for error in [ChatGPTError("无法下载验签公钥（KEY_NETWORK）"), ValueError("untrusted_secret")]:
+            reply = BytesIO()
+            with patch("agent_cook.desktop.dispatch", side_effect=error), \
+                 patch("sys.stdin", SimpleNamespace(buffer=BytesIO(b'{"action":"chatgptLogin"}'))), \
+                 patch("sys.stdout", SimpleNamespace(buffer=reply)):
+                main()
+            text = json.loads(reply.getvalue())["error"]
+            self.assertNotIn("untrusted_secret", text)
+            self.assertEqual("KEY_NETWORK" in text, isinstance(error, ChatGPTError))
+
     def test_reasoning_options_follow_the_provider_and_preserve_the_existing_catalog(self):
         import httpx
         rows = [

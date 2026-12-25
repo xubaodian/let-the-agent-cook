@@ -47,3 +47,7 @@ dialog:has(.accounts,.account-sources,.watch-rules){width:min(640px,94vw)}
   .account-sources .binding,.desktop-alerts,.watch-consent{padding:12px}
   .source-row>div{min-width:118px}
 }
+
+.quick-google,.google-file{display:grid;gap:11px;line-height:1.65;justify-items:start;overflow-wrap:anywhere}
+.google-file{background:var(--surface);border-radius:12px;padding:12px}
+.quick-google button,.oauth-steps>.accent{font-size:13px}

@@ -123,27 +123,38 @@ test("reasoning defaults, supported choices, model switching and a per-turn over
   await expect.poll(()=>writes.find(r=>r.path==="runs")?.body).toMatchObject({model:"alpha/chat",reasoning_effort:"high"})
 })
 
-test("plugin dependencies, explicit connection review and tool grants stay separate",async({page})=>{
+test("two hub tabs and custom cards keep installation, connection and grants separate",async({page})=>{
   const writes=await workspace(page)
   await button(page,"插件").click()
-  await button(page,"管理").click()
-  await button(page,"Plugins · 0").click()
-  await page.getByLabel("studio",{exact:true}).check()
-  await expect(button(page,"保存选择")).toBeDisabled()
-  await button(page,"补齐 1 个 Skill").click()
-  await page.getByText(/配置关联的 MCP/).click()
+  await expect(page.getByRole("group",{name:"插件分类"}).getByRole("button")).toHaveText(["插件","技能"])
+  await expect(page.getByText(/studio|Plugins ·|MCP ·/)).toHaveCount(0)
+  await button(page,"技能").click()
+  await page.getByLabel("analysis",{exact:true}).check()
+  await button(page,"保存选择").click()
+  await expect(page.getByText("已保存，下一次任务生效。")).toBeVisible()
+  await button(page,"添加").click()
+  await button(page,"添加 MCP 服务").click()
+  await page.getByLabel("服务名称").fill("demo")
+  await page.getByLabel("服务地址").fill("https://example.com/mcp")
+  await button(page,"添加插件").click()
+  await expect(button(page,"demo · 自定义插件")).toBeVisible()
+  await shot(page,"plugin-hub")
+  await page.getByLabel("搜索插件").fill("demo")
+  await expect(button(page,"Gmail")).toHaveCount(0)
+  await button(page,"demo · 自定义插件").click()
   await button(page,"测试连接并发现工具").click()
-  expect(writes).toHaveLength(0)
+  expect(writes.map(w=>w.path)).toEqual(["extensions","extensions/install"])
   await button(page,"信任并连接").click()
   await expect(page.getByLabel("read_data")).not.toBeChecked()
-  expect(writes).toEqual([{path:"extensions/test",body:{name:"sales",revision:"rev",confirmed:true}}])
+  expect(writes[2]).toEqual({path:"extensions/test",body:{name:"demo",revision:"r2",confirmed:true}})
   await page.getByLabel("read_data").check()
   await shot(page,"extensions")
   await button(page,"保存选择").click()
-  await expect.poll(()=>writes[1]?.body).toEqual({skills:["analysis"],plugins:["studio"],mcp_tools:["sales/read_data"]})
-  await button(page,"Plugins · 1").click()
-  await page.getByLabel("studio",{exact:true}).uncheck()
-  await expect(button(page,"MCP · 0")).toBeVisible()
+  await expect.poll(()=>writes[3]?.body).toEqual({skills:["analysis"],plugins:[],mcp_tools:["demo/read_data"]})
+  await expect(page.getByText("已保存，下一次任务生效。")).toBeVisible()
+  await button(page,"全部插件").click()
+  await button(page,"只看已连接").click()
+  await expect(button(page,"demo · 自定义插件")).toContainText("已授权 1 个工具")
 })
 
 test("stdio arguments preserve spaces, import focuses the server and does not run it",async({page})=>{
@@ -155,8 +166,8 @@ test("stdio arguments preserve spaces, import focuses the server and does not ru
   await button(page,"本机命令 · stdio").click()
   await page.getByLabel("启动命令").fill("node")
   await page.getByLabel("参数 1",{exact:true}).fill("/folder with space/sample.js")
-  await button(page,"导入扩展").click()
-  await expect(page.getByText("刚导入")).toBeVisible()
+  await button(page,"添加插件").click()
+  await expect(page.getByText(/刚导入/)).toBeVisible()
   expect(writes).toEqual([{path:"extensions/install",body:{mcpServers:{
     demo:{type:"stdio",command:"node",args:["/folder with space/sample.js"]}}}}])
   await expect(button(page,"保存选择")).toBeDisabled()
@@ -222,17 +233,17 @@ test("guided memory only writes to the explicitly selected project after save",a
 test("invalid MCP input is recoverable, with no raw credentials in errors",async({page})=>{
   const writes=await workspace(page)
   await button(page,"插件").click()
-  await button(page,"管理").click()
-  await button(page,"添加扩展").click()
+  await button(page,"添加").click()
+  await button(page,"添加 MCP 服务").click()
   await page.getByLabel("添加方式").selectOption("json")
   await page.getByLabel("mcpServers 配置").fill('{"mcpServers":{"demo":{"headers":"fixture-only"')
-  await button(page,"导入扩展").click()
+  await button(page,"添加插件").click()
   await expect(page.getByRole("alert")).toContainText("JSON 格式无效")
   await expect(page.getByRole("alert")).not.toContainText("fixture-only")
   expect(writes).toHaveLength(0)
   await page.getByLabel("mcpServers 配置").fill('{"mcpServers":{"demo":{"command":"node","args":["sample.js"]}}}')
-  await button(page,"导入扩展").click()
-  await expect(page.getByText("刚导入")).toBeVisible()
+  await button(page,"添加插件").click()
+  await expect(page.getByText(/刚导入/)).toBeVisible()
   expect(writes[0]?.body.mcpServers.demo.type).toBe("stdio")
 })
 
@@ -244,6 +255,10 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
       const {action,provider}=request
       if(action==="status")return {...base,provider:"openrouter"}
       if(action==="profile")return {...base,provider}
+      if(action==="chatgptLogin"&&!sessionStorage.getItem("attempted")){
+        sessionStorage.setItem("attempted","yes")
+        throw Error("无法下载 ChatGPT 验签公钥（KEY_NETWORK），请检查网络或代理后重试。")
+      }
       if(action==="chatgptLogin")return {...base,provider,account:"one",sources:{chatgpt:"Fixture"},
         accounts:[{id:"one",label:"Fixture",connected:true,signedIn:true}]}
       if(action==="models")return {chats:["alpha/chat"],modelLabels:{"alpha/chat":"GPT Fixture"}}
@@ -264,6 +279,8 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
   await button(page,"ChatGPT").click()
   await expect(button(page,"进入工作台")).toBeDisabled()
   await button(page,"使用 ChatGPT 登录").click()
+  await expect(page.getByText(/KEY_NETWORK/)).toBeVisible()
+  await button(page,"重试").click()
   await button(page,"知道了").click()
   await button(page,"获取可选模型").click()
   await page.getByRole("option",{name:"GPT Fixture"}).click()
@@ -274,4 +291,26 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
   expect(JSON.parse(saved)).toMatchObject({account:"one",provider:"chatgpt",chat:"alpha/chat"})
   expect(saved).not.toContain("draft")
   expect(await page.evaluate(()=>sessionStorage.getItem("usage"))).toBe("opened")
+})
+
+test("usage weights cache reads by measured inputs and indicates missing reports",async({page})=>{
+  await workspace(page)
+  await page.route("**/v1/usage**",route=>route.fulfill({json:[
+    {model:"gpt-test",provider:"chatgpt",transport:"websocket",api:"responses",input:900,output:50,total:950,
+      cached:800,reasoning:30,calls:2,continued:1,cacheInput:900,cacheCalls:2,totalCalls:2},
+    {model:"demo/test",provider:"openrouter",api:"responses",input:100,output:10,total:110,cached:0,
+      reasoning:null,calls:1,continued:0,cacheInput:100,cacheCalls:1,totalCalls:1},
+    {model:"prior",provider:"unknown",input:500,output:null,total:null,partial:500,cached:null,reasoning:null,
+      calls:1,continued:0,cacheInput:0,cacheCalls:0,totalCalls:0}
+  ]}))
+  await button(page,"查看用量").click()
+  const metrics=page.locator(".usage-panel > .usage-metrics b")
+  await expect(metrics).toHaveText(["≥ 1,560","1,500","60","80.0%"])
+  await expect(page.getByText(/共 4 次调用/)).toBeVisible()
+  await expect(button(page,"当前会话")).toBeDisabled()
+  await shot(page,"usage")
+  await button(page,"全部").click()
+  await page.setViewportSize({width:390,height:800})
+  await expect(metrics).toHaveCount(4)
+  expect(await page.locator("dialog").evaluate(d=>d.scrollWidth<=d.clientWidth)).toBeTruthy()
 })

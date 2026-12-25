@@ -58,6 +58,9 @@ class RunStore:
                     started_at TEXT, finished_at TEXT,
                     text TEXT, artifacts TEXT NOT NULL DEFAULT '[]', error TEXT
                 );
+                CREATE TABLE IF NOT EXISTS background_usage (
+                    recorded TEXT NOT NULL, model TEXT NOT NULL, usage TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS projects (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL, archived INTEGER DEFAULT 0
                 );
@@ -70,6 +73,8 @@ class RunStore:
                     run_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL,
                     PRIMARY KEY (run_id, seq)
                 );
+                CREATE INDEX IF NOT EXISTS usage_events ON events(run_id)
+                    WHERE json_extract(event,'$.type') IN ('model.finished','context.usage');
             """)
 
             from agent_cook.server.projects import initialize

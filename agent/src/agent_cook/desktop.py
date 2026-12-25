@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 
 from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS
 from agent_cook.model.catalog import REASONING_EFFORTS
-from agent_cook.model.chatgpt_auth import Accounts, ChatGPTSession
+from agent_cook.model.chatgpt_auth import Accounts, ChatGPTError, ChatGPTSession
 from agent_cook.model.direct import discover_direct
 from agent_cook.model.discovery import discover
 from agent_cook.onboarding import _openrouter, connect_browser
@@ -36,7 +36,8 @@ def status(config):
         "sources": sources, "provider": config.provider, "accounts": accounts, "account": config.chatgpt_account,
         "chat": chat or "", "image": image or "",
         "chats": list(catalog.chat.available), "images": list(catalog.image.available),
-        "chatEfforts": catalog.chat_efforts,
+        "chatEfforts": catalog.chat_efforts, "continuation": config.response_continuation, "usageStats": True,
+        "openaiStore": config.openai_store,
         "chatLocked": bool(os.getenv(config.model_variable)), "imageLocked": legacy and bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
         "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
         "office": bool(office_executable()), "extension_center": True,
@@ -65,6 +66,10 @@ def catalog_edits(body, config):
 
 def dispatch(body):
     action = body["action"]
+    if action == "checkPublicKeys":
+        # Packaging probe only. No login, token exchange or user configuration.
+        from agent_cook.model.chatgpt_auth import signing_keys
+        return {"rs256": any(k.algorithm_name == "RS256" for k in signing_keys().get_signing_keys())}
     if action == "prepare":
         stage = body["component"]
         if stage == "sandbox":
@@ -158,7 +163,13 @@ def dispatch(body):
             raise ValueError("请填写 OpenAI 原始模型 ID，无需 openai/ 前缀。")
         if provider != "openrouter" and image and not config.api_key("openrouter"):
             raise ValueError("请先连接 OpenRouter 或清除图像模型。")
-        updates = dict(activate=True, model=None if os.getenv(config.model_variable) else chat, effort_changes=efforts,
+        if provider != "openrouter" and type(body.get("continuation", True)) is not bool:
+            raise ValueError("请检查对话续接设置。")
+        if provider == "openai" and type(body.get("openaiStore", False)) is not bool:
+            raise ValueError("请检查响应存储设置。")
+        updates = dict(openai_store=body.get("openaiStore") if provider == "openai" else None,
+                       response_continuation=body.get("continuation") if provider != "openrouter" else None,
+                       activate=True, model=None if os.getenv(config.model_variable) else chat, effort_changes=efforts,
                        image_model=None if provider == "openrouter" and os.getenv("OPENROUTER_IMAGE_MODEL") else image,
                        max_turns=body["turns"], model_changes=catalog_edits(body, config))
         if body.get("clearExa") and not os.getenv("EXA_API_KEY"):
@@ -177,7 +188,8 @@ def main():
             result = dispatch(body)
     except (OSError, KeyError, ValueError, TypeError, SandboxError, sqlite3.Error) as error:
         message = "请检查配置文件或修复运行环境后重试。"
-        if isinstance(error, ValueError) and str(error).startswith(("OpenRouter ", "OpenAI ", "ChatGPT ", "请", "环境变量", "Could not read")):
+        if isinstance(error, ChatGPTError) or (isinstance(error, ValueError) and str(error).startswith(
+                ("OpenRouter ", "OpenAI ", "ChatGPT ", "请", "环境变量", "Could not read"))):
             message = str(error)
         result = {"error": message}
     sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True).encode("ascii"))

@@ -107,6 +107,7 @@ class ExtensionManager:
             cfg = s.config
             launch = [cfg["command"], *cfg.get("args", [])] if cfg["type"] == "stdio" else [cfg["url"].split("?")[0]]
             servers.append({"name": name, "plugin": self.owner[name], "type": cfg["type"],
+                            "package": self.versions.get("mcp/" + name) if self.local else None,
                             "target": json.dumps(launch, ensure_ascii=False) if self.local else "部署端配置",
                             "tools": [tool for tool in self.state.get("tools", {}).get(name, [])
                                       if self.permissions is None or name + "/" + tool in self.permissions],

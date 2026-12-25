@@ -45,10 +45,20 @@ async function serve(req,host,target){
   if(!file.startsWith(dist+path.sep))return new Response(null,{status:404})
   return net.fetch(pathToFileURL(file).href)
 }
+const googleSetup=require("./google-setup.cjs")(()=>app.getPath("downloads"),url=>shell.openExternal(url),async body=>{
+  const local=runtime.local()
+  if(!local)throw Error()
+  const res=await net.fetch(local.url+"/v1/connections/google/client",{
+    method:"PUT",headers:{Authorization:"Bearer "+local.token,"Content-Type":"application/json"},
+    redirect:"error",credentials:"omit",body:JSON.stringify(body)
+  })
+  if(!res.ok)throw Error()
+})
 async function command(event,input){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
       event.senderFrame.url!==page)throw Error("Invalid renderer")
   switch(input.action){
+    case "googleStart":case "googleCheck":case "googleConfirm":case "googleStop":return googleSetup(input)
     case "directory":return (await require("electron").dialog.showOpenDialog(win,{properties:["openDirectory"]})).filePaths[0]
     case "background":return background.configure(input)
     case "showInbox":return background.show()

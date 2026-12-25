@@ -30,6 +30,7 @@ class SDKTest(unittest.TestCase):
                 self.assertEqual(req.headers["idempotency-key"], "fixed")
                 self.assertEqual(json.loads(req.content)["reasoning_effort"], "max")
             return httpx.Response(200, json={
+                "/v1/usage": [{"cached": 87}],
                 "/v1/connectors": {"sources": {"github": "notifications"}},
                 "/v1/connectors/read": {"items": [{"title": "Review"}]},
                 "/v1/sessions": {"id": "session"}, "/v1/runs": {"run_id": "run"},
@@ -40,6 +41,7 @@ class SDKTest(unittest.TestCase):
             self.assertIn("github", app.connectors())
             self.assertEqual(app.read("github")[0]["title"], "Review")
             self.assertIn("chat", app.models())
+            self.assertEqual(app.usage(session_id="session")[0]["cached"], 87)
             job = app.submit("check", session_id=app.session("Test"), reasoning_effort="max", request_id="fixed")
             self.assertEqual(app.run(job["run_id"])["status"], "running")
             with self.assertRaises(ValueError):

@@ -51,3 +51,19 @@ dialog:has(.plugin-hub) header{font-size:21px;border:none;margin-bottom:6px}
  .hub-top{gap:0}.hub-top>div{gap:2px}.hub-heading{flex-wrap:wrap}
  .hub-search{margin:12px 0 18px}.hub-top button{padding:8px 12px}
 }
+
+.hub-add{position:relative}
+.hub-add>button.solid{padding-inline:14px;color:white;background:var(--accent);gap:6px}
+.hub-add>button.solid svg:last-child{width:14px}
+.add-options{position:absolute;right:0;top:calc(100% + 6px);z-index:5;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px #142c2620;min-width:178px}
+.hub-top .add-options button{width:100%;border-radius:9px;gap:10px;text-align:left;color:var(--ink);font-size:14px}
+.app-icon.custom{color:var(--accent);background:var(--tint)}
+.app-icon.custom svg{width:23px}
+.hub-extra{margin-top:6px}
+.hub-extra summary{font-size:13px;color:var(--muted);cursor:pointer}
+.plugin-hub .ex-actions{bottom:-18px}
+.plugin-hub .extensions{margin-top:12px}
+.app-detail .extensions{margin-top:0}
+.app-detail .extensions fieldset>form{margin-bottom:0}
+.app-detail .ex-card{padding:12px}
+@media(max-width:430px){.hub-top div+div button{padding:8px}.hub-top .hub-add>button.solid{gap:3px;padding-inline:10px}}

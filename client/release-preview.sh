@@ -30,7 +30,9 @@ cat > ../preview.md <<EOF
 
 [下载 Python SDK]($prefix/$wheel) · [查看使用示例](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/agent/sdk/README.md)
 
-左侧「插件」集中管理 Gmail、Google Calendar、GitHub、Cloudflare、Google Drive 和 Google Tasks。技能与自定义插件包也在这里，MCP 服务可在「管理」中添加。普通对话和个人助理共用授权。Google 未预置桌面应用凭据时需首次导入 JSON，GitHub 设备码会自动复制。
+插件中心只保留「插件」和「技能」。从右上角「添加」接入 MCP，和 Gmail、GitHub 等应用一起管理。Google 个人模式支持检测新下载的凭据，确认后打开授权页。ChatGPT 登录统一证书和代理处理，增加公钥下载重试和分类提示。
+
+在会话右上角查看模型用量、缓存命中率与增量续接次数。每次回答下方也可展开任务用量。ChatGPT 和 OpenAI API 支持同一连接内续接，OpenAI API 可选择保存响应以跨任务续接。OpenRouter 默认使用无状态 Responses。SDK 新增 usage()。
 
 在「个人助理 → 记忆」用一句话告诉助理哪些消息值得提醒。发布到 Cloudflare 需确认，收录到 GitHub 作品展需要单独选择。
 

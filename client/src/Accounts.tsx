@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react"
 import {ArrowUpRight,CheckCircle2,ExternalLink,LoaderCircle,Upload} from "lucide-react"
+import {call} from "./Setup"
 import {api} from "./api"
 import "./accounts.css"
 
@@ -18,6 +19,26 @@ export function GoogleConnector({id,c,reload}:{id:GoogleId;c:Connections;reload:
   const [error,warn]=useState("")
   const [auth,link]=useState("")
   const [busy,wait]=useState(false)
+  const [scan,watch]=useState("")
+  const [files,found]=useState<{ref:string;name:string}[]>([])
+  useEffect(()=>{
+    if(!scan)return
+    let active=true
+    let timer:ReturnType<typeof setTimeout>
+    async function check(){
+      try{
+        const list=await call<{ref:string;name:string}[]>("googleCheck",{id:scan})
+        if(active){found(list);timer=setTimeout(check,1800)}
+      }catch(e){if(active){watch("");warn((e as Error).message)}}
+    }
+    void check()
+    return ()=>{active=false;clearTimeout(timer);void call("googleStop",{id:scan}).catch(()=>{})}
+  },[scan])
+  async function quick(){
+    warn("");wait(true);found([])
+    try{watch(await call<string>("googleStart"))}
+    catch(e){warn((e as Error).message)}finally{wait(false)}
+  }
   const linked=googleApps(c).includes(id)
   const refresh=useRef(reload)
   refresh.current=reload
@@ -30,10 +51,15 @@ export function GoogleConnector({id,c,reload}:{id:GoogleId;c:Connections;reload:
     window.addEventListener("focus",check)
     return ()=>{clearInterval(interval);clearTimeout(expiry);window.removeEventListener("focus",check)}
   },[auth,linked])
-  async function authorize(input?:File){
+  async function authorize(input?:File,ref?:string){
     warn("");link("");wait(true)
     try{
+      if(ref){
+        try{await call("googleConfirm",{id:scan,ref})}finally{watch("")}
+        await reload()
+      }
       if(input){
+        watch("")
         let app
         try{
           if(input.size>65536)throw Error()
@@ -66,12 +92,22 @@ export function GoogleConnector({id,c,reload}:{id:GoogleId;c:Connections;reload:
     </div>:c.oauth&&(c.manageGoogle||id==="gmail"||id==="calendar")?
       <button className="solid" disabled={blocked} onClick={()=>authorize()}>{auth?"重新授权":"连接 Google"}<ArrowUpRight/></button>:
       c.manageGoogle?<div className="oauth-steps">
-        <strong>首次使用需要 Google 桌面应用凭据</strong>
-        <span>此安装未预置客户端。导入一次 JSON 后即可在浏览器授权，无需填写密钥。</span>
+        {window.cook&&c.local?<div className="quick-google">
+          <strong>{scan?"在 Google 页面创建桌面客户端":"通过 Google 个人模式快速连接"}</strong>
+          <span>选择或创建个人项目，点击「Create Client」并下载凭据。只需设置一次，无需复制任何密钥。</span>
+          {!scan?<><button className="solid" disabled={blocked} onClick={quick}>打开 Google 并检测下载<ArrowUpRight/></button>
+            <small>仅在接下来 10 分钟内检测下载目录中的新凭据文件，确认后才读取。</small></>:
+            <><small role="status">{files.length?"确认要使用的文件":"等待下载，完成后会在这里显示文件名。"}</small>
+              {files.map(item=><div className="google-file" key={item.ref}>
+                <span>{item.name}</span>
+                <button disabled={blocked} className="solid" onClick={()=>authorize(undefined,item.ref)}>确认并授权</button>
+              </div>)}
+              <button className="accent" disabled={blocked} onClick={()=>watch("")}>停止检测</button></>}
+        </div>:<strong>选择 Google 桌面应用凭据，仅需一次</strong>}
         <input ref={file} hidden type="file" accept=".json,application/json" aria-label="Google 桌面应用凭据"
           onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void authorize(f)}}/>
-        <button className="solid" disabled={blocked} onClick={()=>file.current?.click()}><Upload/>导入 JSON 并连接</button>
-        <details><summary>如何获取授权文件</summary>
+        <button className="accent" disabled={blocked} onClick={()=>file.current?.click()}><Upload/>已有凭据，手动选择文件</button>
+        <details><summary>组织账号或手动设置</summary>
           <ol>
             <li>在自己的 Google Cloud 项目中<a target="_blank" rel="noreferrer"
               href={"https://console.cloud.google.com/apis/library/"+services[id]+".googleapis.com"}>启用对应 API</a>。</li>
@@ -82,6 +118,8 @@ export function GoogleConnector({id,c,reload}:{id:GoogleId;c:Connections;reload:
       </div>:<small>请由运行服务的所有者启用此连接。</small>}
     {auth&&!linked&&<div className="row"><span role="status"><LoaderCircle/>等待授权，完成后自动更新</span>
       <a href={auth} target="_blank" rel="noreferrer">重新打开 <ExternalLink/></a></div>}
+    {id==="tasks"&&c.manageGoogle&&!linked&&<small>若 Google 提示 Tasks API 未启用，可在<a target="_blank" rel="noreferrer"
+      href="https://console.cloud.google.com/apis/library/tasks.googleapis.com">项目中启用</a>。</small>}
     {c.oauth&&!c.google&&c.manageGoogle&&!auth&&<button disabled={blocked} onClick={disconnect}>更换桌面应用凭据</button>}
     {!!googleApps(c).length&&<small>Google 应用共用账号。新增应用会在原权限上申请本次所需权限。</small>}
     {error&&<p role="alert">{error}</p>}

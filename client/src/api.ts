@@ -6,7 +6,7 @@ export type PublicationRequest={action:"publish"|"gallery";title:string;slug:str
 export type Run = {reasoning_effort?:string;publication?:PublicationRequest;receipt?:import("./Publish").Receipt;planning?:boolean;origin?:string; run_id:string; status:string; task:string; model:string; text:string; error:string; artifacts:Artifact[]}
 export type PlanStep={id:string;owner:string;task:string;status:"waiting"|"blocked"|"queued"|"ready"|"running"|"done"|"cancelled"|"failed";after:string[];attempts:number;result:string;files:string[]}
 export type Log = {seq:number; run_id?:string; type:string; parent_run_id?:string; timestamp:string; data:{
-  steps?:PlanStep[]; remaining?:number; verified?:string; from?:string; to?:string; name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
+  usage?:import("./Usage").Counters;model?:string;steps?:PlanStep[]; remaining?:number; verified?:string; from?:string; to?:string; name?:string; tool_call_id?:string; is_error?:boolean; turn?:number; text?:string; prompt_tokens?:number;
 }}
 export type Models = Record<"chat"|"image",{default:string|null; available:string[]}>
 export type Features = {workflows?:boolean;planning?:boolean;memory?:boolean; projects?:boolean; extensions?:boolean; workspace:boolean; sandbox:string; skills?:string[]; plugins?:string[]; mcp?:string[]; search:boolean}

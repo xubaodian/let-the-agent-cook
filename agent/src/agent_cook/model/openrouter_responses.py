@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_cook.context.policy import OUTPUT_TOKEN_LIMIT
 from agent_cook.model.client import ModelTurn
-from agent_cook.model.openrouter import _field, _hosted_web_tools, _web_sources, _web_usage
+from agent_cook.model.openrouter import _field, _hosted_web_tools, _web_sources, _web_usage, token_usage
 from agent_cook.state.session import Message
 from agent_cook.tools.spec import ToolCall, ToolDefinition
 
@@ -81,7 +81,7 @@ def _decode_response(response: object, *, web_enabled: bool) -> ModelTurn:
     if status != "completed":
         reason = _field(_field(response, "incomplete_details"), "reason")
         finish = reason if status == "incomplete" and reason else status or "failed"
-        return ModelTurn(Message("assistant"), finish, prompt_tokens=prompt_tokens)
+        return ModelTurn(Message("assistant"), finish, prompt_tokens=prompt_tokens, usage=token_usage(usage))
 
     content, refusals, calls, replay = [], [], [], []
     sources: dict[str, dict[str, str]] = {}
@@ -111,6 +111,7 @@ def _decode_response(response: object, *, web_enabled: bool) -> ModelTurn:
         ),
         finish_reason="tool_calls" if calls else "stop",
         prompt_tokens=prompt_tokens,
+        usage=token_usage(usage),
         web_usage=_web_usage(usage) if web_enabled else {},
         web_sources=tuple(sources.values()),
     )

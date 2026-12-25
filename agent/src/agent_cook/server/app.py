@@ -233,6 +233,11 @@ def create_app(
     async def health():
         return {"status": "ok"}
 
+    @app.get("/v1/usage")
+    def usage(session: str = "", since: str = ""):
+        from agent_cook.server.usage import totals
+        return totals(store, session, since)
+
     @app.get("/v1/models")
     async def models():
         return {

@@ -14,6 +14,8 @@ import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
 import {active, api, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
 import {Preview} from "./Preview"
 import {Turn} from "./Turn"
+import {Usage} from "./Usage"
+import {ChartNoAxesColumn} from "lucide-react"
 import {SearchSelect,modelOptions} from "./Select"
 import {AssistantLocation,RemoteSettings} from "./Remote"
 import {remoteDesktop} from "./api"
@@ -250,6 +252,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
         {desktop&&selected?.revision&&<button title={"agent-cook resume "+session} onClick={()=>
           navigator.clipboard.writeText("agent-cook resume "+session).then(()=>warn("已复制终端续接命令")).catch(report)
         }>复制续接命令</button>}
+        <button className="usage-link" aria-label="查看用量" title="查看用量" onClick={()=>show("usage")}><ChartNoAxesColumn/><span>用量</span></button>
         {assets.length>0&&<button onClick={()=>open(preview?null:assets.at(-1)!)}><Folder/>产物 {assets.length}</button>}
       </header>
       {!modal&&notice}
@@ -325,8 +328,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
     {modal==="plugins"&&<Dialog title="插件" close={()=>show("")}>
       <PluginHub preferences={()=>show("preferences")}
         useExample={task=>{type(draft.trim()?draft+"\n"+task:task);show("");if(innerWidth<=760)toggle(false);requestAnimationFrame(()=>field.current?.focus())}}
-        extensions={features?.extensions?mode=><Extensions key={mode} project={project} session={session}
-          draft={extensionDraft} setDraft={setExtensionDraft} chat={false} hub={mode} initialKind={mode==="manage"?"plugins":"skills"}/>:undefined}
+        extensions={features?.extensions?{project,session,draft:extensionDraft,setDraft:setExtensionDraft}:undefined}
         utilities={<>
           {settings&&<><button onClick={()=>{show("");settings("search")}}><Search/>Exa 网页搜索<ChevronRight/></button>
             <button onClick={()=>{show("");settings("runtime")}}><Settings2/>本地运行环境<ChevronRight/></button></>}
@@ -334,6 +336,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
           {!settings&&!remoteDesktop&&<button onClick={()=>{sessionStorage.removeItem("cook.token");location.reload()}}><LogOut/>断开工作区</button>}
         </>}/>
     </Dialog>}
+    {modal==="usage"&&<Dialog title="模型用量" close={()=>show("")}><Usage session={session}/></Dialog>}
     {modal==="settings"&&<Dialog title="模型设置" close={()=>show("")}>
       {pickers(false)}<p>以上选择用于当前任务。可用模型由服务端提供。</p>{notice}
     </Dialog>}

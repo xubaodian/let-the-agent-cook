@@ -17,6 +17,7 @@ dependencies = [
     "prompt-toolkit>=3.0.50,<4",
     "PyJWT[crypto]>=2.12,<3",
     "PyYAML>=6,<7",
+    "websockets==16.0",
 ]
 
 [project.optional-dependencies]

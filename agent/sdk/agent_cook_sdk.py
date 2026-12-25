@@ -30,6 +30,11 @@ class AgentCook:
     def models(self) -> dict[str, Any]:
         return self._http.get("models").raise_for_status().json()
 
+    def usage(self, *, session_id: str = "", since: str = "") -> list[dict[str, Any]]:
+        """Measured token counters by model and route. Use an ISO timestamp with timezone."""
+        params = {"session": session_id, "since": since}
+        return self._http.get("usage", params=params).raise_for_status().json()
+
     def session(self, name: str, *, project_id: str | None = None) -> str:
         data = {"name": name, "project_id": project_id}
         return self._http.post("sessions", json=data).raise_for_status().json()["id"]
