@@ -40,7 +40,9 @@ export function OptionList({label,options,value,choose,close,loading}:Props&{clo
 }
 
 // A native popover stays above scrollable dialogs and dismisses on outside click.
-export function SearchSelect({label,value,options,choose,disabled,icon}:Props&{disabled?:boolean;icon?:ReactNode}){
+export function SearchSelect({label,value,options,choose,disabled,icon,action}:Props&{
+  disabled?:boolean;icon?:ReactNode;action?:{label:string;open:()=>void}
+}){
   const [open,setOpen]=useState(false)
   const trigger=useRef<HTMLButtonElement>(null)
   const popup=useRef<HTMLDivElement>(null)
@@ -85,6 +87,9 @@ export function SearchSelect({label,value,options,choose,disabled,icon}:Props&{d
       onBlur={e=>{if(e.relatedTarget!==trigger.current&&!e.currentTarget.contains(e.relatedTarget)&&e.currentTarget.matches(":popover-open"))e.currentTarget.hidePopover()}}>
       {open&&<OptionList label={label} value={value} options={options} close={close}
         choose={v=>{close();choose(v)}}/>}
+      {open&&action&&<button className="select-action" type="button" onClick={()=>{close();action.open()}}>
+        {action.label}
+      </button>}
     </div>
   </div>
 }

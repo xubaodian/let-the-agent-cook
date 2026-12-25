@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react"
-import {ChartNoAxesColumn,RotateCw} from "lucide-react"
+import {ArrowUpRight,ChartNoAxesColumn,RotateCw} from "lucide-react"
 import {api,type Log} from "./api"
 import "./usage.css"
 
@@ -74,7 +74,7 @@ export function RunUsage({logs}:{logs:Log[]}){
 }
 
 const ranges=["今天","近 7 天","当前会话","全部"] as const
-export function Usage({session}:{session:string}){
+export function Usage({session,managePlan}:{session:string;managePlan?:()=>void}){
   const [range,pick]=useState<typeof ranges[number]>("今天")
   const [rows,set]=useState<Row[]>()
   const [revision,refresh]=useState(0)
@@ -102,6 +102,7 @@ export function Usage({session}:{session:string}){
       disabled={name==="当前会话"&&!session} onClick={()=>pick(name)}>{name}</button>)}
       <button title="刷新用量" onClick={()=>refresh(v=>v+1)}><RotateCw/></button>
     </div>
+    {managePlan&&<button className="manage-plan" onClick={managePlan}>管理 ChatGPT 套餐用量 <ArrowUpRight/></button>}
     {error?<p role="alert">{error}</p>:!rows?<small>正在读取用量…</small>:!rows.length?<p>这个范围内还没有可用的调用记录。</p>:<>
       {!!text.length&&<Stats rows={text}/>}
       <ImageUsage rows={rows}/>

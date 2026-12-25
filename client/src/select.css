@@ -23,3 +23,4 @@
 .option-list button{width:100%;text-align:left;justify-content:space-between;font-size:13px;overflow-wrap:anywhere}
 .option-list button[aria-selected=true]{color:var(--accent);font-weight:600}
 .option-list small{display:block;padding:10px}
+.select-popover .select-action{width:100%;border-top:1px solid var(--line);border-radius:0;padding:10px 14px;font-size:13px;color:var(--accent)}

@@ -36,7 +36,7 @@ async function workspace(page:Page,desktop=false,models=catalog){
       if(path==="projects")return route.fulfill({json:{id:"p"}})
     }
     const responses:Record<string,unknown>={
-      models,capabilities:{image_opt_out:true,memory:true,projects:true,workflows:true,extensions:true,workspace:true,sandbox:"native"},
+      models,capabilities:{image_opt_out:true,planning:true,memory:true,projects:true,workflows:true,extensions:true,workspace:true,sandbox:"native"},
       projects:[{id:"p",name:"销售分析",archived:0,instructions:""}],
       "projects/p/home":{tasks:[],goals:[],inputs:[],deliveries:[],config:{model:"",paths:[],file_ids:[]},schedules:[]},
       extensions:data,"skills/versions":{},memory
@@ -80,8 +80,12 @@ test("first launch saves both model lists, then guides the user to an editable t
   await button(page,"对话模型").click()
   await page.getByLabel("搜索对话模型").fill("BETA")
   await page.getByLabel("搜索对话模型").press("Enter")
+  await expect(button(page,"图像模型")).toHaveCount(0)
+  await button(page,"对话模型").click()
+  await button(page,"本次任务设置").click()
   await button(page,"图像模型").press("ArrowDown")
   await page.getByRole("option",{name:"art/image"}).click()
+  await page.getByTitle("关闭",{exact:true}).click()
   expect(writes).toHaveLength(0)
   await shot(page,"composer")
   await button(page,"发送").click()
@@ -290,7 +294,10 @@ test("model setup keeps drafts and billing paths separate and shows plan usage",
   await shot(page,"plan-no-images")
   await page.getByLabel("进入后开启新手引导").uncheck()
   await button(page,"进入工作台").click()
-  await button(page,"ChatGPT 套餐 · 管理用量").first().click()
+  await expect(page.locator(".controls")).not.toContainText("套餐")
+  await button(page,"查看用量").click()
+  await button(page,"管理 ChatGPT 套餐用量").click()
+  await page.getByTitle("关闭",{exact:true}).click()
   const saved=await page.evaluate(()=>sessionStorage.getItem("saved-provider")!)
   expect(JSON.parse(saved)).toMatchObject({account:"one",provider:"chatgpt",chat:"alpha/chat"})
   expect(saved).not.toContain("draft")
@@ -332,10 +339,14 @@ test("OpenAI project images use the draft project key and can be disabled at sen
   await page.getByRole("option",{name:model}).click()
   await page.getByLabel("进入后开启新手引导").uncheck()
   await button(page,"进入工作台").click()
+  await expect(button(page,"图像模型")).toHaveCount(0)
+  await button(page,"对话模型").click()
+  await button(page,"本次任务设置").click()
   await expect(button(page,"图像模型")).toContainText(model)
   expect(await page.evaluate(()=>sessionStorage.getItem("chosen-image"))).toBe(model)
   await button(page,"图像模型").click()
   await page.getByRole("option",{name:"不使用图像模型"}).click()
+  await page.getByTitle("关闭",{exact:true}).click()
   await page.locator(".input textarea").fill("只写文案")
   await button(page,"发送").click()
   await expect.poll(()=>writes.find(w=>w.path==="runs")?.body).toMatchObject({disable_image:true,image_model:null})
@@ -364,4 +375,40 @@ test("usage weights cache reads by measured inputs and indicates missing reports
   await page.setViewportSize({width:390,height:800})
   await expect(metrics).toHaveCount(4)
   expect(await page.locator("dialog").evaluate(d=>d.scrollWidth<=d.clientWidth)).toBeTruthy()
+})
+
+
+test("compact composer stays on one line and sidebar shortcuts remain usable",async({page})=>{
+  await page.addInitScript(()=>{
+    window.cook={onLost:()=>()=>{},call:async input=>{
+      const {action}=input as Record<string,string>
+      if(action==="models")return {chats:["gpt-test"],modelLabels:{"gpt-test":"GPT-6.3-Astra"}}
+      return {provider:"chatgpt",runtime:"开发环境",office:true,sources:{chatgpt:"Fixture"},chat:"gpt-test",
+        chats:["gpt-test"],chatEfforts:{"gpt-test":"xhigh"},images:[],image:"",turns:300}
+    }}
+  })
+  await workspace(page,true,{chat:{default:"gpt-test",available:["gpt-test"]},image:catalog.image})
+  const actions=page.locator("nav .nav-actions")
+  await expect(actions.locator("button")).toHaveCount(3)
+  await expect(button(page,"对话模型")).toContainText("GPT-6.3-Astra")
+  await expect(page.locator("nav > button")).toHaveText(["新会话","定时任务","插件","个人助理","工作流"])
+  await expect(page.locator(".controls")).not.toContainText(/扩展|管理用量|ChatGPT 套餐/)
+  await expect(page.locator(".controls [aria-label=图像模型]")).toHaveCount(0)
+  await expect(page.locator(".nav-top")).toBeVisible()
+  expect(await page.locator(".nav-top").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy()
+  await button(page,"收件箱").click()
+  await expect(page.getByRole("dialog",{name:"收件箱"})).toBeVisible()
+  await page.getByTitle("关闭",{exact:true}).click()
+  for(const width of [1280,960,780,390,320]){
+    if(width===390)await page.getByTitle("切换侧栏").click()
+    await page.setViewportSize({width,height:720})
+    const bar=page.locator(".input .controls")
+    await expect(bar).toBeVisible()
+    expect(await bar.evaluate(el=>{
+      const boxes=Array.from(el.children,n=>n.getBoundingClientRect())
+      const centers=boxes.map(b=>b.y+b.height/2)
+      return el.scrollWidth<=el.clientWidth+1&&Math.max(...centers)-Math.min(...centers)<2
+    })).toBeTruthy()
+    if(width===1280||width===390)await shot(page,"compact-"+width)
+  }
 })
