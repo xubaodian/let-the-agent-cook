@@ -70,5 +70,8 @@ export function timeline(history:Log[]){
   }
   // The last text-only turn belongs to the answer, not to progress.
   const last=row&&!row.tools.length&&!row.retry?rows.pop():undefined
-  return {rows,answer:last?.text,current:row?.turn,submitted,count:calls.size}
+  const rounds=rows.reduce((n,entry)=>entry.user?n:n+1,0)
+  let failed=0
+  for(const tool of calls.values())if(tool.state==="failed")failed++
+  return {rows,answer:last?.text,current:row?.turn,submitted,count:calls.size,rounds,failed}
 }

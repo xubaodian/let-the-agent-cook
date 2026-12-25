@@ -1,8 +1,8 @@
 import {effortLabels} from "./Reasoning"
 import {RunUsage} from "./Usage"
 import {Plan} from "./Plan"
-import {memo, useEffect, useMemo, useRef, useState} from "react"
-import {Check, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
+import {memo, useEffect, useId, useMemo, useRef, useState} from "react"
+import {Check, ChevronRight, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
 import {type Log, type Run, type Asset, active, stream} from "./api"
 import {Message} from "./Preview"
 import {PublicationCard,type Receipt} from "./Publish"
@@ -11,7 +11,7 @@ import {append, timeline, type Tool} from "./timeline"
 
 const Progress=memo(Message)
 const labels:Record<string,string>={
-  team:"规划与协作",memory:"查阅与整理记忆",web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
+  read_connector:"读取已连接应用",team:"规划与协作",memory:"查阅与整理记忆",web_search:"搜索网页",web_fetch:"读取网页",read_file:"读取文件",write_file:"写入文件",
   copy_file:"复制文件",delegate:"分配子任务",ls:"查看目录",search_files:"搜索文件",run_command:"运行命令",
   generate_image:"生成图片",playwright:"浏览页面",publish_artifact:"准备发布包",request_publication:"准备发布确认",submit_results:"提交成果",install_dependencies:"安装依赖"
 }
@@ -38,11 +38,15 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
   run:Run; assets:Asset[]; open:(a:Asset)=>void; finish:()=>void; signalState:(s:string)=>void
 }) {
   const [logs,set]=useState<Log[]>([])
+  const traceId=useId()
+  const [traceOpen,toggleTrace]=useState<boolean>()
   const [lost,show]=useState("")
   const [receipt,record]=useState<Receipt>()
   const loaded=useRef(false)
   const busy=active(run)
   const cli=run.origin==="cli"
+  // Follow status until the reader makes an explicit choice for this run.
+  const expanded=traceOpen??(busy||run.status==="failed")
   useEffect(()=>{
     if(cli||loaded.current)return
     const stop=new AbortController()
@@ -60,27 +64,35 @@ export function Turn({run,assets,open,finish,signalState,autoReview}:{
     })
     return ()=>stop.abort()
   },[run.run_id,busy,cli])
-  const {rows,answer,current,submitted,count}=useMemo(()=>timeline(logs),[logs])
+  const {rows,answer,current,submitted,count,rounds,failed}=useMemo(()=>timeline(logs),[logs])
   const text=busy?(submitted?"":answer):assets.length?"":run.text
+  const summary=<>
+    {busy?<LoaderCircle className="spin"/>:<Terminal/>}
+    <span>{cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!logs.length?"等待运行":"正在处理"):"执行记录"}
+      {busy&&current?" · 第 "+current+" 轮":rounds>1?" · "+rounds+" 轮":""}
+      {!!count&&" · "+count+" 次工具调用"}</span>
+    {failed>0&&<span className="trace-failure">{failed} 次失败</span>}
+    <small>{run.model}{run.reasoning_effort&&" · "+effortLabels[run.reasoning_effort]}</small>
+  </>
   return <article>
     <div className="question">{run.task}</div>
-    <div className="trace">
-      {busy?<LoaderCircle className="spin"/>:<Terminal/>}
-      {cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!logs.length?"等待运行":"正在处理"):"执行记录"}
-      {busy&&current&&" · 第 "+current+" 轮"}
-      {!!count&&" · "+count+" 次工具调用"}<small>{run.model}{run.reasoning_effort&&" · "+effortLabels[run.reasoning_effort]}</small>
-    </div>
+    {rounds>0?<button type="button" className="trace trace-toggle"
+      aria-controls={traceId} aria-expanded={expanded} title={expanded?"收起执行记录":"展开执行记录"}
+      onClick={()=>toggleTrace(!expanded)}>{summary}<ChevronRight className="trace-arrow"/></button>:
+      <div className="trace">{summary}</div>}
     {run.planning&&<Plan logs={logs} id={run.run_id} busy={busy}/>}
     {lost&&<p aria-live="polite">{lost}</p>}
-    {rows.map(row=>row.user?<div key={row.seq} className="question">{row.text}</div>:
-      <section key={row.seq} className="step">
-        {row.turn&&<small title={row.tokens?"输入 "+row.tokens.toLocaleString()+" tokens":undefined}>第 {row.turn} 轮</small>}
-        <div>
-          {row.text&&!row.retry&&<Progress text={row.text}/>}
-          {row.retry&&<small>交付文件需要重新确认</small>}
-          {!!row.tools.length&&<Tools tools={row.tools} busy={busy}/>}
-        </div>
-      </section>)}
+    <div id={traceId} className={expanded&&!busy?"trace-history":undefined}>
+        {rows.map(row=>row.user?<div key={row.seq} className="question">{row.text}</div>:
+        expanded&&<section key={row.seq} className="step">
+          {row.turn&&<small title={row.tokens?"输入 "+row.tokens.toLocaleString()+" tokens":undefined}>第 {row.turn} 轮</small>}
+          <div>
+            {row.text&&!row.retry&&<Progress text={row.text}/>}
+            {row.retry&&<small>交付文件需要重新确认</small>}
+            {!!row.tools.length&&<Tools tools={row.tools} busy={busy}/>}
+          </div>
+        </section>)}
+    </div>
     {text&&<Message text={text}/>}
     <RunUsage logs={logs}/>
     {run.error&&<p role="alert">{run.error}</p>}

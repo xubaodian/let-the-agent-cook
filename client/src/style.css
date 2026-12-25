@@ -84,10 +84,23 @@ main:has(.intro) .composer{margin-bottom:clamp(0px,30vh - 80px,245px)}
 .mentions{position:absolute;bottom:100%;background:white;max-height:200px;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 20px #14262012}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chips button{border:1px solid var(--line);font-size:13px;max-width:100%;overflow-wrap:anywhere}
-article{padding:8px 0 28px;overflow-wrap:anywhere}
+article{padding:8px 0 28px;overflow-wrap:anywhere;container-type:inline-size}
 .question{padding:12px 17px;line-height:1.65;white-space:pre-wrap;width:fit-content;max-width:83%;margin:10px 0 15px auto;background:var(--paper);border-radius:17px 17px 4px 17px}
-.trace{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 12px}
-.trace small{opacity:.9;margin-left:4px}
+.trace{display:flex;align-items:center;gap:7px;margin:16px 0 12px;min-width:0;max-width:100%;line-height:1.5}
+.trace small{opacity:.9;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trace-toggle{padding:5px 6px;text-align:left;margin:11px 0 7px}
+.trace-toggle>span{flex:none}
+.trace-arrow{width:14px;height:14px;transition:transform .15s}
+.trace-toggle[aria-expanded=true] .trace-arrow{transform:rotate(90deg)}
+.trace-toggle:hover{color:var(--accent)}
+.trace-failure{color:var(--danger)}
+.trace-history{max-height:min(46dvh,420px);overflow:auto;scrollbar-width:thin}
+.trace-history:empty{display:none}
+@container (max-width:410px){
+  .trace-toggle{gap:4px;padding-inline:0}
+  .trace-toggle>span:first-of-type{flex:0 1 auto;min-width:0}
+  .trace-toggle small{display:none}
+}
 .spin{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 .step{display:flex;gap:14px;align-items:baseline;padding:6px 0;line-height:1.65}
 .step>small{min-width:54px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}

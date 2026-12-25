@@ -73,6 +73,12 @@ test("create session, reconnect to service and reference submitted content", asy
   await page.locator(".input textarea").fill("写一份摘要")
   await page.getByLabel("发送").click()
   await expect(page.locator(".delivery")).toHaveCount(2)
+  const trace=page.getByRole("button",{name:/执行记录.*2 次工具调用/})
+  await expect(trace).toHaveAttribute("aria-expanded","false")
+  await expect(trace).toContainText("1 次失败")
+  await expect(page.getByText("请加上数据来源")).toBeVisible()
+  await expect(page.locator("article .step")).toHaveCount(0)
+  await trace.click()
   await expect(page.locator("article .step")).toHaveCount(2)
   await expect(page.locator("article")).toContainText("查找资料搜索网页 · 失败请加上数据来源第 2 轮整理来源提交成果")
   await expect(page.locator("article")).not.toContainText(/已交付|冗长总结|artifacts|private-id/)
@@ -131,6 +137,50 @@ test("desktop model menus search independently and recover without erasing a sel
   await expect(page.locator("#image-id")).toHaveValue("custom/manual")
 })
 
+test("collapse active calls independently while errors and final answers stay visible",async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname.slice(4)
+    if(path.endsWith("/events")){
+      const failed=path==="runs/bad/events", plain=path==="runs/plain/events"
+      const events=plain?[{type:"message.delta",data:{text:"已收到",turn:1}}]:[
+        {type:"model.started",data:{turn:1}},
+        {type:"tool.started",data:{name:"read_connector",tool_call_id:"1"}},
+        {type:"tool.finished",data:{name:"read_connector",tool_call_id:"1",is_error:failed}},
+        ...(failed?[]:[{type:"model.started",data:{turn:2}},
+          {type:"tool.started",data:{name:"read_file",tool_call_id:"2"}}])
+      ]
+      return route.fulfill({contentType:"text/event-stream",
+        body:events.map((e,i)=>"data: "+JSON.stringify({...e,seq:i+1})+"\n\n").join("")})
+    }
+    const data:Record<string,unknown>={
+      models:{chat:{default:"test",available:["test"]},image:{available:[]}},capabilities:{workspace:true},
+      sessions:[{id:"s",name:"项目问答",project_id:null}],
+      "sessions/s":[
+        {run_id:"plain",model:"test",task:"你好",status:"succeeded",text:"已收到",artifacts:[]},
+        {run_id:"bad",model:"test",task:"查询日历",status:"failed",error:"需要重新授权",artifacts:[]},
+        {run_id:"live",model:"test",task:"整理周报",status:"running",artifacts:[]}
+      ]
+    }
+    return route.fulfill({json:data[path]??[]})
+  })
+  await page.goto("/")
+  await page.getByText("项目问答").click()
+  const live=page.getByRole("button",{name:/正在处理.*第 2 轮.*2 次工具调用/})
+  const failed=page.getByRole("button",{name:/执行记录.*1 次失败/})
+  await expect(live).toHaveAttribute("aria-expanded","true")
+  await expect(failed).toHaveAttribute("aria-expanded","true")
+  await expect(page.locator("article").first().getByRole("button",{name:/执行记录/})).toHaveCount(0)
+  await live.click()
+  await expect(live).toHaveAttribute("aria-expanded","false")
+  await expect(page.locator(".step")).toHaveCount(1)
+  await expect(page.locator(".step")).toContainText("读取已连接应用 · 失败")
+  await failed.click()
+  await expect(page.locator(".step")).toHaveCount(0)
+  await expect(page.getByText("需要重新授权")).toBeVisible()
+  await expect(page.getByText("已收到",{exact:true})).toBeVisible()
+})
+
 test("a completed conversation replays all turns and keeps its text-only answer once",async({page})=>{
   await page.addInitScript(()=>sessionStorage.setItem("cook.token","demo"))
   await page.route("**/v1/**",route=>{
@@ -154,10 +204,20 @@ test("a completed conversation replays all turns and keeps its text-only answer 
   })
   await page.goto("/")
   await page.getByText("历史会话").click()
+  const trace=page.getByRole("button",{name:/执行记录.*91 轮.*91 次工具调用/})
+  await expect(trace).toHaveAttribute("aria-expanded","false")
+  await expect(page.locator(".step")).toHaveCount(0)
+  await expect(page.getByText("正常回答",{exact:true})).toBeVisible()
+  await page.screenshot({path:"test-results/views/trace-closed.png"})
+  await trace.press("Enter")
+  await expect(trace).toHaveAttribute("aria-expanded","true")
   await expect(page.locator(".step")).toHaveCount(91)
   await expect(page.locator(".step").first()).toBeVisible()
   await expect(page.locator(".step").last()).toContainText("第 91 轮")
-  await expect(page.locator("article details")).toHaveCount(0)
+  await page.screenshot({path:"test-results/views/trace-open.png"})
+  await trace.press("Space")
+  await expect(trace).toHaveAttribute("aria-expanded","false")
+  await expect(page.locator(".step")).toHaveCount(0)
   await expect(page.getByText("正常回答",{exact:true})).toHaveCount(1)
 })
 
