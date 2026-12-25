@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from typing import Annotated
 
 from agent_cook.local_files import LocalTree, PortablePaths
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget
 from agent_cook.state.local import LocalSession
 from agent_cook.state.session import Checkpoint, Message, Session
 from agent_cook.tools.spec import ToolCall
@@ -150,9 +150,11 @@ def restore(store, job, control):
                 parts = item["path"].split("/", 2)
                 if len(parts) == 3 and parts[0] == run["id"] + "-artifacts":
                     sources[parts[2]] = (None, item["path"])
-    size = sum(map(len, files.values()))
+    budget = TransferBudget()
     paths = PortablePaths()
-    for name in files:
+    for name, data in files.items():
+        if not budget.accept(name, len(data)):
+            raise ValueError("The attachments exceed the workspace transfer limit.")
         paths.add(name)
     skipped = []
     for name, (key, path) in reversed(sources.items()):
@@ -162,16 +164,15 @@ def restore(store, job, control):
             paths.add(name)
             if path:
                 with LocalTree(store.artifacts).open_file(path) as f:
-                    content = f.read(MAX_FILE_BYTES + 1)
+                    content = f.read(budget.available(name) + 1)
             else:
                 content = store.input_files((key,))[name]
         except (OSError, ValueError):
             skipped.append(name)
             continue
-        if len(content) > MAX_FILE_BYTES or size + len(content) > MAX_TRANSFER_BYTES:
+        if not budget.accept(name, len(content)):
             skipped.append(name)
             continue
-        size += len(content)
         files[name] = content
     if (skipped and control.workflow_file is not None) or any(name.startswith("goal-results/") for name in skipped):
         raise ValueError("Could not load prerequisite deliverables.")

@@ -15,7 +15,7 @@ from agent_cook.publishing.bundle import Bundle, SLUG, image_type
 from agent_cook.publishing.prepare import prepare
 from agent_cook.publishing.service import Publisher, Target
 from agent_cook.sandbox.interface import SandboxError
-from agent_cook.sandbox.limits import MAX_FILE_BYTES
+from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_SITE_ARCHIVE
 from agent_cook.server.desktop_connections import credential
 from agent_cook.server.publish_connections import Connections
 from agent_cook.server.publication_reviews import Reviews
@@ -121,8 +121,9 @@ def mount(app, store, artifact_file, preview_factory, desktop, *, transport=None
         original = False
         if not existing:
             path, _ = artifact_file(body.run, chat.get("artifact", body.artifact))
-            if path.stat().st_size > MAX_FILE_BYTES:
-                raise HTTPException(413, "单个文件不能超过 16 MiB。")
+            limit = MAX_SITE_ARCHIVE if path.name.endswith(".publish.zip") else MAX_FILE_BYTES
+            if path.stat().st_size > limit:
+                raise HTTPException(413, f"文件不能超过 {limit // 1024**2} MiB。")
         omitted_original = False
         try:
             if existing:

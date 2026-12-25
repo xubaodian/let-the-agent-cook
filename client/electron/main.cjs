@@ -3,13 +3,14 @@ const path=require("node:path")
 const {pathToFileURL}=require("node:url")
 const background=require("./background.cjs")
 const runtime=require("./runtime.cjs")
+const preview=require("./preview.cjs")
 const remote=require("./remote.cjs")
 const page="cook://desktop/"
 const dist=path.resolve(__dirname,"../dist")
 let win,updater,update={state:"idle"}
 protocol.registerSchemesAsPrivileged([{scheme:"cook",privileges:{
   standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true
-}}])
+}},{scheme:preview.scheme,privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true}}])
 function setUpdate(state,message=""){update={state,message}}
 function configureUpdates(){
   if(!app.isPackaged)return
@@ -81,6 +82,8 @@ async function command(event,input){
     }
     case "manageUsage":return shell.openExternal("https://chatgpt.com/settings/usage")
     case "openaiKeys":return shell.openExternal("https://platform.openai.com/api-keys")
+    case "blenderSite":return shell.openExternal("https://www.blender.org/download/")
+    case "webPreview":return preview.openPreview(runtime.local(),input,win)
     case "officeSite":return shell.openExternal("https://www.libreoffice.org/download/")
     case "updates":return update
     case "check":

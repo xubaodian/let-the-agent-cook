@@ -32,7 +32,7 @@ from agent_cook.sandbox.docker import DEFAULT_DOCKER_IMAGE, DockerSandboxFactory
 from agent_cook.sandbox.docker_setup import DockerSetupError, prepare_docker, source_workspace
 from agent_cook.sandbox.e2b import E2BSandboxFactory
 from agent_cook.sandbox.interface import SandboxError, SandboxFactory
-from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget
 from agent_cook.sandbox.native.factory import NativeSandboxFactory
 from agent_cook.sandbox.native.runtime import prepare_runtime
 from agent_cook.model.chatgpt_auth import Accounts, ChatGPTSession
@@ -65,11 +65,10 @@ def _chat_model(args: argparse.Namespace, catalog: ModelCatalog, requested: str 
 
 def _stage(files: dict[str, bytes]) -> None:
     index = PortablePaths()
-    remaining = MAX_TRANSFER_BYTES
+    budget = TransferBudget()
     for path, data in files.items():
         index.add(portable_path(path))
-        remaining -= len(data)
-        if remaining < 0:
+        if not budget.accept(path, len(data)):
             raise ValueError(f"Workspace file '{path}' exceeds the session's batch transfer limit.")
 
 

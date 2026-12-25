@@ -119,6 +119,6 @@ class SkillTest(unittest.TestCase):
         })
         with self.assertRaisesRegex(SandboxError, "conflicts"):
             catalog.workspace_files({"example": b"already here"})
-        with patch("agent_cook.extensions.files.MAX_TRANSFER_BYTES", len(self.entry.read_bytes())):
+        with patch("agent_cook.sandbox.limits.MAX_TRANSFER_BYTES", len(self.entry.read_bytes())):
             with self.assertRaisesRegex(SandboxError, "limit"):
                 catalog.workspace_files({"input.txt": b"original"})

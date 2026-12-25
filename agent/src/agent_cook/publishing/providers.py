@@ -21,6 +21,27 @@ async def request(client, method, url, token, *, missing=False, **kwargs):
     return response.json()
 
 
+def asset_mime(path: str) -> str:
+    # Avoid OS-specific registry mappings for executable browser assets.
+    suffix = path.rsplit(".", 1)[-1].lower()
+    return {"js": "text/javascript", "mjs": "text/javascript", "html": "text/html",
+            "css": "text/css", "wasm": "application/wasm", "glb": "model/gltf-binary",
+            "gltf": "model/gltf+json", "ktx2": "image/ktx2", "json": "application/json",
+            "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}.get(
+                suffix) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+
+def asset_key(path: str, data: bytes) -> str:
+    # Keep previous revisions' keys without retaining a second copy of the entire site.
+    digest = sha256()
+    view = memoryview(data)
+    block = 3 * 256 * 1024
+    for offset in range(0, len(data), block):
+        digest.update(base64.b64encode(view[offset:offset + block]))
+    digest.update(path.rsplit(".", 1)[-1].encode())
+    return digest.hexdigest()[:32]
+
+
 async def deploy(client: httpx.AsyncClient, account: str, token: str, name: str, files: dict[str, bytes]):
     root = f"https://api.cloudflare.com/client/v4/accounts/{account}/workers"
     script = "/scripts/" + name
@@ -36,20 +57,21 @@ async def deploy(client: httpx.AsyncClient, account: str, token: str, name: str,
         raise ValueError("请先在 Cloudflare Workers 控制台注册 workers.dev 子域。")
     manifest, parts = {}, {}
     for path, data in files.items():
-        encoded = base64.b64encode(data)
-        key = sha256(encoded + path.rsplit(".", 1)[-1].encode()).hexdigest()[:32]
+        key = await asyncio.to_thread(asset_key, path, data)
         manifest["/" + path] = {"hash": key, "size": len(data)}
-        # The Windows registry can associate browser assets with non-web MIME types.
-        mime = {"js": "text/javascript", "mjs": "text/javascript", "html": "text/html",
-                "css": "text/css", "wasm": "application/wasm", "pptx":
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation"}.get(
-                    path.rsplit(".", 1)[-1].lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
-        parts[key] = (key, encoded, mime)
+        parts[key] = (data, asset_mime(path))
     session = await cloud("POST", script + "/assets-upload-session", json={"manifest": manifest})
     completion = session["jwt"]
     for bucket in session["buckets"]:
-        uploaded = await cloud("POST", "/assets/upload?base64=true", session["jwt"],
-                               files={key: parts[key] for key in bucket})
+        # Respect provider-assigned buckets, including deduplication of unchanged assets.
+        batch = {}
+        for key in bucket:
+            if key not in parts:
+                raise ValueError("Cloudflare 请求了清单外的资源。")
+            data, mime = parts[key]
+            batch[key] = (key, await asyncio.to_thread(base64.b64encode, data), mime)
+        uploaded = await cloud("POST", "/assets/upload?base64=true", session["jwt"], files=batch)
+        batch.clear()
         completion = uploaded.get("jwt")
     if not completion:
         raise ValueError("Cloudflare 静态资源上传未完成。")

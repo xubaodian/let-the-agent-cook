@@ -51,7 +51,7 @@
 3. 本地脚本通过系统沙箱执行。Linux 源码用户需安装 Bubblewrap，例如在 Ubuntu 运行 `sudo apt install bubblewrap`。用 `agent-cook doctor --runtime` 可验证 Python、Node.js、npm、Chromium 和 LibreOffice。
 4. 成功后，终端会显示结果目录的绝对路径。输入 `/open` 可在文件管理器打开。
 
-附加目录时保留目录名和文件层级，原件保留在宿主机。每个文件最多 16 MiB，一批输入最多 32 MiB。导入跳过目录内的符号链接与 Windows 联接。路径冲突会提示具体文件或文件夹。成功后 `<run_id>-results/` 包含通过最终校验的产物。提交批次与记录在同一层，供回放与续接使用。
+附加目录时保留目录名和文件层级，原件保留在宿主机。普通文件每个最多 16 MiB，场景资源每个最多 25 MiB，合计最多 32 MiB。另有 128 MiB 的网页作品包额度。[3D 环境与文件上限](workspace-tools.md#可选的-blender-环境)导入跳过目录内的符号链接与 Windows 联接。路径冲突会提示具体文件或文件夹。成功后 `<run_id>-results/` 包含通过最终校验的产物。提交批次与记录在同一层，供回放与续接使用。
 
 终端里也可用 `agent-cook exec --input "资料 样例" "根据销售表生成简报"`。CLI 默认用原生沙箱处理文件，支持无附件的生成任务。输入 `agent-cook doctor` 检查本机隔离是否可用。交互模式可以直接对话，按 `Ctrl+C` 可取消当前任务。
 

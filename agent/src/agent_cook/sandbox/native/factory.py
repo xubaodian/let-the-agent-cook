@@ -15,8 +15,9 @@ from agent_cook.sandbox.dependencies import (
     publish_packages, python_install_args,
 )
 from agent_cook.sandbox.interface import CommandResult, SandboxError
-from agent_cook.sandbox.limits import MAX_COMMAND_SECONDS, MAX_FILE_BYTES
+from agent_cook.sandbox.limits import MAX_COMMAND_SECONDS, file_limit
 from agent_cook.sandbox.native.executor import environment, execute
+from agent_cook.sandbox.native.blender import blender_args, blender_runtime
 from agent_cook.sandbox.native.office import office_executable
 from agent_cook.sandbox.native.runtime import (
     chromium_runtime, node_runtime, npm_cli, python_runtime, run_installer, uv_executable,
@@ -45,7 +46,7 @@ class NativeSandbox:
         self._node: Path | None = None
 
     async def put_file(self, path: str, content: bytes, *, overwrite: bool = False) -> None:
-        if len(content) > MAX_FILE_BYTES:
+        if len(content) > file_limit(path):
             raise SandboxError("The input file exceeds the per-file transfer limit.")
         async with self._lock:
             try:
@@ -56,7 +57,7 @@ class NativeSandbox:
     async def get_file(self, path: str) -> bytes:
         async with self._lock:
             try:
-                return self.workspace.read_bytes(path)
+                return self.workspace.read_bytes(path, file_limit(path))
             except (OSError, ValueError) as error:
                 raise SandboxError(str(error)[:400]) from error
 
@@ -71,6 +72,8 @@ class NativeSandbox:
                 self._node = await asyncio.to_thread(node_runtime)
             prefix = self._node.parent if sys.platform == "win32" else self._node.parent.parent
             return self._node, (prefix,)
+        if binary in ("blender", "blender.exe"):
+            return blender_runtime()
         if binary in _OFFICE_COMMANDS:
             office = office_executable()
             if office is None:
@@ -101,7 +104,7 @@ class NativeSandbox:
             if executable.is_file() and executable.resolve().is_relative_to(self.workspace.root):
                 return executable, ()
         raise SandboxError(
-            "Use python, node, a platform system command, or a workspace program prefixed with './'."
+            "Use python, node, blender, a platform system command, or a workspace program prefixed with './'."
         )
 
     async def _execute(
@@ -122,6 +125,8 @@ class NativeSandbox:
             env["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main"
         program = argv[0].lower() if sys.platform == "win32" else argv[0]
         office_scratch = None
+        if program in ("blender", "blender.exe"):
+            argv = [program, *blender_args(argv[1:], self.workspace, directory, self.scratch, env)]
         if program in _OFFICE_COMMANDS:
             # Give the renderer a workspace profile distinct from the user's desktop session.
             prefix.append(f"-env:UserInstallation={(self.scratch / 'libreoffice').as_uri()}")

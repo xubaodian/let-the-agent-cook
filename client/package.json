@@ -14,7 +14,7 @@
     "desktop": "electron .",
     "local": "npm run build && electron . --local",
     "pack": "electron-builder --publish never",
-    "test": "node --test test/google-setup.cjs && playwright test"
+    "test": "node --test test/google-setup.cjs test/preview.cjs && playwright test"
   },
   "dependencies": {
     "electron-updater": "^6.6.2",

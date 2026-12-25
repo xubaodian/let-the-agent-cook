@@ -15,6 +15,20 @@ const service=createServer((req,res)=>{
   requests.push([req.url,req.headers.authorization])
   res.setHeader("content-type","application/json")
   if(req.headers.authorization!=="Bearer fixture-remote"){res.writeHead(401);return res.end("{}")}
+  if(req.url==="/v1/runs/site/artifacts/asset/web-preview"){
+    const form=new FormData()
+    form.append("index.html",new Blob(['<button>Start</button><script type="module" src="main.js"></script>'],{type:"text/html"}),"asset")
+    form.append("main.js",new Blob([`
+      const button=document.querySelector('button')
+      button.onclick=async()=>{button.textContent=await (await fetch('./scene.glb')).text()}
+      button.textContent='Ready'
+    `],{type:"text/javascript"}),"asset")
+    form.append("scene.glb",new Blob(["glTF"],{type:"model/gltf-binary"}),"asset")
+    const response=new Response(form)
+    res.setHeader("content-type",response.headers.get("content-type"))
+    response.arrayBuffer().then(buf=>res.end(Buffer.from(buf)))
+    return
+  }
   const payload={
     "/v1/models":{chat:{default:"fixture/remote",available:["fixture/remote"]},image:{default:null,available:[]}},
     "/v1/capabilities":{workspace:false},
@@ -40,6 +54,23 @@ try {
   await page.getByText("进入工作台").click()
   await page.getByText("跳过引导，返回工作台").click({timeout:30000})
   await page.getByRole("button",{name:"新会话",exact:true}).waitFor({timeout:30000})
+  // Exercise the real isolated window with a local, authenticated multipart response.
+  const preview=desktop.waitForEvent("window")
+  await desktop.evaluate(async({app,BrowserWindow},url)=>{
+    const load=process.getBuiltinModule("node:module").createRequire(app.getAppPath()+"/package.json")
+    await load("./electron/preview.cjs").openPreview({url,token:"fixture-remote"},
+      {run:"site",artifact:"asset"},BrowserWindow.getAllWindows()[0])
+  },"http://127.0.0.1:"+service.address().port)
+  const scene=await preview
+  await scene.getByRole("button",{name:"Ready"}).click()
+  await expect(scene.getByText("glTF",{exact:true})).toBeVisible()
+  expect(await scene.evaluate(()=>[typeof window.cook,typeof window.require,typeof window.process])).toEqual(
+    ["undefined","undefined","undefined"])
+  expect(await scene.evaluate(()=>fetch("cook://desktop/v1/models").then(()=>false,()=>true))).toBe(true)
+  expect(await scene.evaluate(url=>fetch(url).then(()=>false,()=>true),
+    "http://127.0.0.1:"+service.address().port+"/untrusted")).toBe(true)
+  expect(requests.some(([url])=>url==="/untrusted")).toBe(false)
+  await scene.close()
   const stored=await readFile(path.join(config,"agent-cook.json"),"utf8")
   expect(stored).not.toContain("fixture-only")
   expect(JSON.parse(stored).models.chat).toEqual({default:"fixture/chat",available:["fixture/chat","fixture/other"]})

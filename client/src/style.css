@@ -232,3 +232,7 @@ nav .navigation{min-height:90px;flex:1 0 90px}
 .label .show-archives{margin-left:auto;padding:3px 6px}
 .label .show-archives+button{margin-left:0}
 .nav-bottom button:only-child{color:var(--ink);font-size:14px;gap:9px}
+
+.site-draft{margin:auto;max-width:340px;padding:28px;display:grid;justify-items:center;gap:14px;text-align:center}
+.site-draft p{font-size:13px;line-height:1.7;margin:0;color:var(--muted)}
+.preview .tabs{flex-wrap:wrap}

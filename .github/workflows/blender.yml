@@ -1,0 +1,45 @@
+name: Blender sandbox
+on:
+  pull_request:
+    paths:
+      - 'agent/src/agent_cook/sandbox/native/**'
+      - 'agent/src/agent_cook/data/skills/web-3d/**'
+      - 'agent/tests/test_web_3d.py'
+      - '.github/workflows/blender.yml'
+permissions:
+  contents: read
+
+jobs:
+  export:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - name: Install Blender and native isolation on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender python3-numpy bubblewrap apparmor-profiles
+          if ! /usr/bin/bwrap --unshare-user --unshare-net --disable-userns --ro-bind / / /usr/bin/true; then
+            sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          fi
+      - name: Install Blender in Applications
+        if: runner.os == 'macOS'
+        run: brew install --cask blender
+      - name: Exercise the desktop probe and the bundled scene inside the native sandbox
+        env:
+          AGENT_COOK_TEST_NATIVE: '1'
+        run: |
+          uv sync --project . --locked --extra server
+          uv run --project . --no-sync python -c 'from agent_cook.sandbox.native.blender import blender_runtime; print(blender_runtime()[0])'
+          uv run --project . --no-sync python -m unittest discover -s tests -p test_web_3d.py -k test_real_isolated_blender -v

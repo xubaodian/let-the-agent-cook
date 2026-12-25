@@ -2,7 +2,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from agent_cook.local_files import LocalTree, PortablePaths, portable_path
 from agent_cook.sandbox.interface import SandboxError
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_SCAN_ENTRIES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import MAX_SCAN_ENTRIES, TransferBudget
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,11 +16,10 @@ class FileTree:
 def collect_workspace_files(inputs: Mapping[str, bytes], trees: Iterable[FileTree]) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     index = PortablePaths()
-    remaining_bytes = MAX_TRANSFER_BYTES
+    budget = TransferBudget()
     remaining_entries = MAX_SCAN_ENTRIES
 
     def add(path: str, content: bytes) -> None:
-        nonlocal remaining_bytes
         try:
             path = portable_path(path)
             index.add(path)
@@ -28,10 +27,9 @@ def collect_workspace_files(inputs: Mapping[str, bytes], trees: Iterable[FileTre
             raise SandboxError(str(error)) from error
         if path in files:
             raise SandboxError(f"Workspace path '{path}' conflicts with another input.")
-        if len(content) > min(MAX_FILE_BYTES, remaining_bytes):
+        if not budget.accept(path, len(content)):
             raise SandboxError(f"Workspace file '{path}' exceeds the file or batch transfer limit.")
         files[path] = content
-        remaining_bytes -= len(content)
 
     for path, content in inputs.items():
         add(path, content)
@@ -51,7 +49,7 @@ def collect_workspace_files(inputs: Mapping[str, bytes], trees: Iterable[FileTre
             if kind != "file" or path in tree.exclude:
                 continue
             try:
-                content = tree.source.read_bytes(path, min(MAX_FILE_BYTES, remaining_bytes))
+                content = tree.source.read_bytes(path, budget.available(path))
             except OSError as error:
                 raise SandboxError(f"Could not read workspace file '{path}'.") from error
             except ValueError as error:

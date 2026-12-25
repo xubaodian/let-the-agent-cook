@@ -1,9 +1,11 @@
 """The model can prepare a delivery, never grant public access."""
+import asyncio
 import json
 from hashlib import sha256
 
 from agent_cook.publishing.bundle import Bundle, SLUG
 from agent_cook.publishing.prepare import prepare
+from agent_cook.sandbox.limits import MAX_SITE_FILES
 from agent_cook.tools.spec import ToolDefinition, ToolError, ToolResult
 
 PATH = {"type": "string", "minLength": 1, "maxLength": 1024}
@@ -17,7 +19,7 @@ DEFINITION = ToolDefinition(
         "slug": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 40},
         "title": {"type": "string", "minLength": 1, "maxLength": 100},
         "summary": {"type": "string", "minLength": 1, "maxLength": 300},
-        "assets": {"type": "array", "items": PATH, "maxItems": 255, "uniqueItems": True},
+        "assets": {"type": "array", "items": PATH, "maxItems": MAX_SITE_FILES - 1, "uniqueItems": True},
         "cover": PATH, "include_original": {"type": "boolean"},
     }, "required": ["entry", "kind", "slug", "title", "summary"], "additionalProperties": False},
 )
@@ -27,8 +29,8 @@ async def draft(arguments, context):
     sandbox = await context.get_sandbox()
     try:
         bundle = await prepare(sandbox, **arguments)
-        archive = bundle.encode()
-        Bundle.decode(archive)
+        archive = await asyncio.to_thread(bundle.encode)
+        await asyncio.to_thread(Bundle.decode, archive)
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     path = bundle.slug + ".publish.zip"
@@ -67,7 +69,7 @@ def register_request_tool(registry, review):
         elif action in ("publish", "gallery") and path and not slug and path.endswith(".publish.zip"):
             data = await (await context.get_sandbox()).get_file(path)
             try:
-                work = Bundle.decode(data)
+                work = await asyncio.to_thread(Bundle.decode, data)
             except ValueError as exc:
                 raise ToolError(str(exc)) from exc
             review.bundle(action, path, work, sha256(data).hexdigest())

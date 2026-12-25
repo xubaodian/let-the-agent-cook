@@ -53,7 +53,7 @@ Agent Cook 是一个支持 OpenRouter、OpenAI API 和 ChatGPT 套餐的终端�
 
 每个任务默认最多 **300 轮模型调用**，一次模型响应计一轮。用 `agent-cook --max-turns 500` 或 `agent-cook exec --max-turns 500 "任务"` 调整，也可在 `agent-cook.json` 中设置 `run.max_turns`，命令行参数优先。任务没有总执行时限。 [单次调用时限](docs/workspace-tools.md#输出与上限)
 
-默认可用 PPT、网站构建、数据分析、汇报材料、资料调研、视觉素材、技能创建和作品发布 8 个 Skill。需要 Studio 的工作流程时，可用 `agent-cook --plugin reporting-studio` 或 `agent-cook --plugin project-reporting-studio` 启动。 [Skill 和 Plugin 用法](docs/plugins.md)
+默认可用 PPT、网站构建、数据分析、汇报材料、资料调研、视觉素材、技能创建、3D 网页制作和作品发布 9 个 Skill。需要 Studio 的工作流程时，可用 `agent-cook --plugin reporting-studio` 或 `agent-cook --plugin project-reporting-studio` 启动。 [Skill 和 Plugin 用法](docs/plugins.md)
 
 需要额外的 Python 或 Node.js 库时，Agent 可以用 `install_dependencies` 安装到当前任务环境。 [预装库和按需安装](docs/workspace-tools.md#办公与数据处理依赖)
 

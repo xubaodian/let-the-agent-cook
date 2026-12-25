@@ -81,7 +81,7 @@ _FILES = (
 
 _COMMAND = _definition(
     "run_command",
-    "Run a program inside the task sandbox. Use argv with a workspace-relative cwd. Returns exit code and bounded output.",
+    "Run a program inside the task sandbox. Use argv with a workspace-relative cwd. On local desktops try blender --version or blender --background --python scene.py for optional 3D work. Returns exit code and bounded output.",
     {
         "argv": _ARGV,
         "cwd": _PATH,

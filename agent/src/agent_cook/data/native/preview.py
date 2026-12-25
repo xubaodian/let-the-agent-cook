@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote, urlsplit
 from playwright.sync_api import Error, sync_playwright
 
 _ORIGIN = "http://agent-cook-workspace.invalid"
-_LIMIT = 16 * 1024 * 1024
+_LIMIT = 25 * 1024 * 1024
 
 
 def open_browser(playwright, request):

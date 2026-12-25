@@ -1,4 +1,5 @@
 """Host-only publishing and release history, shared between CLI and desktop."""
+import asyncio
 import os
 import re
 import sqlite3
@@ -84,7 +85,7 @@ class Publisher:
             site = db.execute("SELECT * FROM sites WHERE account=? AND slug=?", key).fetchone()
             if site["current"] != expected:
                 raise ValueError("当前版本已变化，请重新预览确认。")
-        async with httpx.AsyncClient(transport=self.transport, follow_redirects=False, timeout=45,
+        async with httpx.AsyncClient(transport=self.transport, follow_redirects=False, timeout=httpx.Timeout(120, connect=20),
                                      trust_env=False) as client:
             url = site["url"]
             if remove:
@@ -97,7 +98,7 @@ class Publisher:
                 return {"url": url, "revision": revision, "verified": bool(site["verified"]), **result}
             files = work.assets(original)
             if site["current"] != revision:
-                payload = (work if original else replace(work, original=None)).encode()
+                payload = await asyncio.to_thread((work if original else replace(work, original=None)).encode)
                 url = await providers.deploy(client, target.account, target.token, site["worker"], files)
                 # Save before verification or PR creation so retries only finish the missing steps.
                 with self.db() as db:

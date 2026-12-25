@@ -7,15 +7,17 @@ from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from agent_cook.sandbox.limits import (
+    CHUNK_BYTES,
     MAX_FILE_BYTES,
     MAX_FIND_RESULTS,
     MAX_READ_CHARS,
     MAX_SCAN_ENTRIES,
     MAX_TEXT_FILE_BYTES,
     MAX_WRITE_BYTES,
+    file_limit,
 )
 from agent_cook.sandbox.paths import is_link, portable_path, workspace_path
 
@@ -25,6 +27,20 @@ _SEARCH_SKIPS = frozenset({".git", ".venv", "__pycache__", "node_modules"})
 
 def _regular(info: os.stat_result) -> bool:
     return stat.S_ISREG(info.st_mode) and not is_link(info) and info.st_nlink == 1
+
+
+def _commit_upload(directory: int, temporary: str, name: str, overwrite: bool) -> None:
+    if not overwrite:
+        os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+        return
+    try:
+        existing = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        if not _regular(existing):
+            raise ValueError("The destination must be a regular workspace file.")
+    os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
 
 
 class PosixWorkspace:
@@ -82,33 +98,16 @@ class PosixWorkspace:
 
     def write_bytes(self, path: str, data: bytes, *, overwrite: bool) -> None:
         relative = PurePosixPath(portable_path(path))
-        if len(data) > MAX_FILE_BYTES:
+        if len(data) > file_limit(path):
             raise ValueError("The file exceeds the workspace file size limit.")
         with self.directory(relative.parent.as_posix(), create=True) as directory:
-            if overwrite:
-                try:
-                    info = os.stat(relative.name, dir_fd=directory, follow_symlinks=False)
-                except FileNotFoundError:
-                    pass
-                else:
-                    if not _regular(info):
-                        raise ValueError("The destination must be a regular workspace file.")
             temporary = f".cook-write-{uuid4().hex}"
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
             descriptor = os.open(temporary, flags, 0o600, dir_fd=directory)
             try:
                 with os.fdopen(descriptor, "wb") as file:
                     file.write(data)
-                if overwrite:
-                    os.replace(temporary, relative.name, src_dir_fd=directory, dst_dir_fd=directory)
-                else:
-                    os.link(
-                        temporary,
-                        relative.name,
-                        src_dir_fd=directory,
-                        dst_dir_fd=directory,
-                        follow_symlinks=False,
-                    )
+                _commit_upload(directory, temporary, relative.name, overwrite)
             finally:
                 try:
                     os.unlink(temporary, dir_fd=directory)
@@ -183,7 +182,7 @@ class WindowsWorkspace(PosixWorkspace):
 
     def write_bytes(self, path: str, data: bytes, *, overwrite: bool) -> None:
         relative = PurePosixPath(portable_path(path))
-        if len(data) > MAX_FILE_BYTES:
+        if len(data) > file_limit(path):
             raise ValueError("The file exceeds the workspace file size limit.")
         with self.directory(relative.parent.as_posix(), create=True) as directory:
             target = directory / relative.name
@@ -280,7 +279,7 @@ def copy_file(
     destination = workspace_path(destination)
     if source == destination:
         raise ValueError("Source and destination must be different files.")
-    data = workspace.read_bytes(source)
+    data = workspace.read_bytes(source, file_limit(source))
     workspace.write_bytes(destination, data, overwrite=overwrite)
     return {"source": source, "path": destination, "bytes": len(data)}
 
@@ -336,12 +335,52 @@ def _matches_glob(path: str, glob: str) -> bool:
     return fnmatchcase(path, glob) or (glob.startswith("**/") and fnmatchcase(path, glob[3:]))
 
 
-def upload(workspace: Workspace, path: str, content: str, *, overwrite: bool = False) -> dict[str, Any]:
+def upload(workspace: Workspace, path: str, content: str, *, overwrite: bool = False,
+           transfer: str = "", offset: int = 0, total: int = 0) -> dict[str, Any]:
     data = base64.b64decode(content, validate=True)
-    workspace.write_bytes(path, data, overwrite=overwrite)
+    if not transfer:
+        workspace.write_bytes(path, data, overwrite=overwrite)
+        return {"bytes": len(data)}
+    # POSIX workers receive one bounded RPC at a time. Do not expose a partial result.
+    relative = PurePosixPath(portable_path(path))
+    if (not isinstance(transfer, str) or UUID(hex=transfer).hex != transfer
+            or not MAX_FILE_BYTES < total <= file_limit(path)
+            or not 0 <= offset < total or offset % CHUNK_BYTES or len(data) != min(CHUNK_BYTES, total - offset)):
+        raise ValueError("Invalid workspace upload chunk.")
+    temporary = ".cook-upload-" + transfer
+    with workspace.directory(relative.parent.as_posix(), create=True) as parent:
+        flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_APPEND
+        if offset == 0:
+            flags |= os.O_CREAT | os.O_EXCL
+        with os.fdopen(os.open(temporary, flags, 0o600, dir_fd=parent), "ab") as output:
+            info = os.fstat(output.fileno())
+            if not _regular(info) or info.st_size != offset:
+                raise ValueError("Upload parts are out of order.")
+            output.write(data)
+        if offset + len(data) == total:
+            try:
+                _commit_upload(parent, temporary, relative.name, overwrite)
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=parent)
+                except FileNotFoundError:
+                    pass
     return {"bytes": len(data)}
 
 
-def download(workspace: Workspace, path: str) -> dict[str, Any]:
-    data = workspace.read_bytes(path)
-    return {"content": base64.b64encode(data).decode("ascii")}
+def download(workspace: Workspace, path: str, offset: int = 0) -> dict[str, Any]:
+    with workspace.open_file(path) as stream:
+        info = os.fstat(stream.fileno())
+        total = info.st_size
+        if total > file_limit(path):
+            raise ValueError("The file exceeds the workspace transfer limit.")
+        if total > MAX_FILE_BYTES:
+            if not 0 <= offset < total or offset % CHUNK_BYTES:
+                raise ValueError("Invalid file offset.")
+            stream.seek(offset)
+            return {"total": total, "stamp": [info.st_ino, info.st_mtime_ns],
+                    "chunk": base64.b64encode(stream.read(CHUNK_BYTES)).decode("ascii")}
+        data = stream.read(MAX_FILE_BYTES + 1)
+        if len(data) != total or offset:
+            raise ValueError("The file changed during transfer.")
+        return {"content": base64.b64encode(data).decode("ascii")}
