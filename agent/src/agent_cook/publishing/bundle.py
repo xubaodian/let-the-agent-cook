@@ -11,14 +11,15 @@ from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZIP_STORED, ZIP_DEFLATED, ZipFile
 
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import (
+    MAX_SITE_ARCHIVE, MAX_SITE_ASSET, MAX_SITE_EXPANDED, MAX_SITE_FILES, SCENE_EXTENSIONS,
+)
 from agent_cook.sandbox.paths import portable_path
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 IMAGES = {".webp", ".png", ".jpeg", ".jpg"}
 TEXT = {".html", ".js", ".mjs", ".css", ".json", ".svg"}
-STATIC = IMAGES | TEXT | {".gif", ".avif", ".ico", ".wasm", ".mp3", ".wav", ".ogg",
-                          ".woff", ".woff2", ".ttf", ".mp4", ".webm", ".glb", ".gltf"}
+STATIC = IMAGES | TEXT | set(SCENE_EXTENSIONS) | {".gif", ".ico", ".woff", ".woff2", ".ttf"}
 SECRET = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:github_pat_|ghp_|sk-)[a-zA-Z0-9_-]{20,}"
                     rb"|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)['\"]?\s*[:=]\s*['\"][^'\"]{8,}", re.I)
 REFERENCE = re.compile(r"""<(?:script|img|link|audio|video|source)\b[^>]*?\b(?:src|href)\s*=\s*["']([^"']+)["']""", re.I)
@@ -31,8 +32,8 @@ def check_asset(path: str, data: bytes) -> None:
                    for part in path.split("/"))
             or PurePosixPath(path).suffix.lower() not in STATIC):
         raise ValueError(f"不允许发布这个文件：{path}")
-    if len(data) > MAX_FILE_BYTES:
-        raise ValueError(f"文件超过 16 MiB：{path}")
+    if len(data) > MAX_SITE_ASSET:
+        raise ValueError(f"单个静态资源超过 25 MiB，请分块导出：{path}")
     suffix = PurePosixPath(path).suffix.lower()
     if suffix in IMAGES and image_type(data) != suffix[1:].replace("jpeg", "jpg"):
         raise ValueError(f"图片格式与扩展名不一致：{path}")
@@ -92,8 +93,16 @@ class Bundle:
         if len(self.cover) > 4 * 1024**2:
             raise ValueError("封面超过 4 MiB，请压缩图片。")
         image_type(self.cover)
-        if not 1 <= len(self.files) <= 256:
-            raise ValueError("请提供 1 至 256 个静态文件。")
+        if not 1 <= len(self.files) <= MAX_SITE_FILES:
+            raise ValueError(f"请提供 1 至 {MAX_SITE_FILES} 个静态文件。")
+        if len({p.casefold() for p in self.files}) != len(self.files):
+            raise ValueError("静态资源名称重复。")
+        expanded = (sum(map(len, self.files.values())) + len(self.cover) + len(self.original or b"")
+                    + len(json.dumps(self.metadata, ensure_ascii=False).encode()))
+        if expanded > MAX_SITE_EXPANDED:
+            raise ValueError("发布包展开后超过 192 MiB。")
+        if self.original and len(self.original) > MAX_SITE_ASSET:
+            raise ValueError("PPTX 原件超过 25 MiB。")
         if self.original is not None and (self.kind != "slides" or not self.original.startswith(b"PK\x03\x04")):
             raise ValueError("仅演示文稿可附加原始 PPTX。")
         for path, data in self.files.items():
@@ -113,24 +122,26 @@ class Bundle:
                 archive.writestr("original.pptx", self.original)
             for name, data in self.files.items():
                 archive.writestr("site/" + name, data)
-        if len(stream.getbuffer()) > MAX_FILE_BYTES:
-            raise ValueError("发布包超过 16 MiB，请压缩素材或去掉可选原件。")
+        if len(stream.getbuffer()) > MAX_SITE_ARCHIVE:
+            raise ValueError("发布包超过 128 MiB，请压缩素材或去掉可选原件。")
         return stream.getvalue()
 
     @classmethod
     def decode(cls, data: bytes):
-        if len(data) > MAX_FILE_BYTES:
-            raise ValueError("发布包超过 16 MiB。")
+        if len(data) > MAX_SITE_ARCHIVE:
+            raise ValueError("发布包超过 128 MiB。")
         try:
             with ZipFile(io.BytesIO(data)) as z:
                 entries = z.infolist()
-                if len(entries) > 259 or sum(i.file_size for i in entries) > MAX_TRANSFER_BYTES:
-                    raise ValueError("发布包展开后超出文件数或 32 MiB 限制。")
+                if len(entries) > MAX_SITE_FILES + 3 or sum(i.file_size for i in entries) > MAX_SITE_EXPANDED:
+                    raise ValueError("发布包展开后超出文件数或 192 MiB 限制。")
                 names = set()
                 for item in entries:
                     name = item.filename
                     if (name.casefold() in names or item.is_dir() or name != item.orig_filename
-                            or stat.S_ISLNK(item.external_attr >> 16) or item.file_size > MAX_FILE_BYTES
+                            or stat.S_ISLNK(item.external_attr >> 16) or item.file_size > MAX_SITE_ASSET
+                            or (name == "work.json" and item.file_size > 64 * 1024)
+                            or (name == "cover" and item.file_size > 4 * 1024**2)
                             or item.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
                             or not (name in ("work.json", "cover", "original.pptx") or name.startswith("site/"))):
                         raise ValueError("发布包包含不支持的文件或重复路径。")

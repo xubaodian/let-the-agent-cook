@@ -3,10 +3,11 @@ import json
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from typing import Any
+from uuid import uuid4
 
 from agent_cook.retry import retry_transient
 from agent_cook.sandbox.interface import CommandResult, SandboxError, SandboxTransportError
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_RPC_BYTES, WORKER_VERSION
+from agent_cook.sandbox.limits import CHUNK_BYTES, MAX_FILE_BYTES, MAX_RPC_BYTES, WORKER_VERSION, file_limit
 from agent_cook.sandbox.paths import workspace_path
 
 _READ_OPERATIONS = frozenset({"download", "list_files", "read_file", "search_files"})
@@ -74,8 +75,17 @@ class WorkerSandbox:
         )
 
     async def put_file(self, path: str, content: bytes, *, overwrite: bool = False) -> None:
-        if len(content) > MAX_FILE_BYTES:
+        if len(content) > file_limit(path):
             raise SandboxError("The input file exceeds the per-file transfer limit.")
+        if len(content) > MAX_FILE_BYTES:
+            transfer = uuid4().hex
+            for offset in range(0, len(content), CHUNK_BYTES):
+                part = memoryview(content)[offset:offset + CHUNK_BYTES]
+                await self.request("upload", {
+                    "path": workspace_path(path), "overwrite": overwrite, "transfer": transfer,
+                    "offset": offset, "total": len(content), "content": base64.b64encode(part).decode("ascii"),
+                }, timeout_seconds=60)
+            return
         arguments: dict[str, Any] = {"path": workspace_path(path), "content": base64.b64encode(content).decode("ascii")}
         if overwrite:
             arguments["overwrite"] = True
@@ -84,6 +94,21 @@ class WorkerSandbox:
     async def get_file(self, path: str) -> bytes:
         result = await self.request("download", {"path": workspace_path(path)}, timeout_seconds=30)
         try:
+            if "chunk" in result:
+                total, stamp = result["total"], result["stamp"]
+                if not MAX_FILE_BYTES < total <= file_limit(path):
+                    raise SandboxError("Invalid large file size.")
+                buf = bytearray()
+                while True:
+                    chunk = base64.b64decode(result["chunk"], validate=True)
+                    if (result["stamp"] != stamp or result["total"] != total or
+                            len(chunk) != min(CHUNK_BYTES, total - len(buf))):
+                        raise SandboxError("The file changed during transfer.")
+                    buf.extend(chunk)
+                    if len(buf) == total:
+                        return bytes(buf)
+                    result = await self.request("download", {"path": workspace_path(path), "offset": len(buf)},
+                                                timeout_seconds=30)
             content = base64.b64decode(result["content"], validate=True)
         except (KeyError, TypeError, ValueError) as error:
             raise SandboxError("The workspace worker returned an invalid file.") from error

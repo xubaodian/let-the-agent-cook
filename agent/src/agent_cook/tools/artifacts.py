@@ -8,7 +8,7 @@ from uuid import uuid4
 from agent_cook.local_files import PortablePaths, portable_path
 from agent_cook.protocol.artifacts import ArtifactRef
 from agent_cook.sandbox.interface import Sandbox, SandboxError
-from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget
 from agent_cook.tools.spec import SubmittedFile, ToolError
 
 SUBMIT_RESULTS = "submit_results"
@@ -52,7 +52,7 @@ class ArtifactExporter:
         self._directory.mkdir(parents=True, exist_ok=True)
         submission = uuid4().hex
         destination = self._directory / submission
-        total = 0
+        budget = TransferBudget()
         files = []
         with TemporaryDirectory(prefix=".pending-", dir=self._directory) as staging:
             stage = Path(staging)
@@ -61,8 +61,7 @@ class ArtifactExporter:
                 if not target.is_relative_to(stage):
                     raise ToolError("The result path is not valid on this host.")
                 data = await sandbox.get_file(path)
-                total += len(data)
-                if total > MAX_TRANSFER_BYTES:
+                if not budget.accept(path, len(data)):
                     raise ToolError("The result batch exceeds the export limit. Submit fewer files.")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with target.open("xb") as stream:

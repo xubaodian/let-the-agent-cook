@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_cook.local_files import LocalTree
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget
 from agent_cook.server.store import Job, _json, _now, ConflictingRun
 
 
@@ -83,13 +83,15 @@ def project_files(store, cfg):
         if not store.local:
             raise ValueError
         tree = directory(cfg.directory)
-        remaining = MAX_TRANSFER_BYTES - sum(map(len, files.values()))
+        budget = TransferBudget()
+        for name, data in files.items():
+            budget.accept(name, len(data))
         for path in cfg.paths:
             name = "project/" + path
             if name in files:
                 raise ValueError
-            files[name] = tree.read_bytes(path, min(remaining, MAX_FILE_BYTES))
-            remaining -= len(files[name])
+            files[name] = tree.read_bytes(path, budget.available(name))
+            budget.accept(name, len(files[name]))
     return checked(files)
 
 

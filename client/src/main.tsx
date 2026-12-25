@@ -133,8 +133,12 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
     const next=[...files,...incoming]
     const names=next.map(f=>f.webkitRelativePath||f.name)
     if(new Set(names).size!==next.length)return warn("存在同名文件，请先移除旧附件。")
-    if(next.length>256||next.some(f=>f.size>16*1024**2)||next.reduce((n,f)=>n+f.size,0)>32*1024**2)
-      return warn("每个文件最多 16 MiB，每次最多 256 个文件，共 32 MiB。")
+    const bundles=next.filter(f=>/\.publish\.zip$/i.test(f.name))
+    const other=next.filter(f=>!bundles.includes(f))
+    const limit=(f:File)=>/\.(glb|gltf|bin|ktx2|hdr|exr|basis|wasm|webp|jpe?g|png|avif|mp4|webm|ogg|mp3|wav)$/i.test(f.name)?25:16
+    if(bundles.reduce((n,f)=>n+f.size,0)>128*1024**2)return warn("网页作品包合计不能超过 128 MiB。")
+    if(next.length>256||other.some(f=>f.size>limit(f)*1024**2)||other.reduce((n,f)=>n+f.size,0)>32*1024**2)
+      return warn("每次最多 256 个文件。普通附件每个最多 16 MiB，场景资源每个最多 25 MiB，合计最多 32 MiB。")
     warn("");attach(next)
   }
   async function send(){

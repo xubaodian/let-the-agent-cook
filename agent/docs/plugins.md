@@ -1,10 +1,11 @@
 # Plugin 和任务扩展
 
-启用工作区时，Agent Cook 会挂载 8 个内置 Skill。首轮只提供名称、描述和入口，Agent 按任务读取相应的 `SKILL.md`。如果输入占用了同名路径，Agent Cook 会保留输入原路径，并为内置 Skill 选择一个空闲目录。
+启用工作区时，Agent Cook 会挂载 9 个内置 Skill。首轮只提供名称、描述和入口，Agent 按任务读取相应的 `SKILL.md`。如果输入占用了同名路径，Agent Cook 会保留输入原路径，并为内置 Skill 选择一个空闲目录。
 
 | Skill | 用途 |
 | --- | --- |
 | `pptx` | 制作和检查可编辑的 PowerPoint。 |
+| `web-3d` | 用 Blender 制作立体场景和动画，检查网页交互及本地预览包。 |
 | `static-site` | 构建网站、预览交互并保存截图。 |
 | `data-analysis` | 清洗和核对数据、计算指标及生成 Excel。 |
 | `brief` | 整理简报、项目进展与交付材料。 |

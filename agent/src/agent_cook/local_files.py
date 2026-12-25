@@ -5,7 +5,7 @@ from collections import deque
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_SCAN_ENTRIES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_SCAN_ENTRIES, TransferBudget
 from agent_cook.sandbox.paths import is_link as _link, portable_path
 
 
@@ -100,7 +100,7 @@ def collect_inputs(paths: list[Path]) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     roots: dict[str, Path] = {}
     index = PortablePaths()
-    remaining = MAX_TRANSFER_BYTES
+    budget = TransferBudget()
     for path in paths:
         path = Path(os.path.abspath(path))
         info = path.lstat()
@@ -126,9 +126,9 @@ def collect_inputs(paths: list[Path]) -> dict[str, bytes]:
                 relative = portable_path(prefix + child)
                 index.add(relative, kind)
                 if kind == "file":
-                    data = source.read_bytes(child, min(MAX_FILE_BYTES, remaining))
+                    data = source.read_bytes(child, budget.available(relative))
                     files[relative] = data
-                    remaining -= len(data)
+                    budget.accept(relative, len(data))
         except ValueError as error:
             raise ValueError(f"Input '{path}': {error}") from error
     return files

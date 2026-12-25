@@ -9,7 +9,7 @@ from uuid import uuid4
 from agent_cook.core.types import RunResult
 from agent_cook.local_files import PortablePaths
 from agent_cook.protocol.events import RunEvent
-from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
 
@@ -109,7 +109,7 @@ class RunStore:
 
     def input_files(self, ids: tuple[str, ...], *, load: bool = True) -> dict[str, bytes]:
         files: dict[str, bytes] = {}
-        total = 0
+        budget = TransferBudget()
         paths = PortablePaths()
         with self.connection() as db:
             for file_id in ids:
@@ -122,8 +122,7 @@ class RunStore:
                 paths.add(name)
                 if name in files:
                     raise ValueError(f"Multiple input files have the name '{name}'.")
-                total += row["size"]
-                if total > MAX_TRANSFER_BYTES:
+                if not budget.accept(name, row["size"]):
                     raise ValueError("The attachments exceed the workspace transfer limit.")
                 files[name] = (
                     db.execute("SELECT content FROM files WHERE id = ?", (file_id,)).fetchone()[0]

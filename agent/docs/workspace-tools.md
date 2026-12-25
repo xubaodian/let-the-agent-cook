@@ -97,7 +97,7 @@ Python 从 PyPI 安装 wheel，后续使用普通的 `python` 命令导入。Nod
 
 ## 按需读取 Skill
 
-启用工作区时，Agent Cook 默认挂载 8 个内置 Skill。用 `--skills-dir` 可加入本机的 Skill 目录，显式提供的同名 Skill 优先于内置版。每项以带 YAML frontmatter 的 `SKILL.md` 为入口，`name` 与目录名一致。
+启用工作区时，Agent Cook 默认挂载 9 个内置 Skill。用 `--skills-dir` 可加入本机的 Skill 目录，显式提供的同名 Skill 优先于内置版。每项以带 YAML frontmatter 的 `SKILL.md` 为入口，`name` 与目录名一致。
 
 用 `--skill` 或任务 JSON 中的 `skills` 缩小本次挂载名单。已启用 Plugin 引用的 Skill 一并纳入。 [Plugin 和任务扩展](plugins.md)
 
@@ -152,6 +152,20 @@ uv run --project . agent-cook \
 ./cook run '写一个计数器网页，用 playwright 点击按钮并截屏。用 submit_results 交付网页和截图。'
 ```
 
+## 可选的 Blender 环境
+
+安装 [Blender](https://www.blender.org/download/) 后，在桌面端的「插件 → 更多设置 → 本地运行环境」选择「检查 3D 环境」。自检在一次性任务沙箱里实际执行 Python 并导出 GLB。没有 Blender 时不会阻塞普通任务或启动时的环境准备。
+
+| 系统 | 自动检测位置 |
+| --- | --- |
+| macOS | `/Applications/Blender.app` 或 `~/Applications/Blender.app` |
+| Windows | `%ProgramFiles%\Blender Foundation\Blender *\blender.exe` 中版本号最高的一项 |
+| Linux | `/usr/bin/blender` 或 `/opt/blender/blender` |
+
+本地 `run_command` 支持 `["blender","--version"]` 和 `["blender","--background","--python","build_scene.py"]`。脚本位于工作区，可在 `--` 后给脚本传参。运行时使用出厂配置、禁用文件内的自动脚本，遇到 Python 异常返回非零退出码。每次执行最长 300 秒，大场景宜按地块和贴图分别烘焙。保留可复现的脚本，工作区结束前交付产物。
+
+例如，默认启用 `web-3d` 时，可让助理运行随附的 `web-3d/scripts/landing.py`，确认生成 `dist/assets/landing.glb`。若挂载目录重名，按技能目录的实际位置调整。Docker 和 E2B 需要在对应镜像中单独准备 Blender，不能调用桌面系统的安装。
+
 ## 服务端 Docker
 
 可用 `./cook docker` 准备任务镜像，再用 `./cook serve --sandbox docker` 启动 HTTP 服务。自建镜像通过服务端的 `--docker-image` 配置。每个 Run 使用独立容器。`--sandbox-network` 可为服务端任务单独开启出网。
@@ -182,7 +196,7 @@ uv run --project . --extra e2b --extra server agent-cook serve --sandbox e2b
 
 CLI 在标准错误打印 trace 和产物路径。`artifact.created` 事件的路径相对于 trace 所在目录，回放可以直接读取对应文件。截图、网页、Excel 和 PPTX 可以一起提交。
 
-- 单个输入或产物文件上限 16 MiB。单次输入或产物批次上限 32 MiB。
+- 普通文件上限 16 MiB，GLB、KTX2 和常见影音素材等单个文件最多 25 MiB，合计最多 32 MiB。每批另有 128 MiB 的 `.publish.zip` 额度。超过 16 MiB 的文件在新版远程工作区中按 8 MiB 分块传输，旧镜像须更新。
 - `read_file` 面向不超过 1 MiB 的文本文件，按行范围与返回长度分页。大型文件可以在沙箱内用 `run_command` 处理。
 - `run_command` 默认 3 分钟，单条最多 5 分钟，stdout 和 stderr 各保留至 16 KiB。旧版 Docker 镜像和 E2B 模板使用原有的 120 秒命令上限，更新工作区镜像后启用新上限。
 - 每个任务默认最多 300 轮模型调用，一次模型响应计一轮，同一响应可包含多个工具调用。可用 `--max-turns` 或 `run.max_turns` 调整，命令行参数优先。达到上限且尚未完成的任务报错结束。任务没有总执行时限。

@@ -14,6 +14,7 @@ from agent_cook.model.direct import discover_direct
 from agent_cook.model.discovery import discover
 from agent_cook.onboarding import _openrouter, connect_browser
 from agent_cook.sandbox.interface import SandboxError
+from agent_cook.sandbox.native.blender import check_blender, find_blender
 from agent_cook.sandbox.native.factory import NativeSandboxFactory
 from agent_cook.sandbox.native.office import office_executable, prepare_office
 from agent_cook.sandbox.native.runtime import chromium_runtime, node_runtime, python_runtime
@@ -40,7 +41,7 @@ def status(config):
         "openaiStore": config.openai_store, "providerImages": True,
         "chatLocked": bool(os.getenv(config.model_variable)), "imageLocked": legacy and bool(os.getenv("OPENROUTER_IMAGE_MODEL")),
         "turns": config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS),
-        "office": bool(office_executable()), "extension_center": True,
+        "office": bool(office_executable()), "blender": bool(find_blender()), "extension_center": True,
     }
 
 
@@ -84,6 +85,8 @@ def dispatch(body):
         elif stage == "chromium":
             python, _ = asyncio.run(python_runtime())
             asyncio.run(chromium_runtime(python))
+        elif stage == "blender":
+            return asyncio.run(check_blender(NativeSandboxFactory()))
         elif stage == "office":
             prepare_office(desktop=True)
         else:

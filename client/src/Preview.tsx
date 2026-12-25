@@ -1,6 +1,6 @@
 import {useEffect, useState} from "react"
 import {address, DownloadButton} from "./Deliveries"
-import {X, AtSign, FilePenLine} from "lucide-react"
+import {X, AtSign, FilePenLine, Play, LoaderCircle, Box} from "lucide-react"
 import Markdown from "react-markdown"
 import gfm from "remark-gfm"
 import {diffLines} from "diff"
@@ -24,6 +24,18 @@ export function Preview({file,files,change,attach}:Props) {
   const [content,set] = useState<Content>()
   const [error,fail] = useState("")
   const [downloadError,downloadFail]=useState("")
+  const [opening,setOpening]=useState(false)
+  const packaged=file.name.toLowerCase().endsWith(".publish.zip")
+  const interactive=!!window.cook&&(packaged||/\.html?$/i.test(file.name))
+  async function play(){
+    setOpening(true);downloadFail("")
+    try{await window.cook!.call({action:"webPreview",run:file.run,artifact:file.id})}
+    catch(e){downloadFail(String(e).split("Error: ").pop()||"无法打开预览。")}
+    finally{setOpening(false)}
+  }
+  const launch=<button className="solid" onClick={play} disabled={opening}>
+    {opening?<LoaderCircle className="spin"/>:<Play/>}{opening?"正在加载…":"交互预览"}
+  </button>
   const [mode,view] = useState("预览")
   const [text,edit] = useState("")
   const [page,locate] = useState("")
@@ -44,6 +56,7 @@ export function Preview({file,files,change,attach}:Props) {
       edit(source||"")
       set({url,type,text:source,old})
     }
+    if(packaged)return
     read().catch(e=>{if(!stop.signal.aborted)fail(e.message)})
     return ()=>{stop.abort();if(url)URL.revokeObjectURL(url)}
   },[file.id,file.run])
@@ -79,11 +92,18 @@ export function Preview({file,files,change,attach}:Props) {
     <div className="row tabs">
       {content?.text!==undefined && ["预览","编辑",...(previous||text!==content.text?["对比"]:[])].map(m=>
         <button key={m} className={mode===m?"chosen":""} onClick={()=>view(m)}>{m}</button>)}
+      {interactive&&!packaged&&mode==="预览"&&(content?.text===undefined||text===content.text)&&launch}
       {(office||ext==="pdf") && <input type="number" aria-label="页码" min="1" placeholder="页码" value={page} onChange={e=>locate(e.target.value)}/>}
       <button className="accent" onClick={reference}><AtSign/>{content?.text!==undefined && text!==content.text?"附上修改稿":"引用此版本"}</button>
     </div>
     {downloadError&&<p role="alert">{downloadError}</p>}
     {error && <p role="alert">{error}</p>}
-    <div className="sheet">{content?body(content):!error&&<p className="hint">正在准备预览…</p>}</div>
+    <div className="sheet">{packaged?
+      <div className="site-draft">
+        <Box size={32}/><b>网页作品包</b>
+        {interactive?<><p>在独立窗口里操作网页，仅读取包内资源。预览不会上传或公开作品。</p>{launch}</>:
+          <p>用本地桌面端交互预览，或下载后通过本地静态服务器打开 site 目录。</p>}
+      </div>
+      :content?body(content):!error&&<p className="hint">正在准备预览…</p>}</div>
   </aside>
 }

@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 from agent_cook.settings import settings_directory
-from agent_cook.sandbox.limits import MAX_FILE_BYTES
+from agent_cook.sandbox.limits import MAX_SITE_ARCHIVE
 from .bundle import Bundle
 from .merges import follow
 from .service import Publisher, Target
@@ -24,8 +24,8 @@ def main(argv):
     action.add_argument("--unlist", action="store_true", help="Propose removing the listing only")
     args = parser.parse_args(argv)
     try:
-        if args.bundle.stat().st_size > MAX_FILE_BYTES:
-            raise ValueError("文件超过 16 MiB。")
+        if args.bundle.stat().st_size > MAX_SITE_ARCHIVE:
+            raise ValueError("发布包超过 128 MiB。")
         work = Bundle.decode(args.bundle.read_bytes())
         service = Publisher(settings_directory() / "publish")
         target = Target.load()

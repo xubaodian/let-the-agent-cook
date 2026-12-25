@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from agent_cook.publishing.bundle import Bundle, check_asset, image_type
 from agent_cook.sandbox.interface import Sandbox
-from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import MAX_TRANSFER_BYTES, MAX_SITE_EXPANDED
 from agent_cook.sandbox.paths import portable_path
 
 _RENDER = """
@@ -79,8 +79,8 @@ async def prepare(box: Sandbox, *, entry: str, slug: str, title: str, summary: s
                 raise ValueError("请勿重复选取入口或资源。")
             files[name] = await box.get_file(item)
             check_asset(name, files[name])
-            if sum(map(len, files.values())) > MAX_TRANSFER_BYTES:
-                raise ValueError("静态资源超过 32 MiB。")
+            if sum(map(len, files.values())) > MAX_SITE_EXPANDED:
+                raise ValueError("静态资源超过 192 MiB。")
         if not cover:
             cover = prefix + ".png"
             result = await box.request("playwright", {"path": entry, "screenshot": cover}, timeout_seconds=65)

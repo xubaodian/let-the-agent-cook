@@ -141,9 +141,9 @@ async def run_task(
             registry, tool_names = workspace_tools(
                 exporter, public_browser=browser, native_preview=isinstance(factory, NativeSandboxFactory),
             )
-            if skills is not None and "deploy" in skills.names:
+            if skills is not None and {"deploy", "web-3d"}.intersection(skills.names):
                 tool_names += (register_publish_tool(registry),)
-                if events.control and events.control.publication:
+                if "deploy" in skills.names and events.control and events.control.publication:
                     tool_names += (register_request_tool(registry, events.control.publication),)
             if getattr(factory, "supports_dependency_installation", False):
                 tool_names += (register_dependency_tool(registry),)

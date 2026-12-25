@@ -54,7 +54,7 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.m.install({"SKILL.md": SKILL.replace(b"notes", b"brief")}, "test")
         self.assertFalse(list((self.root / "packages").iterdir()))
-        self.assertEqual(len(self.m.public()["skills"]), 8)
+        self.assertEqual(len(self.m.public()["skills"]), 9)
 
     def test_mcp_secrets_are_out_of_the_catalog_and_tools_are_explicit(self):
         ring = Mock()

@@ -27,7 +27,7 @@ from agent_cook.server.sessions import mount_sessions, restore, save_history
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
 from agent_cook.sandbox.interface import SandboxError, SandboxFactory
-from agent_cook.sandbox.limits import MAX_FILE_BYTES
+from agent_cook.sandbox.limits import MAX_FILE_BYTES, file_limit
 from agent_cook.sandbox.paths import portable_path
 from agent_cook.server.store import TERMINAL, ConflictingRun, Job, RunStore
 
@@ -257,7 +257,7 @@ def create_app(
             raise HTTPException(422, "Provide a portable relative path.") from None
         contents = bytearray()
         async for chunk in request.stream():
-            if len(contents) + len(chunk) > MAX_FILE_BYTES:
+            if len(contents) + len(chunk) > file_limit(name):
                 raise HTTPException(413, "The attachment exceeds the file size limit.")
             contents.extend(chunk)
         file_id = store.add_file(name, bytes(contents))
@@ -378,7 +378,8 @@ def create_app(
             raise HTTPException(404, "Artifact file not found.")
         return target, selected["media_type"]
 
-    from agent_cook.server import publications
+    from agent_cook.server import publications, web_preview
+    web_preview.mount(app, artifact_file)
     publications.mount(app, store, artifact_file, preview_factory, personal.connectors.desktop)
     personal.connectors.publishing = store.publications.connections
 

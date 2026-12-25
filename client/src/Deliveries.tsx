@@ -20,6 +20,7 @@ const kinds=[
   {pattern:/^txt$|^text\//,label:"文本",Icon:FileText,tone:"slate"},
 ]
 function kind(file:Asset){
+  if(file.name.toLowerCase().endsWith(".publish.zip"))return {label:"网页作品包",Icon:FileCode2,tone:"blue"}
   const ext=file.name.split(".").pop()!.toLowerCase()
   return kinds.find(k=>k.pattern.test(ext))??kinds.find(k=>k.pattern.test(file.media_type))??
     {label:"文件",Icon:File,tone:"slate"}

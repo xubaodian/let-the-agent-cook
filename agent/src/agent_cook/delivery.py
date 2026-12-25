@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 
 from agent_cook.core.types import RunResult
 from agent_cook.local_files import LocalTree, PortablePaths, portable_path
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget, file_limit
 
 
 def _exported_files(result: RunResult) -> dict[str, str]:
@@ -34,17 +34,17 @@ def publish_results(trace: Path, result: RunResult) -> Path | None:
         for relative, exported in _exported_files(result).items():
             target = stage.joinpath(*PurePosixPath(relative).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes(exported))
+            target.write_bytes(source.read_bytes(exported, file_limit(relative)))
         stage.rename(destination)
     return destination
 
 
 def result_snapshots(trace: Path, result: RunResult) -> dict[str, bytes]:
     source = LocalTree(trace.parent)
-    remaining = MAX_TRANSFER_BYTES
+    budget = TransferBudget()
     snapshots = {}
     for relative, exported in _exported_files(result).items():
-        data = source.read_bytes(exported, min(MAX_FILE_BYTES, remaining))
+        data = source.read_bytes(exported, budget.available(relative))
         snapshots[relative] = data
-        remaining -= len(data)
+        budget.accept(relative, len(data))
     return snapshots

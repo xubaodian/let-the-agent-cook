@@ -10,7 +10,7 @@ type Account={id:string;label:string;connected:boolean;signedIn:boolean}
 type Settings={
   provider?:Provider;account?:string;accounts?:Account[];revoked?:boolean
   chatEfforts?:Efforts;continuation?:boolean;openaiStore?:boolean
-  path:string;workspace:string;runtime:string;version:string;office:boolean;chatLocked:boolean;imageLocked:boolean
+  path:string;workspace:string;runtime:string;version:string;office:boolean;blender?:boolean;chatLocked:boolean;imageLocked:boolean
   sources:Record<string,string|null>;chat:string;image:string;chats:string[];images:string[];turns:number
 }
 type Update={state:string;message?:string}
@@ -24,6 +24,30 @@ export async function call<T>(action:string,params:object={}):Promise<T>{
   try{return await desktop!.call({action,...params}) as T}
   catch(e){throw Error(String(e).split("Error: ").pop())}
 }
+function BlenderSetup({installed}:{installed:boolean}){
+  const [checking,setChecking]=useState(false)
+  const [status,report]=useState("")
+  const [error,warn]=useState("")
+  async function check(){
+    setChecking(true);warn("");report("")
+    try{
+      const result=await call<{version:string}>("prepare",{component:"blender"})
+      report([result.version,"GLB 导出成功"].filter(Boolean).join(" · "))
+    }catch(e){warn((e as Error).message)}
+    finally{setChecking(false)}
+  }
+  return <>
+    <div className="stage">
+      <b>Blender · 可选</b>
+      <small role="status">{checking?"正在导出测试场景…":error?"检查失败":status||(installed?"已检测到":"未检测到")}</small>
+      <button disabled={checking} onClick={check}>{checking?<LoaderCircle className="spin"/>:status?<Check/>:null}检查 3D 环境</button>
+    </div>
+    {error&&<small role="alert">{error}</small>}
+    <p>在系统默认目录安装 Blender 后，检查本地沙箱能否运行建模脚本并导出 GLB。其他任务无需安装。</p>
+    <button onClick={()=>call("blenderSite")}>下载 Blender <ArrowUpRight/></button>
+  </>
+}
+
 const stages={sandbox:"本机执行隔离",python:"Python 和办公依赖",node:"Node.js 和 npm",chromium:"Chromium",office:"LibreOffice"}
 const updater:Record<string,string>={dev:"开发版使用源码更新",preview:"预览版",idle:"尚未检查",checking:"检查中",available:"发现新版本",downloading:"正在下载",ready:"重启后更新",current:"已是最新版本",error:"暂时无法获取更新"}
 type Stage=keyof typeof stages
@@ -339,6 +363,7 @@ export function Desktop({children}:{children:(settings:(view?:"models"|"runtime"
               <button disabled={progress[k]==="准备中"} onClick={()=>install(k)}>{progress[k]==="就绪"?<Check/>:null}{progress[k]?"重新检查":"准备"}</button></div>)}
             {progress.sandbox==="需修复"&&<p>请检查系统是否允许本机执行隔离。Ubuntu 建议使用 DEB 安装包，以便自动安装 Bubblewrap 依赖。</p>}
             <button onClick={()=>call("officeSite")}>打开 LibreOffice 安装页面 <ArrowUpRight/></button>
+            {s.blender!==undefined&&<BlenderSetup installed={s.blender}/>}
             <p>工作区 · {s.workspace}<br/>配置 · {s.path}</p>
             <div className="row"><span>{updater[update.state]} {update.message}</span>
               <button disabled={!!pending} onClick={()=>action(update.state==="ready"?"install":"check")}>{update.state==="ready"?"重启并安装":update.state==="preview"?"查看新版本":"检查更新"}</button></div>

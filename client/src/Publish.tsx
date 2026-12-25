@@ -120,7 +120,7 @@ function PublishDialog({file,close,intent,done}:{file:Source;close:()=>void;inte
       {draft.existing&&<p>仅收录已验证的线上版本，不重新上传或替换文件。</p>}
       {intent?.action==="gallery"&&!draft.existing&&!listing&&<p>要加入作品展，请勾选下方收录选项。直接发布只生成独立网址。</p>}
       {draft.url&&<a href={draft.url} target="_blank" rel="noreferrer">当前作品 {draft.url}</a>}
-      <details><summary>公开文件 · {draft.files.length+(original?1:0)} 项</summary>
+      <details><summary>公开文件 · {draft.files.length+(original?1:0)} 项 · {(draft.files.reduce((n,f)=>n+f.bytes,0)/1048576).toFixed(1)} MiB{original?"（另含原件）":""}</summary>
         <ul>{draft.files.map(f=><li key={f.name}>{f.name} · {Math.ceil(f.bytes/1024)} KB</li>)}{original&&<li>slides.pptx · 原始文稿</li>}</ul>
       </details>
       {draft.omittedOriginal&&<small>原件和预览合计超过限制，本次只可发布渲染后的页面。</small>}

@@ -9,6 +9,7 @@ from time import monotonic, sleep
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
+from agent_cook.sandbox.limits import MAX_SITE_ASSET
 from agent_cook.sandbox.paths import workspace_path
 from agent_cook.sandbox.urls import LOOPBACK_HOSTS, public_https_origin
 from agent_cook.sandbox.worker.browser_proxy import browser_proxy
@@ -37,7 +38,7 @@ def _serve_files(workspace: Workspace, path: str) -> Iterator[str]:
             if not relative or relative.endswith("/"):
                 relative += "index.html"
             try:
-                data = workspace.read_bytes(relative)
+                data = workspace.read_bytes(relative, MAX_SITE_ASSET)
             except (OSError, ValueError):
                 self.send_error(404)
                 return

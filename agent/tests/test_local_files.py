@@ -37,10 +37,10 @@ class LocalFilesTest(unittest.TestCase):
     def test_transfer_error_identifies_the_file(self):
         self.write("data/a.txt", b"a" * 3)
         self.write("data/b.txt", b"b" * 3)
-        with patch("agent_cook.local_files.MAX_FILE_BYTES", 2):
+        with patch("agent_cook.sandbox.limits.MAX_FILE_BYTES", 2):
             with self.assertRaisesRegex(ValueError, "a.txt"):
                 collect_inputs([self.root / "data"])
-        with patch("agent_cook.local_files.MAX_TRANSFER_BYTES", 5):
+        with patch("agent_cook.sandbox.limits.MAX_TRANSFER_BYTES", 5):
             with self.assertRaisesRegex(ValueError, "b.txt"):
                 collect_inputs([self.root / "data"])
 

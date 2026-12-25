@@ -9,18 +9,17 @@ from uuid import uuid4
 
 from agent_cook.delivery import result_snapshots
 from agent_cook.local_files import PortablePaths, portable_path
-from agent_cook.sandbox.limits import MAX_FILE_BYTES, MAX_TRANSFER_BYTES
+from agent_cook.sandbox.limits import TransferBudget
 from agent_cook.server.store import _json
 from agent_cook.state.local import LocalSession, LocalSessions
 
 
 def checked(files):
     paths = PortablePaths()
-    total = 0
+    budget = TransferBudget()
     for name, content in files.items():
         paths.add(portable_path(name))
-        total += len(content)
-        if len(content) > MAX_FILE_BYTES or total > MAX_TRANSFER_BYTES:
+        if not budget.accept(name, len(content)):
             raise ValueError("Local session exceeds transfer limit.")
     return files
 
@@ -138,7 +137,9 @@ class LocalBridge:
         except ValueError:
             results = snapshots
             inputs = {k:v for k,v in inputs.items() if k not in results}
-            if sum(map(len, [*inputs.values(), *results.values()])) > MAX_TRANSFER_BYTES:
+            try:
+                checked({**inputs, **results})
+            except ValueError:
                 inputs = {}
         saved = LocalSessions(path).save(replace(before, history=control.history, model=job.model,
                                                  image_model=job.image_model, sandbox="native", inputs=inputs,
