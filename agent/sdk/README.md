@@ -3,7 +3,7 @@
 Python 3.11 及以上版本可通过 GitHub Release 下载独立的 wheel。安装后只需 httpx，无需安装完整的桌面端。使用你自己运行的 Agent Cook 服务地址和服务令牌。服务端先完成应用授权，SDK 不需要任何第三方令牌。
 
 ```bash
-python -m pip install ./agent_cook_sdk-0.1.0.dev10-py3-none-any.whl
+python -m pip install ./agent_cook_sdk-0.1.0.dev11-py3-none-any.whl
 ```
 
 ```python
@@ -32,4 +32,4 @@ with AgentCook(os.environ["AGENT_COOK_URL"], os.environ["AGENT_COOK_SERVER_TOKEN
 
 可传入 `cook.usage(session_id=session, since="2026-12-01T00:00:00+08:00")`。结果按模型、渠道和接口分组。生图记录的 `api` 为 `images`，`calls` 表示生成张数。统计对话时应排除这组数据。缓存命中率为所有分组的 `cached` 之和除以 `cacheInput` 之和，分母为零时没有可用比率。未提供的计数为 `None`。当部分调用缺少总量时，`partial` 记录它们已知的输入或输出，可与完整调用的 `total` 相加得到下限。通过 `totalCalls`、`cacheCalls` 与 `calls` 比较上报覆盖率。
 
-当前源码版可以在 `submit` 中传 `image_model`，值取自 `cook.models()["image"]["available"]`。若希望单次任务禁用生图，改传 `disable_image=True`。两项参数互斥，均省略时使用服务默认配置。
+从 0.1.0.dev11 起，可以在 `submit` 中传 `image_model`，值取自 `cook.models()["image"]["available"]`。若希望单次任务禁用生图，改传 `disable_image=True`。两项参数互斥，均省略时使用服务默认配置。
