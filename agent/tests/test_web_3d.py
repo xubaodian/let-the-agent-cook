@@ -26,7 +26,7 @@ from agent_cook.sandbox.native.factory import NativeSandbox, NativeSandboxFactor
 from agent_cook.sandbox.worker.__main__ import _execute
 from agent_cook.server.store import Job, RunStore
 from agent_cook.settings import DATA
-from agent_cook.tools.artifacts import ArtifactExporter
+from agent_cook.tools.artifacts import ArtifactExporter, stale_submissions
 from agent_cook.tools.publish import draft
 from agent_cook.tools.spec import ToolContext
 
@@ -90,6 +90,34 @@ class Web3D(unittest.IsolatedAsyncioTestCase):
             scene = json.loads(asset[20:20 + int.from_bytes(asset[12:16], "little")])
             self.assertEqual(len(scene["meshes"]), 19)
             self.assertEqual({v["name"] for v in scene["materials"]}, {"Limestone", "Splash line", "Mooring iron"})
+
+    async def test_native_output_streams_beyond_both_transfer_limits_and_still_detects_edits(self):
+        box = NativeSandbox(self.root)
+        names = ["scene.zip", "source.zip"]
+        for name in names:
+            with (box.workspace.root / name).open("wb") as out:
+                out.write(name.encode())
+                out.truncate(17 * MIB)
+        await box.put_file("readme.txt", b"ready")
+        exporter = ArtifactExporter(self.root / "r-artifacts")
+        with self.assertRaises(SandboxError):
+            await exporter.submit(box, ["scene.zip", "missing.txt"])
+        self.assertEqual(list((self.root / "r-artifacts").iterdir()), [])
+        with patch.object(box, "get_file", side_effect=AssertionError("output must stream")):
+            submitted = await exporter.submit(box, [*names, "readme.txt"])
+            self.assertEqual(await stale_submissions(box, submitted), [])
+            (box.workspace.root / "scene.zip").write_bytes(b"edited")
+            self.assertEqual(await stale_submissions(box, submitted), ["scene.zip"])
+
+        result = RunResult("r", "OK", tuple(f.artifact for f in submitted))
+        dst = publish_results(self.root / "trace", result)
+        for name in names:
+            self.assertEqual((dst / name).stat().st_size, 17 * MIB)
+            with (dst / name).open("rb") as saved:
+                self.assertEqual(saved.read(len(name)), name.encode())
+        omitted = set()
+        self.assertEqual(result_snapshots(self.root / "trace", result, omitted=omitted), {"readme.txt": b"ready"})
+        self.assertEqual(omitted, set(names))
 
     async def test_large_site_survives_draft_submit_delivery_and_resume(self):
         box = NativeSandbox(self.root)

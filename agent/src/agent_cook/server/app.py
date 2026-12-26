@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,7 +25,7 @@ from agent_cook.server import extensions as extension_api
 from agent_cook.server.personal import Personal
 from agent_cook.server.connectors import Connectors
 from agent_cook.server.sessions import mount_sessions, save_history
-from agent_cook.server.recovery import prepare
+from agent_cook.server.recovery import LOCAL_SAVE_ERROR, prepare, recover_downloads
 from agent_cook.events.journal import RunEvents
 from agent_cook.protocol.events import RunEvent
 from agent_cook.sandbox.interface import SandboxError, SandboxFactory
@@ -121,6 +122,9 @@ class RunQueue:
             if self.store.local:
                 try:
                     self.store.local.save(effective, events.control, result)
+                except (ValueError, OSError, sqlite3.Error) as error:
+                    terminal = None
+                    raise AgentRunError(LOCAL_SAVE_ERROR) from error
                 except Exception:
                     terminal = None
                     raise
@@ -244,6 +248,9 @@ def create_app(
         record = store.get(run_id)
         if record is None:
             raise HTTPException(404, "Run not found.")
+        if store.local and record["status"] == "failed":
+            with store.connection() as db:
+                recover_downloads(store, db, record)
         return record
 
     @app.get("/healthz")

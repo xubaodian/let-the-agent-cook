@@ -72,6 +72,23 @@ def _stage(files: dict[str, bytes]) -> None:
             raise ValueError(f"Workspace file '{path}' exceeds the session's batch transfer limit.")
 
 
+def _resume_results(trace, result, inputs):
+    omitted = set()
+    snapshots = result_snapshots(trace, result, omitted=omitted)
+    for path in omitted | snapshots.keys():
+        inputs.pop(path, None)
+    budget = TransferBudget()
+    for path, data in inputs.items():
+        budget.accept(path, len(data))
+    for path in list(snapshots):
+        if not budget.accept(path, len(snapshots[path])):
+            omitted.add(path)
+            del snapshots[path]
+    if omitted:
+        print(f"{len(omitted)} 个交付文件未放入会话缓存，原件已保存在结果目录。", file=sys.stderr)
+    return snapshots
+
+
 async def _run(
     spec: AgentSpec,
     task: str,
@@ -588,7 +605,7 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
             snapshots = {name: data for name, data in saved.results.items() if name not in supplied}
             if delivered is not None:
                 try:
-                    snapshots = result_snapshots(trace, result)
+                    snapshots = _resume_results(trace, result, inputs)
                     _stage({**inputs, **snapshots})
                 except (OSError, ValueError) as error:
                     print(f"{error} Use @ to select files from the results directory for your next task.", file=sys.stderr)
@@ -841,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         result, trace, delivered = _execute(args, prepared, request.task, api_key, inputs, observer=observer,
                                             session=history, recovery=journal)
         try:
-            snapshots = result_snapshots(trace, result) if delivered else {}
+            snapshots = _resume_results(trace, result, inputs) if delivered else {}
             _stage({**inputs, **snapshots})
             store.save(LocalSession(
                 id=result.run_id, history=history, model=prepared[0].model, image_model=prepared[2]["image_model"],

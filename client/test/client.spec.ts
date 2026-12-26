@@ -261,7 +261,8 @@ test("continue an interrupted session from the normal composer without a resume 
     const responses:Record<string,unknown>={
       models:{chat:{default:"test",available:["test"]},image:{available:[]}},capabilities:{workspace:true},
       sessions:[{id:"s",name:"离线场景",project_id:null}],
-      "sessions/s":[{run_id:"failed",model:"test",task:"制作场景",status:"failed",artifacts:[],
+      "sessions/s":[{run_id:"failed",model:"test",task:"制作场景",status:"failed",
+        artifacts:[{id:"a",path:"failed-artifacts/batch/scene.html",media_type:"text/html"}],
         error:"连接中断",...(!sent.length&&{recovery})},
         ...(sent.length?[{run_id:"next",task:"继续",model:"test",status:"succeeded",artifacts:[],
           text:"完成",restored:recovery}]:[])]
@@ -271,6 +272,8 @@ test("continue an interrupted session from the normal composer without a resume 
   await page.goto("/")
   await page.getByText("离线场景",{exact:true}).click()
   await expect(page.getByText("连接中断",{exact:true})).toBeVisible()
+  await expect(page.getByRole("button",{name:"下载 scene.html"})).toBeVisible()
+  await expect(page.locator(".delivery").getByRole("button",{name:/发布/})).toHaveCount(0)
   await expect(page.getByRole("button",{name:/继续执行|继续协作|带上补充继续/})).toHaveCount(0)
   expect(sent).toHaveLength(0)
   const composer=page.locator(".input textarea")

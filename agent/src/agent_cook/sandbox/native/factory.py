@@ -4,10 +4,12 @@ import os
 import shutil
 import sys
 from collections.abc import Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from typing import Any
 
 from agent_cook.sandbox.dependencies import (
@@ -64,6 +66,33 @@ class NativeSandbox:
                 return self.workspace.read_bytes(path, file_limit(path))
             except (OSError, ValueError) as error:
                 raise SandboxError(str(error)[:400]) from error
+
+    async def export_file(self, path: str, target: Path | None = None) -> str:
+        """Stream a regular local output into host staging, or only verify its digest."""
+        stop = Event()
+
+        def copy():
+            digest = sha256()
+            with self.workspace.open_file(path) as source:
+                if target and os.fstat(source.fileno()).st_size > shutil.disk_usage(target.parent).free:
+                    raise SandboxError("Not enough free space to export this file.")
+                with target.open("xb") if target else nullcontext() as output:
+                    while not stop.is_set() and (chunk := source.read(1024 * 1024)):
+                        digest.update(chunk)
+                        if output:
+                            output.write(chunk)
+            return digest.hexdigest()
+
+        async with self._lock:
+            task = asyncio.create_task(asyncio.to_thread(copy))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                stop.set()
+                await asyncio.gather(task, return_exceptions=True)
+                raise
+            except (OSError, ValueError) as error:
+                raise SandboxError(f"Cannot export '{path}'. Check the workspace file and free disk space.") from error
 
     async def _runtime(self, name: str) -> tuple[Path, tuple[Path, ...]]:
         binary = name.lower() if sys.platform == "win32" else name

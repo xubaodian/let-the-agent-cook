@@ -130,7 +130,12 @@ class LocalBridge:
         results = dict(before.results)
         for name in self.store.input_files(job.file_ids, load=False):
             results.pop(name, None)
-        snapshots = result_snapshots(self.store.artifacts / "trace", result) if result.artifacts else {}
+        omitted = set()
+        snapshots = result_snapshots(self.store.artifacts / "trace", result, omitted=omitted) if result.artifacts else {}
+        for name in omitted | snapshots.keys():
+            # An evicted replacement must not resurrect an older file on the next turn.
+            inputs.pop(name, None)
+            results.pop(name, None)
         results.update(snapshots)
         try:
             checked({**inputs, **results})
@@ -143,7 +148,7 @@ class LocalBridge:
                 inputs = {}
         saved = LocalSessions(path).save(replace(before, history=control.history, model=job.model,
                                                  image_model=job.image_model, sandbox="native", inputs=inputs,
-                                                 results=results, result_dir=None if snapshots else before.result_dir))
+                                                 results=results, result_dir=None if result.artifacts else before.result_dir))
         with self.store.connection() as db:
             db.execute("INSERT INTO local_links(session_id,source,revision,messages) VALUES (?,?,?,?) "
                        "ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision,messages=excluded.messages",

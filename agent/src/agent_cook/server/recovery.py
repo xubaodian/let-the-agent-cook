@@ -1,5 +1,6 @@
 """Bind the private runtime journal to ordinary session runs, including desktop sessions."""
 import json
+import re
 from dataclasses import replace
 
 from agent_cook.local_files import LocalTree, portable_path
@@ -9,6 +10,8 @@ from agent_cook.state.recovery import Recovery
 from agent_cook.state.session import Message
 
 INTERRUPTED = {"failed", "cancelled", "interrupted"}
+LOCAL_SAVE_ERROR = "本机会话保存失败。请检查磁盘空间，以及同一会话是否在其他终端被修改。"
+_SAVE_ERRORS = {LOCAL_SAVE_ERROR, "Unable to restore or save the task. Refresh the session and check its files."}
 
 
 def eligible(db, key):
@@ -60,20 +63,47 @@ def decorate(db, key, runs):
             break
 
 
-def _legacy_files(store, db, source, files):
+def _recorded_exports(db, source):
     # Only re-open paths actually exported by the root run, under its own artifact directory.
-    budget = TransferBudget()
-    imported = {}
     for event, in db.execute("""
         SELECT event FROM events WHERE run_id=? AND json_extract(event,'$.type')='artifact.created'
         AND json_extract(event,'$.parent_run_id') IS NULL ORDER BY seq DESC""", (source,)):
-        path = json.loads(event)["data"]["artifact"]["path"]
-        parts = path.split("/", 2)
-        if len(parts) != 3 or parts[0] != source + "-artifacts" or parts[2] in files or parts[2] in imported:
+        record = json.loads(event)
+        item = record["data"]["artifact"]
+        parts = item["path"].split("/", 2)
+        if (len(parts) != 3 or parts[0] != source + "-artifacts" or record.get("run_id", source) != source):
+            continue
+        yield parts[1], parts[2], item
+
+
+def recover_downloads(store, db, run):
+    """Expose receipts left by failed desktop saves, without changing history or retrying a tool."""
+    if not store.local or run["status"] != "failed" or run["artifacts"] or run["error"] not in _SAVE_ERRORS:
+        return
+    found = {}
+    for batch, name, item in _recorded_exports(db, run["run_id"]):
+        if (name in found or not re.fullmatch(r"[0-9a-f]{32}", batch)
+                or not re.fullmatch(batch + r"-[1-9][0-9]*", item.get("id", ""))):
             continue
         try:
-            name = portable_path(parts[2])
-            content = LocalTree(store.artifacts).read_bytes(path, budget.available(name))
+            with LocalTree(store.artifacts).open_file(item["path"]):
+                found[name] = item
+        except (OSError, ValueError):
+            continue
+    if found:
+        run["artifacts"] = list(reversed(found.values()))
+        run["error"] = "会话未能完整保存。下方是本轮已提交、仍可下载的文件，请核对版本。"
+
+
+def _legacy_files(store, db, source, files):
+    budget = TransferBudget()
+    imported = {}
+    for _, name, item in _recorded_exports(db, source):
+        if name in files or name in imported:
+            continue
+        try:
+            name = portable_path(name)
+            content = LocalTree(store.artifacts).read_bytes(item["path"], budget.available(name))
         except (OSError, ValueError):
             continue
         if budget.accept(name, len(content)):

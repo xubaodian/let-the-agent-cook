@@ -129,6 +129,7 @@ export function Turn({run,progress,assets,open,finish,signalState,autoReview}:{
     {run.status==="succeeded"&&<PublicationCard run={run} value={receipt||run.receipt} auto={autoReview} done={record}/>}
     {run.status==="cancelled"&&<small>已停止</small>}
     {run.recovery?.partial&&<small>{run.recovery.legacy?"旧版记录不完整，仅能恢复原任务、附件和部分进度。":"部分工作文件可能缺失。"}</small>}
-    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open} done={record}/>)}</div>}
+    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open}
+      recovered={run.status==="failed"} done={record}/>)}</div>}
   </article>
 }
