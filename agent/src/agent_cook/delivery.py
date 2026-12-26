@@ -1,10 +1,11 @@
 import os
+import shutil
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
 from agent_cook.core.types import RunResult
 from agent_cook.local_files import LocalTree, PortablePaths, portable_path
-from agent_cook.sandbox.limits import TransferBudget, file_limit
+from agent_cook.sandbox.limits import TransferBudget
 
 
 def _exported_files(result: RunResult) -> dict[str, str]:
@@ -34,17 +35,29 @@ def publish_results(trace: Path, result: RunResult) -> Path | None:
         for relative, exported in _exported_files(result).items():
             target = stage.joinpath(*PurePosixPath(relative).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes(exported, file_limit(relative)))
+            with source.open_file(exported) as stream, target.open("xb") as output:
+                shutil.copyfileobj(stream, output, length=1024 * 1024)
         stage.rename(destination)
     return destination
 
 
-def result_snapshots(trace: Path, result: RunResult) -> dict[str, bytes]:
+def result_snapshots(
+    trace: Path, result: RunResult, *, omitted: set[str] | None = None,
+) -> dict[str, bytes]:
+    """Cache exported bytes for resume. A desktop export also lives in the artifact store."""
     source = LocalTree(trace.parent)
     budget = TransferBudget()
     snapshots = {}
     for relative, exported in _exported_files(result).items():
-        data = source.read_bytes(exported, budget.available(relative))
+        limit = budget.available(relative)
+        with source.open_file(exported) as stream:
+            # Each submission was validated independently. Never turn their combined
+            # size into a failed delivery or put an incomplete file in SQLite.
+            if omitted is not None and os.fstat(stream.fileno()).st_size > limit:
+                omitted.add(relative)
+                continue
+            data = stream.read(limit + 1)
+        if not budget.accept(relative, len(data)):
+            raise ValueError(f"Result '{relative}' exceeds the snapshot transfer limit.")
         snapshots[relative] = data
-        budget.accept(relative, len(data))
     return snapshots

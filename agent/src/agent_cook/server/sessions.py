@@ -8,8 +8,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 from typing import Annotated
 
-from agent_cook.local_files import LocalTree, PortablePaths
-from agent_cook.sandbox.limits import TransferBudget
+from agent_cook.local_files import LocalTree, PortablePaths, portable_path
+from agent_cook.sandbox.limits import MAX_SITE_EXPANDED, TransferBudget
 from agent_cook.state.local import LocalSession
 from agent_cook.state.session import Checkpoint, Message, Session
 from agent_cook.tools.spec import ToolCall
@@ -26,6 +26,7 @@ def save_history(job, control):
 
 def restore(store, job, control):
     files = store.input_files(job.file_ids)
+    cached = {}
     if job.session_id is None:
         return files
     with store.connection() as db:
@@ -116,10 +117,9 @@ def restore(store, job, control):
         if store.local:
             control.local = store.local.load(job.session_id)
             if control.local:
-                from agent_cook.server.local import checked
                 _, saved = control.local
                 control.history = saved.continue_history(job.model)
-                return checked({**saved.inputs, **saved.results, **files})
+                cached = {**saved.inputs, **saved.results}
         # Resolve latest versions before loading bytes. Never trust paths from the client.
         sources = {}
         if job.planning:
@@ -154,7 +154,13 @@ def restore(store, job, control):
                 parts = item["path"].split("/", 2)
                 if len(parts) == 3 and parts[0] == run["id"] + "-artifacts":
                     sources[parts[2]] = (None, item["path"])
+    # The local CLI mirror is a bounded cache. Also consult this session's durable
+    # exports for files that didn't fit, without copying them all into SQLite.
+    for name in cached:
+        sources.setdefault(name, (None, None))
     budget = TransferBudget()
+    if control.local:
+        budget.files = MAX_SITE_EXPANDED  # Same bound as native interruption recovery.
     paths = PortablePaths()
     for name, data in files.items():
         if not budget.accept(name, len(data)):
@@ -165,12 +171,17 @@ def restore(store, job, control):
         if name in files:
             continue
         try:
-            paths.add(name)
-            if path:
+            if name in cached:
+                content = cached[name]
+            elif path:
                 with LocalTree(store.artifacts).open_file(path) as f:
                     content = f.read(budget.available(name) + 1)
             else:
                 content = store.input_files((key,))[name]
+            if len(content) > budget.available(name):
+                skipped.append(name)
+                continue
+            paths.add(portable_path(name))
         except (OSError, ValueError):
             skipped.append(name)
             continue
@@ -280,9 +291,11 @@ def mount_sessions(app, store, queue):
             ).fetchall()
         runs = [{**{k: r[k] for k in r.keys() if k != "request"}, **json.loads(r["request"]), "artifacts": json.loads(r["artifacts"])}
                 for r in rows]
-        from agent_cook.server.recovery import decorate
+        from agent_cook.server.recovery import decorate, recover_downloads
         with store.connection() as db:
             decorate(db, key, runs)
+            for run in runs:
+                recover_downloads(store, db, run)
         return store.publications.decorate(key, runs) if getattr(store, "publications", None) else runs
 
     def active(key):

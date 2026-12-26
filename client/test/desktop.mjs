@@ -10,7 +10,8 @@ const data=await mkdtemp(path.join(tmpdir(),"cook smoke "))
 const config=path.join(data,"config","agent-cook")
 await mkdir(config,{recursive:true})
 await writeFile(path.join(config,"models.json"),JSON.stringify({chat:{available:["fixture/chat"]}}))
-const requests=[]
+const requests=[],cursors={a:[],b:[]}
+let completed=false
 const service=createServer((req,res)=>{
   requests.push([req.url,req.headers.authorization])
   res.setHeader("content-type","application/json")
@@ -29,7 +30,22 @@ const service=createServer((req,res)=>{
     response.arrayBuffer().then(buf=>res.end(Buffer.from(buf)))
     return
   }
+  const match=/^\/v1\/runs\/([ab])\/events(?:\?.*)?$/.exec(req.url)
+  if(match){
+    const id=match[1],cursor=Number(req.headers["last-event-id"])
+    cursors[id].push(cursor)
+    const events=cursor===0?[
+      {seq:1,type:"run.started",data:{}},
+      {seq:2,type:"message.delta",data:{turn:1,text:"进度-"+id}},
+    ]:completed&&id==="a"?[{seq:3,type:"run.completed",data:{}}]:[]
+    res.setHeader("content-type","text/event-stream")
+    return res.end(events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""))
+  }
   const payload={
+    "/v1/sessions":["a","b"].map(id=>({id,name:"并行会话-"+id,project_id:null})),
+    "/v1/sessions/a":[{run_id:"a",model:"fixture/remote",task:"任务 A",artifacts:[],
+      status:completed?"succeeded":"running",text:completed?"已完成 A":""}],
+    "/v1/sessions/b":[{run_id:"b",model:"fixture/remote",task:"任务 B",artifacts:[],status:"running"}],
     "/v1/models":{chat:{default:"fixture/remote",available:["fixture/remote"]},image:{default:null,available:[]}},
     "/v1/capabilities":{workspace:false},
     "/v1/personal":{goals:[],rules:[],items:[],drafts:[],connections:{recipients:[]}},
@@ -152,6 +168,20 @@ try {
   expect(await remote.evaluate(()=>window.cook)).toBeUndefined()
   await expect(page.locator(".tree")).toContainText("桌面测试")
   await expect(page.locator(".tree")).not.toContainText("异地项目")
+  await remote.getByTitle("关闭",{exact:true}).click()
+  for(let i=0;i<8;i++){
+    const id=i%2?"b":"a"
+    await remote.getByRole("button",{name:"并行会话-"+id,exact:true}).click()
+    await expect(remote.locator("article")).toContainText("进度-"+id)
+  }
+  await expect.poll(()=>cursors.b).toContain(2)
+  expect(cursors.a.filter(n=>n===0)).toHaveLength(1)
+  expect(cursors.b.filter(n=>n===0)).toHaveLength(1)
+  expect(requests.some(([path])=>path==="/v1/runs/b/events?follow=false")).toBeTruthy()
+  await remote.getByRole("button",{name:"并行会话-a",exact:true}).click()
+  await expect(remote.locator("article")).toContainText("进度-a")
+  completed=true
+  await expect(remote.locator("article")).toContainText("已完成 A")
   expect(requests.every(([,auth])=>auth==="Bearer fixture-remote")).toBeTruthy()
   const closed=remote.waitForEvent("close")
   await page.getByText("断开并移除本机凭据").click()

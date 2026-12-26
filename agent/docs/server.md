@@ -1,14 +1,16 @@
 # HTTP Server
 
-`agent-cook serve` 运行一个 FastAPI 服务进程。客户端提交任务后取得 Run ID。后台按并发上限执行，并把排队状态、附件和事件存入数据目录的 SQLite，产物存入同一目录的 `artifacts/`。
+`agent-cook serve` 运行一个 FastAPI 服务进程。客户端提交任务后取得 Run ID。后台按会话调度，并把排队状态、附件和事件存入数据目录的 SQLite，产物存入同一目录的 `artifacts/`。
 
 ## 启动
 
 用 `./install` 或 `install.cmd` 准备环境，在系统用户目录的 `agent-cook.json` 填写 `api_keys.openrouter`、`models.chat` 和独立的 `server.token`。同一文件可配置 Exa、E2B、生图模型和服务默认值。[配置位置](install.md#配置) · [配置示例](../agent-cook.example.json)
 
 ```bash
-./cook serve --host 127.0.0.1 --port 8000 --concurrency 2
+./cook serve --host 127.0.0.1 --port 8000
 ```
+
+默认允许独立会话同时运行，`--concurrency 0` 表示不设并发上限。独立部署可以显式设置正整数限制，命令行优先于 `server.concurrency`。桌面内置服务启动时固定传入 `--concurrency 0`，不受旧配置文件中单任务默认值的影响。同一会话内的补充要求使用 `steer`。模型配额和机器资源仍可能影响实际速度。
 
 加入 `--sandbox docker` 或 `--sandbox e2b` 可接收文件、运行脚本和交付产物。用 `server.data_dir` 或 `--data-dir` 指定持久化目录。每个数据目录由一个服务进程使用。用 `--config` 指定配置文件，或用 `--request` 加载部署者维护的任务和扩展选项。请求里的任务、附件 ID 与模型选项通过 HTTP 提交。
 
@@ -23,7 +25,7 @@
 | `POST /v1/files?name=sales.csv` | 请求体是文件原始字节。返回 `file_id` |
 | `POST /v1/runs` | JSON 包含 `task`、可选 `file_ids`、`model` 和 `image_model`。传 `disable_image: true` 可跳过默认生图模型，不能同时指定模型。返回 `202` 以及 `run_id` |
 | `GET /v1/runs/{id}` | 查询任务状态、答复和产物 |
-| `GET /v1/runs/{id}/events` | 获取 SSE 事件流。设置 `Last-Event-ID` 从指定序号之后续接 |
+| `GET /v1/runs/{id}/events` | 获取 SSE 事件流。设置 `Last-Event-ID` 从指定序号之后续接。加 `?follow=false` 只读取当前可用的至多 128 条事件并立即返回 |
 | `POST /v1/runs/{id}/cancel` | 请求取消排队中或执行中的任务 |
 | `GET /v1/runs/{id}/artifacts/{artifact_id}` | 下载产物 |
 
@@ -36,10 +38,12 @@
 1. 可选地 POST `/v1/projects`，正文包含 `name` 和 `instructions`。POST `/v1/sessions`，传入 `name` 和可选的 `project_id`。两个集合都可 GET 列表，PATCH 对应 ID 可以改名和归档。
 2. POST `/v1/runs` 时带上 `session_id`。同一会话只允许一个活动任务。上传的文件支持相对目录，重名路径由新附件覆盖。后续轮次会恢复成功任务的对话、检查点和可容纳的附件及交付文件，超出传输预算时告知模型。普通会话的任务如果失败、被取消或者服务中断，下一条消息会接上已保存的进度。
 3. GET `/v1/sessions/{id}` 获取会话中的任务。订阅每次运行的 SSE，按序号去重。每次 `model.started` 后累积 `message.delta`，以最终运行记录为准。中途退出客户端不影响服务。
-4. POST `/v1/runs/{id}/steer` 提交 `{"text":"请改用中文"}`，在完整的工具调用与结果之后注入。POST 同路径下的 `pause` 和 `resume` 可在模型或工具边界等待和恢复。正在运行的工具会先完成，暂停期间占用一个运行名额。要立即结束请用 `cancel`。
+4. POST `/v1/runs/{id}/steer` 提交 `{"text":"请改用中文"}`，在完整的工具调用与结果之后注入。POST 同路径下的 `pause` 和 `resume` 可在模型或工具边界等待和恢复。正在运行的工具会先完成，显式配置并发上限时，暂停期间仍占用一个名额。要立即结束请用 `cancel`。
 5. GET `/v1/capabilities` 查看服务启用的工作区、扩展和搜索能力。客户端无法提交任意插件路径。
 
 ### 继续中断的任务
+
+普通会话的下一条消息会接续已保存的问答、工具调用和结果。任务结束不会触发摘要。预计输入超过 360,000 token 时，较早的上下文会被压缩，后续请求使用原始任务、压缩记录和未覆盖的消息。
 
 查看 `GET /v1/sessions/{id}`。可继续的任务带有 `recovery`，包括来源 `source`、已完成的模型轮数 `rounds`、保存的新增或变动工作文件数 `files`、不完整标记 `partial`。在同一会话提交新消息即可继续。也可以显式提交 `{"session_id":"…","task":"继续","resume_from":"…"}`，使用 `recovery.source` 指定恢复点。已恢复的运行带有 `restored`，事件流提供 `context.restored`。恢复未结束的调用时，缺少工具结果的位置会标为结果未知，运行时不会重放旧调用。
 

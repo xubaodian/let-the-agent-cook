@@ -53,17 +53,20 @@ def installer_environment(staging: Path, paths: tuple[Path, ...]) -> dict[str, s
     return environment
 
 
-def python_install_args(uv: str, python: Path, staging: Path, packages: dict[str, str]) -> list[str]:
+def python_install_args(uv: str, python: Path, staging: Path, packages: dict[str, str],
+                        cache: Path | None = None) -> list[str]:
     requirements = staging / "requirements.txt"
     requirements.write_text("\n".join(packages.values()) + "\n", encoding="utf-8")
     return [
-        uv, "--no-config", "--no-cache", "--no-progress", "--no-python-downloads", "pip", "install",
+        uv, "--no-config", *(["--cache-dir", str(cache)] if cache else ["--no-cache"]),
+        "--no-progress", "--no-python-downloads", "pip", "install",
         "--only-binary", ":all:", "--link-mode", "copy", "--default-index", "https://pypi.org/simple",
         "--python", str(python), "--target", str(staging / PYTHON_PACKAGES), "-r", str(requirements),
     ]
 
 
-def npm_install_args(node: Path, npm: Path, staging: Path, packages: dict[str, str]) -> list[str]:
+def npm_install_args(node: Path, npm: Path, staging: Path, packages: dict[str, str],
+                        cache: Path | None = None) -> list[str]:
     (staging / "package.json").write_text(
         json.dumps({"name": "agent-cook-task", "private": True, "dependencies": packages}), encoding="utf-8",
     )
@@ -73,7 +76,7 @@ def npm_install_args(node: Path, npm: Path, staging: Path, packages: dict[str, s
     global_config.touch()
     return [
         str(node), str(npm), "install", "--prefix", str(staging),
-        "--userconfig", str(user_config), "--globalconfig", str(global_config), "--cache", str(staging / "cache"),
+        "--userconfig", str(user_config), "--globalconfig", str(global_config), "--cache", str(cache or staging / "cache"),
         "--registry", "https://registry.npmjs.org/", "--ignore-scripts",
         "--allow-git=none", "--allow-remote=none", "--allow-directory=none", "--allow-file=none",
         "--no-audit", "--no-fund", "--no-bin-links", "--fetch-retries=1", "--loglevel=error",

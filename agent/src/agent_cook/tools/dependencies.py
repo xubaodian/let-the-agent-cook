@@ -31,7 +31,7 @@ _DEFINITION = ToolDefinition(
 
 
 def register_dependency_tool(registry: ToolRegistry) -> str:
-    installed: dict[str, dict[str, str]] = {}
+    installed: dict[tuple[str, str], dict[str, str]] = {}
     lock = asyncio.Lock()
 
     async def install(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
@@ -41,13 +41,14 @@ def register_dependency_tool(registry: ToolRegistry) -> str:
         except ValueError as error:
             raise ToolError(str(error)) from error
         async with lock:
-            combined = {**installed.get(ecosystem, {}), **requested}
+            key = (context.run_id, ecosystem)
+            combined = {**installed.get(key, {}), **requested}
             specifications = list(combined.values()) if ecosystem == "python" else [
                 name if pin == "*" else f"{name}@{pin}" for name, pin in combined.items()
             ]
             sandbox = await context.get_sandbox()
             try:
-                await sandbox.request(
+                result = await sandbox.request(
                     INSTALL_DEPENDENCIES, {"ecosystem": ecosystem, "packages": specifications},
                     timeout_seconds=MAX_COMMAND_SECONDS + 10,
                 )
@@ -55,8 +56,9 @@ def register_dependency_tool(registry: ToolRegistry) -> str:
                 if str(error) == "Unknown workspace operation or invalid arguments.":
                     raise ToolError("Update the Docker workspace image or E2B template to install packages.") from error
                 raise
-            installed[ecosystem] = combined
-            return ToolResult(json.dumps({"ecosystem": ecosystem, "packages": specifications}))
+            installed[key] = combined
+            return ToolResult(json.dumps({"ecosystem": ecosystem, "packages": specifications,
+                                          "reused": result.get("reused") is True}))
 
     registry.register(_DEFINITION, install)
     return INSTALL_DEPENDENCIES

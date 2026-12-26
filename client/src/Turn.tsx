@@ -1,8 +1,8 @@
 import {effortLabels} from "./Reasoning"
 import {RunUsage} from "./Usage"
 import {Plan} from "./Plan"
-import {memo, useEffect, useId, useMemo, useRef, useState} from "react"
-import {History,Play,Check, ChevronRight, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
+import {memo, useEffect, useId, useMemo, useState} from "react"
+import {History,Check, ChevronRight, CircleAlert, LoaderCircle, Terminal} from "lucide-react"
 import {type Log, type Run, type Asset, active, stream} from "./api"
 import {Message} from "./Preview"
 import {PublicationCard,type Receipt} from "./Publish"
@@ -33,47 +33,67 @@ function Tools({tools,busy}:{tools:Tool[];busy:boolean}){
   })}</div>
 }
 
-export function Turn({run,assets,open,finish,signalState,autoReview,resume,sending,hasDraft}:{
-  resume?:()=>void; sending?:boolean; hasDraft?:boolean;
+// The cursor includes events omitted from the rendered timeline (e.g. pause and recovery).
+export type ProgressSnapshot={
+  logs:Log[]; cursor:number; phase:string; restored?:Run["restored"]; complete?:boolean
+}
+
+export function Turn({run,progress,assets,open,finish,signalState,autoReview}:{
+  progress:Map<string,ProgressSnapshot>
   autoReview?:boolean;
   run:Run; assets:Asset[]; open:(a:Asset)=>void; finish:()=>void; signalState:(s:string)=>void
 }) {
-  const [logs,set]=useState<Log[]>([])
-  const [liveRecovery,restore]=useState<Run["restored"]>()
-  const restored=run.restored??liveRecovery
+  const [snapshot,render]=useState<ProgressSnapshot>(()=>progress.get(run.run_id)??{logs:[],cursor:0,phase:""})
+  const {logs,phase}=snapshot
+  const restored=run.restored??snapshot.restored
   const traceId=useId()
   const [traceOpen,toggleTrace]=useState<boolean>()
   const [lost,show]=useState("")
   const [receipt,record]=useState<Receipt>()
-  const loaded=useRef(false)
   const busy=active(run)
   const cli=run.origin==="cli"
   // Follow status until the reader makes an explicit choice for this run.
   const expanded=traceOpen??(busy||run.status==="failed")
   useEffect(()=>{
-    if(cli||loaded.current)return
+    if(cli)return
+    if(busy&&phase)signalState(phase)
+    if(snapshot.complete){
+      if(busy)finish()
+      return
+    }
     const stop=new AbortController()
-    stream(run.run_id,stop.signal,items=>{
-      if(stop.signal.aborted)return
-      set(old=>append(old,items))
-      if(busy)for(const {type,parent_run_id,data} of items){
-        if(parent_run_id)continue
-        if(type==="context.restored"&&data.source)restore({source:data.source,rounds:data.rounds??0,
-          files:data.files??0,partial:!!data.partial,legacy:data.legacy})
-        if(type==="run.pausing"||type==="run.paused"||type==="run.resumed"||type==="run.started")signalState(type)
+    let current=snapshot
+    function save(next:ProgressSnapshot){
+      current=next
+      progress.set(run.run_id,next)
+      render(next)
+    }
+    void stream(run.run_id,stop.signal,{
+      after:current.cursor,live:busy,retrying:show,refresh:finish,
+      receive(items){
+        if(stop.signal.aborted)return
+        const next={...current,logs:append(current.logs,items),cursor:items.at(-1)!.seq}
+        for(const {type,parent_run_id,data} of items){
+          if(parent_run_id)continue
+          if(type==="context.restored"&&data.source)next.restored={source:data.source,rounds:data.rounds??0,
+            files:data.files??0,partial:!!data.partial,legacy:data.legacy}
+          if(["run.pausing","run.paused","run.resumed","run.started"].includes(type))next.phase=type
+        }
+        if(busy&&next.phase!==current.phase)signalState(next.phase)
+        save(next)
       }
-    },show,busy).then(()=>{
-      if(stop.signal.aborted)return
-      loaded.current=true
+    }).then(complete=>{
+      if(stop.signal.aborted||!complete)return
+      save({...current,complete:true})
       if(busy)finish()
     })
     return ()=>stop.abort()
-  },[run.run_id,busy,cli])
+  },[run.run_id,busy,cli,progress])
   const {rows,answer,current,submitted,count,rounds,failed}=useMemo(()=>timeline(logs),[logs])
   const text=busy?(submitted?"":answer):assets.length?"":run.text
   const summary=<>
     {busy?<LoaderCircle className="spin"/>:<Terminal/>}
-    <span>{cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!logs.length?"等待运行":"正在处理"):"执行记录"}
+    <span>{cli?"来自本机 CLI · 会话快照":busy?(run.status==="queued"&&!phase&&!logs.length?"排队中":"正在处理"):"执行记录"}
       {busy&&current?" · 第 "+current+" 轮":rounds>1?" · "+rounds+" 轮":""}
       {!!count&&" · "+count+" 次工具调用"}</span>
     {failed>0&&<span className="trace-failure">{failed} 次失败</span>}
@@ -108,18 +128,8 @@ export function Turn({run,assets,open,finish,signalState,autoReview,resume,sendi
     {run.error&&<p role="alert">{run.error}</p>}
     {run.status==="succeeded"&&<PublicationCard run={run} value={receipt||run.receipt} auto={autoReview} done={record}/>}
     {run.status==="cancelled"&&<small>已停止</small>}
-    {run.recovery&&resume&&<div className="recovery">
-      <History/>
-      <div>
-        <strong>{run.recovery.legacy?"可以找回原任务":`进度已保存 · ${run.recovery.rounds} 轮`}</strong>
-        <small>{run.recovery.legacy?"旧版仅保留任务描述、附件和部分记录。":
-          (run.recovery.files?`已保存 ${run.recovery.files} 个工作文件。`:"")+
-          (run.recovery.partial?"部分文件可能缺失。":"")+"直接发送消息也会接着上次的进度处理。"}</small>
-      </div>
-      <button className="solid" disabled={sending} onClick={resume}>
-        <Play/>{hasDraft?"带上补充继续":run.planning?"继续协作":"继续执行"}
-      </button>
-    </div>}
-    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open} done={record}/>)}</div>}
+    {run.recovery?.partial&&<small>{run.recovery.legacy?"旧版记录不完整，仅能恢复原任务、附件和部分进度。":"部分工作文件可能缺失。"}</small>}
+    {!!assets.length&&<div className="assets">{assets.map(a=><Delivery key={a.id} file={a} open={open}
+      recovered={run.status==="failed"} done={record}/>)}</div>}
   </article>
 }

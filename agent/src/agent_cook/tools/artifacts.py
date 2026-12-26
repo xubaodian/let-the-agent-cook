@@ -16,13 +16,15 @@ SUBMIT_RESULTS = "submit_results"
 
 async def stale_submissions(sandbox: Sandbox, files: Iterable[SubmittedFile]) -> list[str]:
     stale = []
+    stream = getattr(sandbox, "export_file", None)
     for file in files:
         try:
-            data = await sandbox.get_file(file.workspace_path)
+            digest = (await stream(file.workspace_path) if stream else
+                      sha256(await sandbox.get_file(file.workspace_path)).hexdigest())
         except SandboxError:
             stale.append(file.workspace_path)
         else:
-            if sha256(data).hexdigest() != file.sha256:
+            if digest != file.sha256:
                 stale.append(file.workspace_path)
     return stale
 
@@ -53,6 +55,7 @@ class ArtifactExporter:
         submission = uuid4().hex
         destination = self._directory / submission
         budget = TransferBudget()
+        stream = getattr(sandbox, "export_file", None)
         files = []
         with TemporaryDirectory(prefix=".pending-", dir=self._directory) as staging:
             stage = Path(staging)
@@ -60,17 +63,21 @@ class ArtifactExporter:
                 target = stage.joinpath(*PurePosixPath(path).parts)
                 if not target.is_relative_to(stage):
                     raise ToolError("The result path is not valid on this host.")
-                data = await sandbox.get_file(path)
-                if not budget.accept(path, len(data)):
-                    raise ToolError("The result batch exceeds the export limit. Submit fewer files.")
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("xb") as stream:
-                    stream.write(data)
+                if stream:
+                    digest = await stream(path, target)
+                else:
+                    data = await sandbox.get_file(path)
+                    if not budget.accept(path, len(data)):
+                        raise ToolError("The result batch exceeds the export limit. Submit fewer files.")
+                    with target.open("xb") as output:
+                        output.write(data)
+                    digest = sha256(data).hexdigest()
                 artifact = ArtifactRef(
                     id=f"{submission}-{index}",
                     path=(PurePosixPath(self._directory.name) / submission / path).as_posix(),
                     media_type=mimetypes.guess_type(path)[0] or "application/octet-stream",
                 )
-                files.append(SubmittedFile(path, sha256(data).hexdigest(), artifact))
+                files.append(SubmittedFile(path, digest, artifact))
             stage.rename(destination)
         return tuple(files)

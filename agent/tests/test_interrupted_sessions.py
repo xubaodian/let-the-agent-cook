@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from agent_cook.core.run import run_agent
 from agent_cook.core.types import AgentRunError, AgentSpec
@@ -107,6 +108,92 @@ class InterruptedSessions(unittest.IsolatedAsyncioTestCase):
 
     async def upload(self, content):
         return (await self.client.post("files", params={"name": "in.txt"}, content=content)).json()["file_id"]
+
+    async def test_normal_followup_sees_the_same_messages_and_tool_results_across_restart(self):
+        self.steps = [ModelTurn(Message("assistant", "initial answer"), "stop"),
+                      batch(call("order", "mcp__shop__order", count=3)), AgentRunError("offline")]
+        async with self.service():
+            self.assertEqual((await self.send("first request"))["status"], "succeeded")
+            self.assertEqual((await self.send("second request"))["status"], "failed")
+            expected = [m for m in self.seen[-1] if m.role != "system"]
+            self.assertEqual([m.role for m in expected], ["user", "assistant", "user", "assistant", "tool"])
+            self.assertEqual(expected[-1].content, "external receipt")
+        self.steps = [DONE, DONE]
+        async with self.service():
+            self.assertEqual((await self.send("继续"))["status"], "succeeded")
+            continued = [*expected, Message("user", "继续")]
+            self.assertEqual([m for m in self.seen[-1] if m.role != "system"], continued)
+            self.assertEqual((await self.send("follow up"))["status"], "succeeded")
+            self.assertEqual([m for m in self.seen[-1] if m.role != "system"],
+                             [*continued, DONE.message, Message("user", "follow up")])
+            self.assertEqual(self.actions, [{"count": 3}])
+
+    async def test_desktop_delivers_multiple_batches_even_when_the_resume_snapshot_is_full(self):
+        files = {"one.txt": "1111", "two.txt": "2222", "three.txt": "3333"}
+        self.steps = [
+            batch(*(call("write-" + name, "write_file", path=name, content=data) for name, data in files.items())),
+            batch(call("first", "submit_results", paths=["one.txt"])),
+            batch(call("incomplete", "submit_results", paths=["two.txt", "missing.txt"])),
+            batch(call("second", "submit_results", paths=["two.txt"])),
+            batch(call("third", "submit_results", paths=["three.txt"])), DONE,
+        ]
+        self.enterContext(patch("agent_cook.sandbox.limits.MAX_TRANSFER_BYTES", 6))
+        async with self.service():
+            result = await self.send("deliver in batches")
+            self.assertEqual(result["status"], "succeeded", result)
+            self.assertEqual(result["text"], "Done")
+            self.assertEqual(len(result["artifacts"]), 3)
+            self.assertIn("missing.txt", next(m.content for m in self.seen[-1] if m.tool_call_id == "incomplete"))
+
+        async with self.service() as client:
+            previous = (await self.history())[-1]
+            self.assertNotIn("recovery", previous)
+            for artifact in previous["artifacts"]:
+                response = await client.get(f"runs/{result['run_id']}/artifacts/{artifact['id']}")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text, files[Path(artifact["path"]).name])
+            self.steps = [DONE]
+            self.assertEqual((await self.send("follow up"))["status"], "succeeded")
+            self.assertIn("deliver in batches", [m.content for m in self.seen[-1]])
+            self.assertEqual(self.inputs[-1], {name: text.encode() for name, text in files.items()})
+
+    async def test_local_save_failure_preserves_only_real_root_downloads_including_older_versions(self):
+        self.steps = [
+            batch(call("w", "write_file", path="scene.html", content="saved"),
+                  call("export", "submit_results", paths=["scene.html"])), DONE,
+        ]
+        async with self.service():
+            with patch("agent_cook.server.local.LocalBridge.save", side_effect=ValueError("private path")):
+                failed = await self.send("make a scene")
+            self.assertEqual(failed["status"], "failed")
+            self.assertNotIn("private path", failed["error"])
+            artifact, = failed["artifacts"]
+            key = failed["run_id"]
+
+        # Model the older desktop error and unrelated, missing or untrusted event paths.
+        with sqlite3.connect(self.data / "runs.sqlite3") as db:
+            db.execute("UPDATE runs SET error=? WHERE id=?", (
+                "Unable to restore or save the task. Refresh the session and check its files.", key))
+            for i, (path, parent) in enumerate([
+                (artifact["path"].replace(key, "other"), None),
+                (artifact["path"] + ".missing", None),
+                (artifact["path"].replace("scene.html", "../outside"), None),
+                (artifact["path"], key),
+            ], 2):
+                item = {**artifact, "id": artifact["id"].split("-")[0] + f"-{i}", "path": path}
+                record = {"type":"artifact.created", "run_id":key, "parent_run_id":parent, "data":{"artifact":item}}
+                db.execute("INSERT INTO events VALUES(?,?,?)", (key, 1000+i, json.dumps(record)))
+
+        async with self.service() as client:
+            row, = await self.history()
+            self.assertEqual(row["status"], "failed")
+            self.assertIn("仍可下载", row["error"])
+            self.assertEqual(row["artifacts"], [artifact])
+            url = f"runs/{key}/artifacts/{artifact['id']}"
+            self.assertEqual((await client.get(url)).text, "saved")
+            (self.data / "artifacts" / artifact["path"]).unlink()
+            self.assertEqual((await client.get(url)).status_code, 404)
+            self.assertEqual((await self.history())[0]["artifacts"], [])
 
     async def test_desktop_recovers_over_previous_success_and_retains_latest_files_after_repeated_failure(self):
         self.steps = [DONE, batch(call("w", "write_file", path="src/main.js", content="progress"),

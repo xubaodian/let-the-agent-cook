@@ -5,6 +5,7 @@ from agent_cook.context.policy import DEFAULT_CONTEXT_POLICY, ContextPolicy
 from agent_cook.protocol.artifacts import ArtifactRef
 
 DEFAULT_MAX_MODEL_TURNS = 300
+DEFAULT_RUN_CONCURRENCY = 0  # Dispatch each independent run immediately.
 
 
 @dataclass(frozen=True, slots=True)

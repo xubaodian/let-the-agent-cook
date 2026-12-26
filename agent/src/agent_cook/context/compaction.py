@@ -42,7 +42,7 @@ async def prepare_context(
         for repair in (False, True):
             if repair:
                 if reason == "checkpoint_did_not_fit":
-                    boundary = len(session.messages)
+                    boundary = _completed_end(session)
                 events.emit("context.compaction_retry", reason=reason, covered_messages=boundary)
             try:
                 checkpoint = await _summarize(session, boundary, policy, model, model_id, workspace=workspace, repair=repair, events=events)
@@ -78,6 +78,15 @@ async def prepare_context(
     )
 
 
+def _completed_end(session: Session) -> int:
+    # Keep all pending instructions verbatim, including steering messages that
+    # arrived together or a follow-up after a failed model call.
+    end = len(session.messages)
+    while end > 1 and session.messages[end - 1].role == "user":
+        end -= 1
+    return end
+
+
 def _compression_boundary(
     instructions: str, session: Session, policy: ContextPolicy, budget: PromptBudget,
 ) -> int | None:
@@ -90,13 +99,12 @@ def _compression_boundary(
         return None
 
     # Only replace complete turns. Reduce the retained tail when it cannot fit with a checkpoint.
-    end = len(session.messages)
     preferred = max(1, len(turns) - policy.keep_recent_turns)
     for boundary in turns[preferred:]:
         candidate = build_context(instructions, session, checkpoint=Checkpoint(boundary, ""))
         if budget.estimate(candidate) + policy.max_checkpoint_tokens <= INPUT_TOKEN_LIMIT:
             return boundary
-    return end
+    return _completed_end(session)
 
 
 async def _summarize(

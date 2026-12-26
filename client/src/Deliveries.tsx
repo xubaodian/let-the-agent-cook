@@ -45,7 +45,7 @@ export function DownloadButton({file,fail}:{file:Asset;fail:(error:string)=>void
   </button>
 }
 
-export function Delivery({file,open,done}:{file:Asset;open:(a:Asset)=>void;done:(receipt:Receipt)=>void}){
+export function Delivery({file,open,done,recovered}:{file:Asset;open:(a:Asset)=>void;done:(receipt:Receipt)=>void;recovered?:boolean}){
   const {Icon,label,tone}=kind(file)
   const [error,fail]=useState("")
   return <div className="delivery">
@@ -53,9 +53,9 @@ export function Delivery({file,open,done}:{file:Asset;open:(a:Asset)=>void;done:
       <span className={"file-icon "+tone}><Icon/></span>
       <span className="file-meta"><b>{file.name}</b><small>{label} · v{file.version}</small></span>
     </button>
-    {/\.(publish\.zip|html?|pptx)$/i.test(file.name)&&<Publish file={file} done={done}/>}
+    {!recovered&&/\.(publish\.zip|html?|pptx)$/i.test(file.name)&&<Publish file={file} done={done}/>}
     <DownloadButton file={file} fail={fail}/>
-    {window.cook&&file.name.endsWith(".skill.zip")&&<button onClick={async()=>{
+    {!recovered&&window.cook&&file.name.endsWith(".skill.zip")&&<button onClick={async()=>{
       try{
         const blob=await (await request(address(file))).blob()
         if(blob.size>16*1024*1024)throw Error("草稿过大")

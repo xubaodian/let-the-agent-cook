@@ -63,7 +63,11 @@ flowchart TD
 
 本地工作区用 LibreOffice 的 `soffice` 将 PPTX 转成 PDF，再用 pypdfium2 生成逐页图片。安装新版时会准备 LibreOffice，已有安装也可单独运行 `agent-cook setup-runtime` 补齐依赖。服务端镜像自带无界面的 Impress 和中日韩字体。 [依赖清单](../src/agent_cook/data/native/workspace-requirements.txt) · [LibreOffice](https://www.libreoffice.org/download/)
 
-`install_dependencies` 接受包名和可选的精确版本。安装结果在当前任务中可复用，后端回收任务工作区时一并清除。本地由专用安装器访问公共包仓库，普通任务命令继续离线。Docker 和同源 E2B 模板需要更新镜像并启用 `--sandbox-network`，工具才可用。
+`install_dependencies` 接受包名和可选的精确版本。本地桌面和 CLI 的普通会话按会话 ID 保存包选择。后续任务和中断恢复可以直接导入已选的包。再次请求相同的库会命中缓存，只写包名会保留已指定的版本。显式换版或增添新包时重新解析依赖，失败时保留上一个可用版本。
+
+本机按系统、架构、运行环境和依赖清单缓存安装结果。全部声明精确版本时，其他会话显式请求同一组包也能命中。未指定版本的安装结果只在原会话复用。每个沙箱使用独立副本，不会把运行中的修改写回安装缓存。uv 和 npm 另行复用下载缓存。清理系统缓存中的 `packages-v1` 或更换运行环境后，需要重新准备相应的包。
+
+本地由专用安装器访问公共包仓库，普通任务命令继续离线。Docker 和同源 E2B 模板需要更新镜像并启用 `--sandbox-network`，工具才可用。
 
 ```json
 {"ecosystem": "python", "packages": ["humanize==4.13.0"]}
@@ -196,7 +200,9 @@ uv run --project . --extra e2b --extra server agent-cook serve --sandbox e2b
 
 CLI 在标准错误打印 trace 和产物路径。`artifact.created` 事件的路径相对于 trace 所在目录，回放可以直接读取对应文件。截图、网页、Excel 和 PPTX 可以一起提交。
 
-- 普通文件上限 16 MiB，GLB、KTX2 和常见影音素材等单个文件最多 25 MiB，合计最多 32 MiB。每批另有 128 MiB 的 `.publish.zip` 额度。超过 16 MiB 的文件在新版远程工作区中按 8 MiB 分块传输，旧镜像须更新。
+- 桌面端和本地 CLI 逐块导出并校验交付文件。输出可以超过附件大小或会话缓存额度，仍需有足够的本机磁盘空间。只有整批导出成功，才会生成该批次的提交记录。
+- 上传附件和远程工作区提交时，普通文件上限 16 MiB，GLB、KTX2 和常见影音素材等单个文件最多 25 MiB，合计最多 32 MiB。每批另有 128 MiB 的 `.publish.zip` 额度。超过 16 MiB 的文件在新版远程工作区中按 8 MiB 分块传输，旧镜像须更新。
+- 后续对话优先加载新附件。桌面端可从原会话的交付目录补回缓存未收录的文件，自动恢复仍遵循单文件上限，普通文件合计最多 192 MiB，网页作品包合计最多 128 MiB。超出范围的原件仍可下载。旧版会话若在保存阶段失败，打开原会话即可检查仍保存在本机的已提交文件。
 - `read_file` 面向不超过 1 MiB 的文本文件，按行范围与返回长度分页。大型文件可以在沙箱内用 `run_command` 处理。
 - `run_command` 默认 3 分钟，单条最多 5 分钟，stdout 和 stderr 各保留至 16 KiB。旧版 Docker 镜像和 E2B 模板使用原有的 120 秒命令上限，更新工作区镜像后启用新上限。
 - 每个任务默认最多 300 轮模型调用，一次模型响应计一轮，同一响应可包含多个工具调用。可用 `--max-turns` 或 `run.max_turns` 调整，命令行参数优先。达到上限且尚未完成的任务报错结束。任务没有总执行时限。

@@ -55,7 +55,7 @@ Agent Cook 是一个支持 OpenRouter、OpenAI API 和 ChatGPT 套餐的终端�
 
 默认可用 PPT、网站构建、数据分析、汇报材料、资料调研、视觉素材、技能创建、3D 网页制作和作品发布 9 个 Skill。需要 Studio 的工作流程时，可用 `agent-cook --plugin reporting-studio` 或 `agent-cook --plugin project-reporting-studio` 启动。 [Skill 和 Plugin 用法](docs/plugins.md)
 
-需要额外的 Python 或 Node.js 库时，Agent 可以用 `install_dependencies` 安装到当前任务环境。 [预装库和按需安装](docs/workspace-tools.md#办公与数据处理依赖)
+需要额外的 Python 或 Node.js 库时，Agent 可以用 `install_dependencies` 安装到当前任务环境。本机普通会话可以在后续任务中复用这些依赖。 [预装库和按需安装](docs/workspace-tools.md#办公与数据处理依赖)
 
 ## 使用示例
 

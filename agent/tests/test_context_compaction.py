@@ -9,7 +9,7 @@ from agent_cook.core.run import run_agent
 from agent_cook.core.types import AgentRunError, AgentSpec
 from agent_cook.events.journal import RunEvents
 from agent_cook.model.client import ModelTurn
-from agent_cook.state.session import Message
+from agent_cook.state.session import Message, Session
 from agent_cook.tools.registry import ToolRegistry
 from agent_cook.tools.spec import ToolCall, ToolDefinition, ToolResult
 from test_runtime import ScriptedModel
@@ -100,6 +100,23 @@ class ContextCompactionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["covered_messages"] for item in compacted], [3, 5])
         self.assertTrue(all(item["checkpoint"] == _CHECKPOINT for item in compacted))
         self.assertTrue(all(item["estimated_input_tokens_before"] > INPUT_TOKEN_LIMIT for item in compacted))
+
+    async def test_compaction_keeps_unanswered_followups_verbatim(self):
+        task = Message("user", "Build the signup page.")
+        old = Message("assistant", "A" * 1_100_000)
+        pending = Message("user", "只调整移动端布局。")
+        session = Session([task, old, pending])
+        model = ScriptedModel(
+            ModelTurn(Message("assistant", _CHECKPOINT), "stop"),
+            ModelTurn(Message("assistant", "Done."), "stop"),
+        )
+
+        await run_agent(AgentSpec("fixture/model"), "继续", model=model, session=session)
+
+        history = json.loads(model.next_turn.call_args_list[0].kwargs["messages"][-1].content)
+        self.assertEqual([item["role"] for item in history["completed_history"]], ["assistant"])
+        self.assertEqual(session.checkpoint.covered_messages, 2)
+        self.assertEqual(model.next_turn.call_args.kwargs["messages"][-2:], (pending, Message("user", "继续")))
 
     async def test_request_at_the_input_limit_does_not_compact(self):
         observation = Message("tool", "Keep this observation.", tool_call_id="call-1")

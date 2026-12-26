@@ -16,7 +16,7 @@ from subprocess import run
 from tempfile import mkdtemp
 from uuid import uuid4
 
-from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS, AgentRunError, AgentSpec, RunResult
+from agent_cook.core.types import DEFAULT_MAX_MODEL_TURNS, DEFAULT_RUN_CONCURRENCY, AgentRunError, AgentSpec, RunResult
 from agent_cook.delivery import publish_results, result_snapshots
 from agent_cook.events.diagnostics import local_model_trace
 from agent_cook.events.journal import RunEvents, write_jsonl
@@ -70,6 +70,23 @@ def _stage(files: dict[str, bytes]) -> None:
         index.add(portable_path(path))
         if not budget.accept(path, len(data)):
             raise ValueError(f"Workspace file '{path}' exceeds the session's batch transfer limit.")
+
+
+def _resume_results(trace, result, inputs):
+    omitted = set()
+    snapshots = result_snapshots(trace, result, omitted=omitted)
+    for path in omitted | snapshots.keys():
+        inputs.pop(path, None)
+    budget = TransferBudget()
+    for path, data in inputs.items():
+        budget.accept(path, len(data))
+    for path in list(snapshots):
+        if not budget.accept(path, len(snapshots[path])):
+            omitted.add(path)
+            del snapshots[path]
+    if omitted:
+        print(f"{len(omitted)} 个交付文件未放入会话缓存，原件已保存在结果目录。", file=sys.stderr)
+    return snapshots
 
 
 async def _run(
@@ -213,7 +230,8 @@ def _parser(mode: str) -> argparse.ArgumentParser:
         parser.add_argument("--host", help="Listening address")
         parser.add_argument("--port", type=int, help="Listening port")
         parser.add_argument("--data-dir", type=Path, help="Persistent server data")
-        parser.add_argument("--concurrency", type=int, help="Maximum number of concurrent runs")
+        parser.add_argument("--concurrency", type=int,
+                            help="Optional server run limit (0, the default, is unlimited)")
     parser.add_argument("-C", "--cd", type=Path, help="Use this directory for task paths and interactive sessions")
     parser.add_argument("--request", type=Path, help="Read the task, model choices and extensions from a JSON request")
     parser.add_argument("--config", dest="config_path", type=Path, help="Use a JSON file in place of the user configuration")
@@ -318,7 +336,7 @@ def _configure(args: argparse.Namespace, directory: Path, mode: str) -> ModelCat
     if args.max_turns is None:
         args.max_turns = config.run.get("max_turns", DEFAULT_MAX_MODEL_TURNS)
     if mode == "serve":
-        for name, default in (("host", "127.0.0.1"), ("port", 8000), ("concurrency", 1)):
+        for name, default in (("host", "127.0.0.1"), ("port", 8000), ("concurrency", DEFAULT_RUN_CONCURRENCY)):
             if getattr(args, name) is None:
                 setattr(args, name, config.server.get(name, default))
         data_dir = Path(config.server.get("data_dir") or ".agent-cook/server").expanduser()
@@ -587,7 +605,7 @@ def _interactive(args: argparse.Namespace, directory: Path, catalog: ModelCatalo
             snapshots = {name: data for name, data in saved.results.items() if name not in supplied}
             if delivered is not None:
                 try:
-                    snapshots = result_snapshots(trace, result)
+                    snapshots = _resume_results(trace, result, inputs)
                     _stage({**inputs, **snapshots})
                 except (OSError, ValueError) as error:
                     print(f"{error} Use @ to select files from the results directory for your next task.", file=sys.stderr)
@@ -840,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         result, trace, delivered = _execute(args, prepared, request.task, api_key, inputs, observer=observer,
                                             session=history, recovery=journal)
         try:
-            snapshots = result_snapshots(trace, result) if delivered else {}
+            snapshots = _resume_results(trace, result, inputs) if delivered else {}
             _stage({**inputs, **snapshots})
             store.save(LocalSession(
                 id=result.run_id, history=history, model=prepared[0].model, image_model=prepared[2]["image_model"],

@@ -11,9 +11,9 @@ import {Memories} from "./Memories"
 import {createRoot} from "react-dom/client"
 import {ArrowUp, AtSign, Boxes, ChevronRight, Folder, FolderPlus, LogOut, Menu,
   MoreHorizontal, Paperclip, Pause, Play, Settings2, Square, SquarePen, X, Sparkles} from "lucide-react"
-import {active, api, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
+import {active, api, request, upload, versions, type Asset, type Features, type Models, type Project, type Run, type Thread} from "./api"
 import {Preview} from "./Preview"
-import {Turn} from "./Turn"
+import {Turn,type ProgressSnapshot} from "./Turn"
 import {Usage} from "./Usage"
 import {ChartNoAxesColumn} from "lucide-react"
 import {SearchSelect,modelOptions} from "./Select"
@@ -31,6 +31,7 @@ function Dialog({title,close,children}:{title:string;close:()=>void;children:Rea
   return <dialog aria-label={title} ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={close}>
     <header><b>{title}</b><button title="关闭" onClick={close}><X/></button></header>{children}</dialog>
 }
+function emptySession(){return {runs:[] as Run[],progress:new Map<string,ProgressSnapshot>()}}
 function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"search")=>void;guide?:boolean;reasoning?:Reasoning}){
   const [models,setModels]=useState<Models>()
   const [modal,show]=useState(remoteDesktop?"personal":guide?"guide":"")
@@ -50,7 +51,10 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
   const [threads,listThreads]=useState<Thread[]>([])
   const [project,group]=useState("")
   const [session,select]=useState("")
-  const [runs,load]=useState<Run[]>([])
+  const [recent]=useState(()=>new Map<string,ReturnType<typeof emptySession>>())
+  const [{runs,progress},load]=useState(emptySession)
+  const pending=useRef<AbortController|null>(null)
+  const [historyState,setHistoryState]=useState<"loading"|"ready"|"failed">("ready")
   const [newTurn,reviewTurn]=useState("")
   const [status,signal]=useState("")
   const [draft,type]=useState("")
@@ -75,6 +79,9 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
   const folder=projects.find(p=>p.id===project)
   const assets=versions(runs)
   const running=runs.find(active)
+  const interrupted=runs.at(-1)?.recovery
+  const queued=running?.status==="queued"&&!status
+  const unavailable=!!session&&!runs.length&&historyState!=="ready"
   const paused=["run.paused","run.pausing"].includes(status)
   const report=(e:unknown)=>warn(e instanceof Error?e.message:String(e))
 
@@ -93,14 +100,38 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
     return s
   }
   async function reload(key:string){
-    const rows=await api<Run[]>("sessions/"+key)
-    if(current.current===key)load(rows)
+    if(!key||current.current!==key)return
+    pending.current?.abort()
+    const read=pending.current=new AbortController()
+    const signal=AbortSignal.any([read.signal,AbortSignal.timeout(15000)])
+    try{
+      const response=await request("sessions/"+key,{signal})
+      const rows:Run[]=await response.json()
+      if(read.signal.aborted||current.current!==key)return
+      const view={runs:rows,progress:recent.get(key)?.progress??new Map<string,ProgressSnapshot>()}
+      recent.delete(key)
+      recent.set(key,view)
+      // Keep display state only inside this workbench, never across accounts or restarts.
+      if(recent.size>6)recent.delete(recent.keys().next().value!)
+      load(view)
+      setHistoryState("ready")
+    }catch{
+      if(!read.signal.aborted&&current.current===key)setHistoryState("failed")
+    }
   }
+  useEffect(()=>()=>pending.current?.abort(),[])
   async function jump(id:string){
     const list=await index()
     visit(id,list.find(s=>s.id===id)?.project_id||"")
   }
   function visit(key="",parent=""){
+    pending.current?.abort()
+    if(key&&current.current===key){
+      if(innerWidth<=760)toggle(false)
+      show("")
+      void reload(key)
+      return
+    }
     current.current=key
     setOverride(undefined)
     reviewTurn("")
@@ -109,10 +140,12 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
       choose(models.chat.default||models.chat.available[0]||"")
       pickImage(models.image.default||"")
     }
-    plan(false);group(parent);select(key);load([]);signal("");type("");attach([]);open(null);show("");warn("")
+    const view=recent.get(key)??emptySession()
+    plan(false);group(parent);select(key);load(view);signal("");type("");attach([]);open(null);show("");warn("")
+    setHistoryState(key?"loading":"ready")
     if(innerWidth<=760)toggle(false)
     pinned.current=true
-    if(key)reload(key).catch(report)
+    if(key)void reload(key)
     field.current?.focus()
   }
   useEffect(()=>{if(desktop||remoteDesktop||sessionStorage.getItem("cook.token"))connect()},[])
@@ -141,10 +174,12 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
       return warn("每次最多 256 个文件。普通附件每个最多 16 MiB，场景资源每个最多 25 MiB，合计最多 32 MiB。")
     warn("");attach(next)
   }
-  async function send(resume?:Run){
-    if(resume&&(!resume.recovery||running||!session))return
-    const message=draft.trim()||(resume?"继续":"")
-    if(!message||sending)return
+  async function send(){
+    const message=draft.trim()
+    if(!message||sending||unavailable||queued)return
+    // Ordinary messages already restore the latest journal. Older versions may
+    // have an intervening empty turn, so select their fallback only on request.
+    const resume=message==="继续"?runs.findLast(r=>r.recovery):undefined
     warn("");lock(true);pinned.current=true
     try{
       if(running){
@@ -156,6 +191,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
         if(!key){
           const created=await api<{id:string}>("sessions",{name:Array.from(message).slice(0,38).join(""),project_id:project||null})
           key=created.id;current.current=key;select(key)
+          setHistoryState("loading")
         }
         if(extensionDraft){
           await api("extensions?session="+encodeURIComponent(key),extensionDraft,"PUT")
@@ -177,7 +213,10 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
         signal("");await Promise.all([index(),reload(key)])
       }
       type("");attach([])
-    }catch(e){report(e)}finally{lock(false)}
+    }catch(e){
+      report(e)
+      if(!session&&current.current)void reload(current.current)
+    }finally{lock(false)}
   }
   async function action(op:string){
     if(!running)return
@@ -287,19 +326,23 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
             <p>给我一个目标，或带上你的资料。</p>
             <button className="intro-guide" onClick={()=>{warn("");change(undefined);show("guide")}}><Compass/>打开新手引导<ChevronRight/></button>
           </div>}
-          {runs.map(r=><Turn key={r.run_id} run={r} autoReview={!!newTurn&&r.run_id===newTurn} assets={assets.filter(a=>a.run===r.run_id)}
-            resume={!running&&!selected?.archived&&!folder?.archived?()=>send(r):undefined}
-          sending={sending} hasDraft={!!draft.trim()||!!files.length}
-          open={open} signalState={signal} finish={()=>reload(session).catch(report)}/>)}
+          {session&&historyState==="failed"&&<div role="alert">{runs.length?"无法刷新会话，已保留上次进度。":"会话加载失败。"}
+            <button onClick={()=>{setHistoryState("loading");void reload(session)}}>重新加载</button>
+          </div>}
+          {session&&!runs.length&&historyState!=="failed"&&<p className="hint" role="status">
+            {historyState==="loading"?"正在加载会话…":"这个会话还没有消息。"}
+          </p>}
+          {runs.map(r=><Turn key={r.run_id} run={r} progress={progress} autoReview={!!newTurn&&r.run_id===newTurn} assets={assets.filter(a=>a.run===r.run_id)}
+          open={open} signalState={s=>{if(current.current===session)signal(s)}} finish={()=>void reload(session)}/>)}
         </div>
       </div>
       <div className="composer column">
-        {running&&<div className="row"><i/>{paused?(status==="run.paused"?"已暂停":"将在当前操作完成后暂停"):"任务进行中"}
-          <button onClick={()=>action(paused?"resume":"pause")}>{paused?<Play/>:<Pause/>}{paused?"继续":"暂停"}</button>
+        {running&&<div className="row"><i/>{queued?"等待空闲名额":paused?(status==="run.paused"?"已暂停":"将在当前操作完成后暂停"):"任务进行中"}
+          {!queued&&<button onClick={()=>action(paused?"resume":"pause")}>{paused?<Play/>:<Pause/>}{paused?"继续":"暂停"}</button>}
           <button onClick={()=>action("cancel")}><Square/>停止</button></div>}
         <div className="input" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(features?.workspace&&!running)add(Array.from(e.dataTransfer.files))}}>
           <div className="chips">{files.map((f,i)=><button key={i} onClick={()=>attach(files.filter(x=>x!==f))}>{f.name}<X/></button>)}</div>
-          <textarea ref={field} placeholder={running?"补充要求，在下轮生效…":"描述任务，输入 @ 引用产物…"} value={draft}
+          <textarea ref={field} placeholder={queued?"任务排队中，开始后可补充要求…":running?"补充要求，在下轮生效…":interrupted?"输入「继续」或补充新的要求…":"描述任务，输入 @ 引用产物…"} value={draft}
             onChange={e=>type(e.target.value)} onKeyDown={e=>{
               if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}
             }}/>
@@ -312,7 +355,7 @@ function App({settings,guide,reasoning}:{settings?:(view?:"models"|"runtime"|"se
                 onChange={e=>{add(Array.from(e.target.files||[]));e.target.value=""}}/></label>)}
             {features?.planning&&!running&&<button className="plan-toggle" aria-label="协作" aria-pressed={planning} title="启用规划，最多 5 个子助理并行，可能增加模型费用" onClick={()=>plan(!planning)}><UsersRound/><span>协作</span></button>}
             {pickers(true)}
-            <button className="send" aria-label="发送" disabled={!draft.trim()||sending} onClick={()=>send()}><ArrowUp/></button>
+            <button className="send" aria-label="发送" disabled={!draft.trim()||sending||unavailable||queued} onClick={()=>send()}><ArrowUp/></button>
           </div>
         </div>
         <small>{features?.sandbox||"对话"} · {location.host}　 Shift + Enter 换行</small>

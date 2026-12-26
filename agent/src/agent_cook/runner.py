@@ -130,6 +130,10 @@ async def run_task(
                 task, model=model,
                 events=events, session=session,
             )
+        if isinstance(factory, NativeSandboxFactory) and events.recovery:
+            # The service factory is shared. Bind a fresh view to this particular session.
+            factory = NativeSandboxFactory(session=events.recovery.key, owner=events.run_id)
+            spec = replace(spec, instructions=spec.instructions + factory.packages.instructions())
         registry = ToolRegistry()
         tool_names: tuple[str, ...] = ()
         if factory is not None:
